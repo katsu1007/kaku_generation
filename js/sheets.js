@@ -1,4 +1,5 @@
 /* 図面の中の図（図枠・段）と、使う図・使わない図。画面に触らない（project.js・workcheck.js・floors.js から使う） */
+import { nonPlanAt } from './viewkind.js';
 const sheetKey = (b) => `${Math.round(b[0] * 10)},${Math.round(b[1] * 10)}`;
 export function sheetsOf(d) {
   const S = ((d && d.analysis && d.analysis.sheets) || []).filter(x => x && x.box);
@@ -18,7 +19,8 @@ export function fixturesInUse(d) {
   const off = sheetsOf(d).filter(x => !x.use).map(x => x.box);
   const reg = ((d && d.analysis && d.analysis.regions) || []).filter(r => r.box && (r.type === 'table' || r.type === 'title')).map(r => r.box);
   const B = [...off, ...reg];
-  return fx.map(x => { if (!x || !x.b) return true; const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2; return !B.some(b => cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]); });
+  /* 平面ではない図（立面・断面・天井伏・電気設備。js/viewkind.js の図種ゲート）の中の器具も数えない。手で直した・置いた器具は数える */
+  return fx.map(x => { if (!x || !x.b) return true; const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2; if (B.some(b => cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3])) return false; return !!x.edited || !nonPlanAt(d, cx, cy); });
 }
 
 /* 表・表題欄（解析の table・title）の中にある器具の印（器具の真ん中で見る）。表題欄の会社のマークや「記事」の空の枠を

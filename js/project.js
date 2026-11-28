@@ -13,6 +13,7 @@ import { mergeSplitFaces, splitMerged, absorbBoxes, inPt as faceInPt } from './f
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
 import { sheetsOf, fixturesInUse, fixturesInRegions, wrapsMany } from './sheets.js';
+import { nonPlanAt } from './viewkind.js';
 export { sheetsOf, fixturesInUse };
 import { readWithFixtures, oldFaceLights, roomOpenRuns, FIX_NAMES, FIX_ITEMS, FIX_WORDS } from './legacy.js';
 import { planView, roomColor } from './planview.js';
@@ -471,6 +472,10 @@ export function symList(d) {
     if (!r || r.verdict === 'unknown') return; /* 家具の候補は「不明」を並べない（線の集まりは数が多く、判定できた物だけ出す） */
     list.push({ k: 10000 + j, b: x.b, t: null, furn: true, ...r, learnFeat: slimSymFeat(x) });
   });
+  /* 図種ゲート（むぎの設計・js/viewkind.js）：平面ではない図（立面・断面・天井伏・電気設備）の中では、形の辞書の「検出」を
+   * 「類似（要確認）」に落とす。照明の丸＋十字が小便器の寸法に入るなど、形だけでは分けられないため。自分の辞書で教えた物は落とさない */
+  list.forEach(s => { if (!s.b || s.mine || s.verdict !== 'hit') return; const why = nonPlanAt(d, (s.b[0] + s.b[2]) / 2, (s.b[1] + s.b[3]) / 2);
+    if (why) { s.verdict = 'near'; s.gate = `平面ではない図のため形の判定を保留（${why}）`; } });
   symCache.set(d, { from: fx, fu, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, list });
   return list;
 }
@@ -535,8 +540,8 @@ function symSummary(d, selK = -1) {
   if (!S.length) return '';
   const TF = typeFixMap(d);
   const cnt = { hit: 0, near: 0, unknown: 0 }; S.forEach(s => cnt[s.verdict]++);
-  const label = s => s.verdict === 'hit' ? s.category : s.verdict === 'near' ? `類似：${s.category || '不明'}` : '不明';
-  const tfSpan = s => { if (s.furn) return ''; const tf = TF[s.k]; if (!tf) return '';
+  const label = s => s.verdict === 'hit' ? s.category : s.gate ? `要確認：${s.category || '不明'}` : s.verdict === 'near' ? `類似：${s.category || '不明'}` : '不明';
+  const tfSpan = s => { if (s.gate) return `<span style="color:var(--warn)">（${esc(s.gate)}）</span>`; if (s.furn) return ''; const tf = TF[s.k]; if (!tf) return '';
     if (tf.shown) return `<span style="color:var(--warn)">（タイプ補正：${esc(FIX_NAMES[tf.shown] || tf.shown)}として表示。${esc(tf.reason)}）</span>`;
     if (tf.confirm) return `<span style="color:var(--warn)">（要確認：${esc(tf.reason)}）</span>`; return ''; };
   const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? '<span class="muted">（自分の辞書）</span>' : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
