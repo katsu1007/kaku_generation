@@ -47,7 +47,7 @@ export async function readWithFixtures(file, opt = {}) {
     dt.items.add(new W.File([await file.arrayBuffer()], file.name, { type: file.type || 'application/octet-stream' }));
     W.document.getElementById('file').files = dt.files;
     await step('線を読んで、部屋の区画を探しています');
-    try { const E0 = W.document.getElementById('engineFrame').contentWindow; E0.eval('try{if(typeof RG!=="undefined"&&RG)delete RG.userOff}catch(e){}'); } catch (e) { /* 前の図面の「外した線」を持ち越さない */ }
+    try { const E0 = W.document.getElementById('engineFrame').contentWindow; E0.eval('try{if(typeof RG!=="undefined"&&RG)delete RG.userOff}catch(e){}'); E0.KAKU_unitForce = opt.unit || null; } catch (e) { /* 前の図面の「外した線」を持ち越さない */ }
     G('KAKU_plan=null;KAKU_fix=null;runDrawingImport()');
     /* 前のKAKUが区画を見つけられずに終わった時（単位が合わない・線が無いなど）は、90秒待たずにその知らせを返す */
     const stOf = () => { const e = W.document.getElementById('drawingStatus'); return e ? e.textContent || '' : ''; };

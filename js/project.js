@@ -266,6 +266,7 @@ function elecRow(p) {
 }
 /* 図面を全画面で編集する（プレビューの右上のボタン）。描き直しても全画面のまま */
 let dwgFs = false;
+let unitNext = null;   // 次の図面の読み込みで使う単位（人が「センチ・ミリとして読み直す」を選んだ時だけ）
 /* 図面の作業の状態（モード・照明の道具・拡大）。上の矢印（案件全体の元に戻す・やり直す）は画面を作り直すので、
  * 作り直した後も同じモード・同じ拡大のまま続けられるように、作り直す前の状態をここから読む（かつ「照明で戻す・進むを押すと全体に戻る」） */
 let workNow = null;
@@ -1638,7 +1639,9 @@ function stepRooms(ctx) {
       const sameFile = !!(cad0 && p.drawing && p.drawing.fileName === cad0.name), keepLO = sameFile ? (p.drawing.lineOff || null) : null, keepOut = sameFile ? (p.drawing.outZones || null) : null;
       /* 「区画ではない」にした所も、同じ図面を読み直した時は引き継ぐ（区画の番号は変わるので、区画の中の点と広さで覚える。かつ・2026-11-25） */
       const keepOff = sameFile && p.drawing.faceOff && p.drawing.plan ? (p.drawing.plan.faces || []).filter(f => p.drawing.faceOff[f.i] && f.poly && f.poly.length > 2).map(f => ({ pt: faceInPt(f.poly), area: f.area })) : [];
-      if (p.drawing && p.rooms.some(r => r.src === 'plan') && !(await ask('図面を読み直しますか？', '今の図面から作った部屋は残りますが、図面とのつながりは外れます。', { ok: '読み直す' }))) { e.target.value = ''; return; }
+      /* 単位を人が選んで読み直す時（「とても大きく読めます」の後のボタン）。同じ図面の読み直しは前に選んだ単位を引き継ぐ */
+      const reAsk = !!unitNext, unitF = unitNext || (sameFile && p.drawing.unitForce) || null; unitNext = null;
+      if (!reAsk && p.drawing && p.rooms.some(r => r.src === 'plan') && !(await ask('図面を読み直しますか？', '今の図面から作った部屋は残りますが、図面とのつながりは外れます。', { ok: '読み直す' }))) { e.target.value = ''; return; }
       const st = body.querySelector('#dwgStatus');
       /* 読み込み中の表示：くるくる（計算で画面が止まっていても回る）と、今どの段階か */
       const t0 = Date.now();
@@ -1651,7 +1654,7 @@ function stepRooms(ctx) {
         if (pic) { if (st) st.textContent = ''; openSk(pic); e.target.value = ''; return; }
         if (cad) {
           /* 新しい読み取り・段階3：壁ではなさそうな線のまとまり（細かい線・寸法・表や図枠）を外して、区画を探し直した結果も一緒にもらう（別に覚えるだけ） */
-          res = await readWithFixtures(cad, { step: showStep, lineOff: keepLO, regroup: (out, raw) => {
+          res = await readWithFixtures(cad, { step: showStep, unit: unitF, lineOff: keepLO, regroup: (out, raw) => {
             try { const A1 = analyzeFrame({ segs: out.longSegs && out.longSegs.length ? out.longSegs : out.plan.segs, faces: out.plan.faces, texts: out.texts || [], fixtures: out.fixtures || [], doors: out.doorList || [] });
               const g = groupRoles({ segs: raw.segs, groups: raw.groups, texts: out.texts || [], regions: A1.regions });
               out.roles = {}; Object.keys(g.off).forEach(i => { const r = g.off[i], o = g.stats.find(x => x.gi === +i); out.roles[r] = (out.roles[r] || 0) + (o ? o.n : 0); });
@@ -1751,10 +1754,19 @@ function stepRooms(ctx) {
             if (f2.xc !== undefined) delete f2.xc;
             const k2 = String(f2.i), r1 = O1[String(f1.i)]; if (r1 && r1.length) op2[k2] = r1; else delete op2[k2]; });
           p.drawing.v2 = { faces: P2.faces, open: op2, openDrop: drop, same, roles: res.roles || {}, single: res.single || 0, analysis: analyzeFrame({ segs: res.longSegs && res.longSegs.length ? res.longSegs : res.plan.segs, faces: P2.faces, texts: res.texts || [], fixtures: allFixtures, doors: res.doorList || [], shapes: true }) }; } catch (e2) { console.warn('探し直した区画の解析に失敗', e2); } }
+        if (cad && unitF) p.drawing.unitForce = unitF;
         sel.clear(); touch(p); draw();
         toast(`区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました`);
       } catch (err) {
         if (st) st.textContent = '読み込めませんでした：' + err.message;
+        /* 図面がとても大きく読める時は、単位の書き間違い（cm・mm で描いてあるのに m と書いてある等）のことがある。人が選んで読み直せるように、小さく出す */
+        const cadE = files.find(f => /\.dxf$/i.test(f.name));
+        if (st && cadE && /とても大きく/.test(err.message || '')) {
+          const row = document.createElement('div'); row.className = 'small unit-retry';
+          row.innerHTML = `<span class="muted">単位の書き間違いかもしれません：</span><button type="button" class="btn sm" data-u="cm">センチの図面として読み直す</button><button type="button" class="btn sm" data-u="mm">ミリの図面として読み直す</button>`;
+          row.querySelectorAll('button').forEach(b => b.onclick = () => { unitNext = b.dataset.u; fi.onchange({ target: { files, value: '' } }); });
+          st.appendChild(row);
+        }
         toast('図面を読み込めませんでした：' + err.message, { bad: true });
       }
     };

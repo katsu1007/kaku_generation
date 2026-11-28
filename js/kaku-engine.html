@@ -1727,6 +1727,8 @@ function rgInit(entry){
   if(!unit){  /* 単位が書いていない：全体が小さくて、ドアの円弧が0.5〜1.2なら m で描いた図面 */
     const dr=(entry.geo.arcs||[]).filter(a=>a.sweep>80&&a.sweep<100).map(a=>a.r).sort((a,b)=>a-b),r=dr.length?dr[dr.length>>1]:0;
     unit=(Mx-mx)>0&&(Mx-mx)<300&&r>=0.5&&r<=1.2?"m":"mm"}
+  /* 「とても大きく読めます」の後に、人が「センチ・ミリとして読み直す」を選んだ時だけ（KAKU が KAKU_unitForce を入れる）。jww は対象外 */
+  if(!entry.geo.real&&(self.KAKU_unitForce==="cm"||self.KAKU_unitForce==="mm"||self.KAKU_unitForce==="m"))unit=self.KAKU_unitForce;
   const scale=entry.geo.real?1:guessScale(segs,entry.texts,entry.geo.arcs,unit==="m"?1:unit==="cm"?0.01:0.001);
   RG={segs,arcs:entry.geo.arcs||[],texts:entry.texts,unit,scale,scaleGuess:scale,gap:1.8,zoom:1,autoHatch:true,autoDoor:true,
     groups:Object.values(g).sort((a,b)=>b.len-a.len).map(x=>({...x,on:!SKIP_LAYER.test(x.layer)})),faces:[],msg:""};

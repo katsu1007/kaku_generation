@@ -560,3 +560,5 @@ body.dwg-fs-on .errbar { z-index: 3400; }
 .wk-sec { border-top: 1px solid var(--line); padding: 6px 0 8px; }
 .wk-sec-h { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .wk-ex { gap: 6px; padding: 4px 0 4px 8px; border-left: 3px solid var(--line2); margin-top: 4px; }
+/* 「とても大きく読めます」の後の、単位を選んで読み直すボタン（目立たせない） */
+.unit-retry{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
