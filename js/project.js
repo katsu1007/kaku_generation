@@ -848,6 +848,7 @@ export function syncDemoLines(p) {
   /* 壁ごとに入れた分を、その部屋の壁の行（同じ種類）から引くための量 */
   p.rooms.forEach(r => { delete r.wallOff; });
   (d.walls || []).forEach(w => {
+    if (w.hang) return;   /* 垂れ壁は開口の上の壁＝部屋の壁の行には入っていない所なので、引かない（足すだけ） */
     const r = w.room && p.rooms.find(x => x.id === w.room); if (!r) return;
     const a = Math.max(0, w.len * w.h - (Number(w.open) || 0)), o = r.wallOff || (r.wallOff = {});
     if (w.itemId) o.demo = r3((o.demo || 0) + a);
@@ -856,7 +857,7 @@ export function syncDemoLines(p) {
     if (w.finId) o.fin = r3((o.fin || 0) + a);
   });
   (d.walls || []).forEach(w => {
-    const a = Math.max(0, w.len * w.h - (Number(w.open) || 0)), note = `長さ${r3(w.len)}m×高さ${r3(w.h)}m${Number(w.open) > 0 ? `−開口${r3(w.open)}㎡` : ''}${w.name ? '（' + w.name + '）' : ''}`;
+    const a = Math.max(0, w.len * w.h - (Number(w.open) || 0)), note = `${w.hang ? '垂れ壁 ' : ''}長さ${r3(w.len)}m×${w.hang ? '下がり' : '高さ'}${r3(w.h)}m${Number(w.open) > 0 ? `−開口${r3(w.open)}㎡` : ''}${w.name ? '（' + w.name + '）' : ''}`;
     if (w.itemId) add('w|' + w.id, w.itemId, a, note);
     (w.more || []).filter(Boolean).forEach((id, k) => add(`wm|${w.id}|${k}`, id, a, note + `・下の層${k + 1}`));
     if (w.baseId) add('wb|' + w.id, w.baseId, a, note, { loss: true });
@@ -2300,7 +2301,7 @@ function workPanel(p, top, after) {
   const wSel = () => wkWway === 'seg' ? { segs: [...wkWsel] } : { pts: wkWpts.map(q => [r3(q[0]), r3(q[1])]) };
   const wLen = () => wkWway === 'seg' ? [...wkWsel].reduce((t, i) => t + (plan.segs[i] ? segLen(plan.segs[i]) : 0), 0) : wkWpts.reduce((t, q, i) => i ? t + Math.hypot(q[0] - wkWpts[i - 1][0], q[1] - wkWpts[i - 1][1]) : 0, 0);
   const wHas = () => wkWway === 'seg' ? wkWsel.size > 0 : wkWpts.length > 1;
-  const wDraft = () => { if (!wkWd) { const ls = state.wallSet || { demo: 'w-dW-cloth', base: '', fin: '' }; wkWd = { demo: ls.demo || '', more: '', base: ls.base || '', fin: ls.fin || '', h: planCH(plan) || opts().ceilH, open: 0, name: '', room: null, len: '' }; } return wkWd; };
+  const wDraft = () => { if (!wkWd) { const ls = state.wallSet || { demo: 'w-dW-cloth', base: '', fin: '' }; wkWd = { demo: ls.demo || '', more: '', base: ls.base || '', fin: ls.fin || '', h: planCH(plan) || opts().ceilH, open: 0, name: '', room: null, len: '', hang: false }; } return wkWd; };
   const wallPanel = () => {
     const W = d.walls || [], rn = id => (p.rooms.find(r => r.id === id) || {}).name || '';
     const list = W.length ? `<div style="margin-top:8px"><div class="small muted">入れた壁（${W.length}）</div>${W.map(w => `<div class="row small" style="gap:6px;padding:4px 0;border-bottom:1px solid var(--line)"><span>${esc(w.name || rn(w.room) || '壁')} ${r3(w.len)}m×${r3(w.h)}m</span><span class="muted">${esc([w.itemId, ...(w.more || []), w.baseId, w.finId].filter(Boolean).map(id => (M.find(i => i.id === id) || {}).name || '').filter(Boolean).join('・'))}</span><span class="spacer"></span><button class="btn sm ghost" data-wk="wdel" data-id="${esc(w.id)}">消す</button></div>`).join('')}</div>` : '';
@@ -2318,14 +2319,16 @@ function workPanel(p, top, after) {
         : `<label class="f">下地${sel('base', M.filter(i => i.cat === 'board'), '下地なし')}</label><label class="f">仕上げ${sel('fin', M.filter(i => i.cat === 'wall' || i.cat === 'paint'), '仕上げなし')}</label>`}</div>
       <div class="grid g4 wk-wf" style="margin-top:8px"><label class="f" style="grid-column:span 2">どの部屋の壁か<select class="in" data-wf="room"><option value="">部屋に入れない</option>${order.map(r => `<option value="${esc(r.id)}" ${r.id === D.room ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
       <label class="f">長さ${D.len !== '' ? '（手で直した）' : ''}<div class="unitwrap"><input class="in num" data-wf="len" type="number" inputmode="decimal" step="0.01" value="${len}"><span>m</span></div></label>
-      <label class="f">高さ<div class="unitwrap"><input class="in num" data-wf="h" type="number" inputmode="decimal" step="0.01" value="${D.h}"><span>m</span></div></label>
+      <label class="f">${D.hang ? '下がり高さ' : '高さ'}<div class="unitwrap"><input class="in num" data-wf="h" type="number" inputmode="decimal" step="0.01" value="${D.h}"><span>m</span></div></label>
       <label class="f">引く開口（窓・ドア）<div class="unitwrap"><input class="in num" data-wf="open" type="number" inputmode="decimal" step="0.01" value="${D.open}"><span>㎡</span></div></label>
+      <label class="row small" style="grid-column:1/-1;gap:6px;cursor:pointer"><input type="checkbox" data-wf="hang" ${D.hang ? 'checked' : ''} style="width:20px;height:20px">垂れ壁（天井から下がる壁。開口の上など）：長さ×下がり高さで数え、部屋の壁からは引きません</label>
       <label class="f" style="grid-column:1/-1">メモ（どの壁か）<input class="in" data-wf="name" value="${esc(D.name)}" placeholder="例：男子トイレ 奥の壁"></label></div>
       <button class="btn sm primary" data-wk="wadd" style="margin-top:8px">${icon('plus')}この壁に入れる</button>
       <div class="small muted" style="margin-top:4px">面積＝長さ×高さ−開口。解体と新規の両方のタブで選んでから「この壁に入れる」を押してください。選んだ部屋の壁全体の行から、ここで入れた分を引きます。</div>${list}`;
   };
   /* 壁の下書きに打った値を覚える（描き直さない＝打っている途中で欄が消えない。長さ・高さ・開口は面積の表示だけ直す） */
-  pn.addEventListener('input', e => { const k = e.target.dataset.wf; if (!k || wkMode !== 'wall') return; const D = wDraft(); D[k] = k === 'len' ? (e.target.value === '' ? '' : e.target.value) : e.target.value;
+  pn.addEventListener('input', e => { const k = e.target.dataset.wf; if (!k || wkMode !== 'wall') return; const D = wDraft();
+    if (k === 'hang') { D.hang = e.target.checked; D.h = D.hang ? 0.6 : (planCH(plan) || opts().ceilH); if (D.hang && !D.name) D.name = '垂れ壁'; panel(); return; } D[k] = k === 'len' ? (e.target.value === '' ? '' : e.target.value) : e.target.value;
     if (k === 'len' || k === 'h' || k === 'open') { const len = D.len === '' ? wLen() : Number(D.len) || 0, a = Math.max(0, len * (Number(D.h) || 0) - (Number(D.open) || 0)), m = pn.querySelector('.row .muted'); if (m) m.textContent = `面積 ${Math.round(a * 100) / 100}㎡`; } });
   const panel = () => {
     if (wkMode === 'wall') return wallPanel();
@@ -2372,9 +2375,9 @@ function workPanel(p, top, after) {
       if (!D.demo && !D.base && !D.fin && !D.more) { toast('解体・新規のタブで、どれかを選んでください', { bad: true }); return; }
       state.wallSet = { demo: D.demo, base: D.base, fin: D.fin };
       const h = Number(D.h) || opts().ceilH, room = D.room || '', sel0 = wSel();
-      d.walls = d.walls || []; d.walls.push({ id: uid('w'), ...sel0, len: r3(len), h, open: Math.max(0, Number(D.open) || 0), itemId: D.demo, baseId: D.base, finId: D.fin, name: (D.name || '').trim(), room, more: D.more ? [D.more] : [] });
+      d.walls = d.walls || []; d.walls.push({ id: uid('w'), ...sel0, len: r3(len), h, open: Math.max(0, Number(D.open) || 0), itemId: D.demo, baseId: D.base, finId: D.fin, name: (D.name || '').trim(), room, more: D.more ? [D.more] : [], ...(D.hang ? { hang: true } : {}) });
       wkWsel.clear(); wkWpts.length = 0; wkWd = null; syncDemoLines(p); syncWaste(p); touch(p); ov(); panel(); after();
-      const rr = room && p.rooms.find(x => x.id === room); toast(`壁を入れました（${r3(len)}m × ${h}m）${rr ? `。「${rr.name}」の壁の行から同じ分を引きます` : ''}`, { ms: 4000 }); }
+      const rr = room && p.rooms.find(x => x.id === room); toast(D.hang ? `垂れ壁を入れました（${r3(len)}m × 下がり ${h}m）` : `壁を入れました（${r3(len)}m × ${h}m）${rr ? `。「${rr.name}」の壁の行から同じ分を引きます` : ''}`, { ms: 4000 }); }
     if (a === 'tab') { wkTab = b.dataset.v; panel(); }
     if (a === 'drop') { const R = roomsSel(); removeRoomsFromLine(p, R, b.dataset.id); syncWaste(p); touch(p); panel(); after(); }
     if (a === 'droplen') { const l = p.lines.find(x => x.id === b.dataset.id); if (!l) return; const k = p.lines.indexOf(l); p.lines.splice(k, 1); touch(p); panel(); after();

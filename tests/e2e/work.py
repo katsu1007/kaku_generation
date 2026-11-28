@@ -100,6 +100,15 @@ with sync_playwright() as p:
   ok(len(w)==1 and w[0][0]==1.5 and w[0][1] and w[0][2],f'手で入れた長さで壁が入る（{w}）')
   pg.click('.wk-panel [data-wk=wdel]');pg.wait_for_timeout(300)
   pg.click('.wk-panel [data-wk=wway][data-v=seg]');pg.wait_for_timeout(300)
+  # 垂れ壁：長さ×下がり高さ、部屋の壁からは引かない
+  xy=toS(seg);pg.mouse.click(xy[0],xy[1]);pg.wait_for_timeout(300)
+  pg.check('.wk-panel [data-wf=hang]');pg.wait_for_timeout(300)
+  ok(pg.input_value('.wk-panel [data-wf=h]')=='0.6','垂れ壁に印を付けると下がり高さ 0.6m が入る')
+  pg.fill('.wk-panel [data-wf=len]','2');pg.click('.wk-panel [data-wk=tab][data-v=new]');pg.wait_for_timeout(200)
+  pg.select_option('.wk-panel [data-wf=fin]',index=1);pg.click('.wk-panel [data-wk=wadd]');pg.wait_for_timeout(400)
+  hw=pg.evaluate("async()=>{const a=await import('./js/app.js');const c=await import('./js/calc.js');const p=a.state.projects.find(x=>x.id==='%s');const W=p.drawing.walls||[];const k=p.lines.findIndex(l=>l.fromDemo&&/垂れ壁/.test(l.spec));const t=c.totals(p,a.opts());return {w:W.map(w=>[w.len,w.h,!!w.hang]),off:p.rooms.filter(r=>r.wallOff&&Object.keys(r.wallOff).length).length,net:k<0?null:c.netQty(p.lines[k],p.rooms,a.opts(),p.lines)}}"%pid)
+  ok(hw['w']==[[2,0.6,True]] and hw['off']==0 and abs((hw['net'] or 0)-1.2)<1e-6,f'垂れ壁が 2m×0.6m=1.2㎡ で入り、部屋の壁からは引かない（{hw}）')
+  pg.click('.wk-panel [data-wk=wdel]');pg.wait_for_timeout(300)
   # 全画面で選ぶ
   pg.click('[data-wkm=face]');pg.wait_for_timeout(300)
   pg.locator('.wk-view [data-wkfs]').click();pg.wait_for_timeout(400)
