@@ -36,6 +36,7 @@ const CORE = [
   "./js/furndetect.js",
   "./js/fixrescue.js",
   "./js/fixshape.js",
+  "./js/fixpromote.js",
   "./js/facerepair.js",
   "./js/facemerge.js",
   "./js/answercmp.js",
