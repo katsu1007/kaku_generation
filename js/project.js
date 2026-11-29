@@ -468,7 +468,7 @@ export function symList(d) {
     const colFlag = COLUMN_TYPES.has(x.t) && !x.added && x.tEdited !== true && (!x.edited || x.tEdited === false) && isCol(x.b);
     /* 家具から昇格した器具（how:'promote'。むぎの sw.59・61）は、拾った時の辞書判定（クラスタの形判定）をそのまま出す
      * （箱だけの形判定では洗面器に化ける実測があるため上書きしない）。柱の印がある時は下の一般の道で「類似」までに落とす */
-    if (x.how === 'promote' && x.promo && !colFlag && x.t !== 'other' && x.tEdited !== true) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };
+    if (x.how === 'promote' && x.promo && !colFlag && x.t !== 'other' && (x.promo.t ? x.t === x.promo.t : x.tEdited !== true)) {   /* 種類を手で変えた時だけ、この出し方をやめる（「正しい」で確かめただけなら同じ） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };
       return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: x.promo.category, score: x.promo.score, shape: 'promote', capped: false, sizeVeto: null, learnFeat }; }
     if (x.how && HOW[x.how] && colFlag) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };   /* 柱の印：自分の辞書の判定はそのまま、それ以外は救済の種類のまま「類似」に */
       return { k, b: x.b, t: x.t, ...r, verdict: 'near', rawVerdict: 'near', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; }
@@ -485,10 +485,10 @@ export function symList(d) {
   const baseFu = fu.map((x, j) => (x && x.b) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
   let ctxs = [];
   try { ctxs = buildChairContexts(fu, baseFu, { zones: d.zones || [], faces, fixtures: fx, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { ctxs = []; }
-  const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && x.how === 'promote' && x.t !== 'other' && x.tEdited !== true).map(x => bkey(x.b)));
+  const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && x.how === 'promote' && x.t !== 'other').map(x => bkey(x.b)));
   fu.forEach((x, j) => {
     if (!x || !x.b) return;
-    if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・直された時は家具側に戻す） */
+    if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・「器具ではない」にされた時は家具側に戻す） */
     if (exclFlags[j]) return; /* 層B：物ではない物は一覧に出さない */
     const r = ctxs[j] ? classifyCluster(x, mine, ctxs[j], scale, bareFlags[j]) : baseFu[j];
     if (!r || r.verdict === 'unknown') return; /* 家具の候補は「不明」を並べない（線の集まりは数が多く、判定できた物だけ出す） */
@@ -1773,13 +1773,14 @@ function stepRooms(ctx) {
         if (cad) { try {
           const fu = p.drawing.furn || [];
           if (fu.length && (p.drawing.zones || []).length) {
-            const mine = userSyms(), ssP = symScaleFor(p.drawing), scP = (ssP && ssP.factor > 0) ? ssP.factor : 1;
+            /* 自分の辞書は使わない（端末ごとに器具の数が変わらないように。上げるかどうかは図面だけで決める） */
+            const mine = [], ssP = symScaleFor(p.drawing), scP = (ssP && ssP.factor > 0) ? ssP.factor : 1;
             const bfP = bareClusterFlags(fu, (p.drawing.src2 && p.drawing.src2.texts) || []);
             const baseP = fu.map((x, j) => (x && x.b) ? classifyCluster(x, mine, null, scP, bfP[j]) : null);
             const prom = promoteFixtures({ clusters: fu, verdicts: baseP, zones: p.drawing.zones || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], scale: scP });
             if (prom.length) {
               prom.forEach(pm => { fu[pm.j].promoted = true; });
-              const added = prom.map(pm => ({ b: pm.b, t: pm.t, src: 'promote', how: 'promote', promo: { category: pm.category, score: pm.score } }));
+              const added = prom.map(pm => ({ b: pm.b, t: pm.t, src: 'promote', how: 'promote', promo: { category: pm.category, score: pm.score, t: pm.t } }));
               /* 形の特徴（sf）は、昇格した器具にも救済・エンジンの器具と同じ索引で付ける */
               if (shapeIdx) added.forEach(x => { try { const f = shapeIdx.featuresFor(x.b); if (f) x.sf = { short: f.short, long: f.long, arcShare: f.arcShare, closed: f.closed, innerClosed: f.innerClosed, innerShapes: (f.innerShapes || []).slice(0, 3), dividers: f.dividers, n: f.n, tankBand: f.tankBand != null ? f.tankBand : null }; } catch (e3) {} });
               allFixtures = [...allFixtures, ...added];
