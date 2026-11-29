@@ -17,7 +17,7 @@
  * 見積への入り方は今まで通り（明細ダイアログで人が決める）。ここが変えるのは
  * ダイアログと一覧に何と出るかだけ。
  *
- * correctFixtureTypes(fixtures, { verdicts, texts, zoneNames, scale, faces, segs })
+ * correctFixtureTypes(fixtures, { verdicts, texts, zoneNames, scale, faces, segs, colSegs })
  *   fixtures: [{ t, b:[x0,y0,x1,y1]（m）, edited? }]（edited は利用者が直した印。
  *             利用者の直しがある器具は補正しない）
  *   verdicts: fixtures と同じ並びの辞書判定（classifyBox の戻り。null 可）
@@ -26,8 +26,8 @@
  *   scale:    symscale の倍率（実寸 = 測った値 ÷ scale）
  *   faces:    polygonizeFaces（js/polygonize.js）の面 [{ poly, area }]（任意。
  *             ルール6「ボウル数」の材料。無い時はルール6は発火しない）
- *   colSegs:  図面の線（任意）。ルール9「柱は器具ではない」の材料。渡した時だけルール9が働く。
- *             器具の howLock（線の形で決めた器具・種類を手で直していない器具）は、ルール9だけ見る
+ *   colSegs:  図面の線（任意）。ルール9「柱は器具ではない」・ルール10「机は器具ではない」の材料。渡した時だけ働く。
+ *             器具の howLock（線の形で決めた器具・壁側などだけ直した器具）は、ルール9・10だけ見る（ルール10は線の形で決めた器具 how には掛けない）
  *   segs:     図面の線 [[x1,y1,x2,y2], ...]（m、任意。ルール7「タンク帯」の材料。
  *             線が足りない器具は「判定不能」としてルール7は発火しない）
  * 戻り: fixtures と同じ並びで、補正なしは null、ありは
@@ -243,7 +243,47 @@ export function columnChecker(segs, f = 1) {
     return hasColumnCross(b, near, f); };
 }
 
+/* 器具の箱のまわり（箱の外 5〜60cm の帯）にある「曲線のかけら」（縦横でない 15cm 以下の短い線）の数を、上下左右の4つの帯ごとに数える。
+ * 机のまわりに置いた椅子は曲線で描くので、向かい合う両側に曲線がたくさん出る。壁ぎわの洗面台・流しは片側が壁。
+ * ほかの器具の箱（others）の中の曲線は数えない（並んだ洗面台どうしの鉢を椅子と見ないため） */
+const curveCache = new WeakMap();
+function curveIndex(segs, f) {
+  let c = curveCache.get(segs);
+  if (!c || c.f !== f) {
+    const cell = 0.5 * f, grid = new Map(), ax = 0.005 * f;
+    for (const s of segs) { if (!s || s.length < 4) continue; const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]);
+      if (dx <= ax || dy <= ax || Math.hypot(dx, dy) > 0.15 * f) continue;
+      const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, k = Math.floor(mx / cell) + ',' + Math.floor(my / cell); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push([mx, my]); }
+    c = { f, cell, grid }; curveCache.set(segs, c);
+  }
+  return c;
+}
+export function sideCurves(b, segs, f = 1, others = []) {
+  const out = [0, 0, 0, 0];   // 下・上・左・右
+  if (!b || !segs || !segs.length) return out;
+  const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]), g0 = 0.05 * f, g1 = 0.6 * f, ax = 0.005 * f;
+  const C = curveIndex(segs, f), i0 = Math.floor((x0 - g1) / C.cell), i1 = Math.floor((x1 + g1) / C.cell), j0 = Math.floor((y0 - g1) / C.cell), j1 = Math.floor((y1 + g1) / C.cell);
+  const inOther = (mx, my) => others.some(o => o && o !== b && mx >= Math.min(o[0], o[2]) - ax && mx <= Math.max(o[0], o[2]) + ax && my >= Math.min(o[1], o[3]) - ax && my <= Math.max(o[1], o[3]) + ax);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = C.grid.get(i + ',' + j); if (!a) continue;
+    for (const [mx, my] of a) { let side = -1;
+      if (mx >= x0 && mx <= x1) { if (my < y0 - g0 && my >= y0 - g1) side = 0; else if (my > y1 + g0 && my <= y1 + g1) side = 1; }
+      else if (my >= y0 && my <= y1) { if (mx < x0 - g0 && mx >= x0 - g1) side = 2; else if (mx > x1 + g0 && mx <= x1 + g1) side = 3; }
+      if (side >= 0 && !inOther(mx, my)) out[side]++; } }
+  return out;
+}
+/* 机・テーブルか（向かい合う両側の曲線がそれぞれ10本以上）。boxes は図面の器具の箱の並び（k 番目は自分なので外す） */
+export function tableChecker(segs, f = 1, boxes = []) {
+  if (!segs || !segs.length) return () => false;
+  const g = 0.65 * f;
+  return (b, k) => { if (!b) return false; const x0 = Math.min(b[0], b[2]) - g, x1 = Math.max(b[0], b[2]) + g, y0 = Math.min(b[1], b[3]) - g, y1 = Math.max(b[1], b[3]) + g;
+    /* 帯に掛かるほかの器具の箱だけを渡す（点ごとに全部の箱を見ない） */
+    const near = boxes.filter((o, j) => o && j !== k && Math.max(o[0], o[2]) >= x0 && Math.min(o[0], o[2]) <= x1 && Math.max(o[1], o[3]) >= y0 && Math.min(o[1], o[3]) <= y1);
+    const sc = sideCurves(b, segs, f, near); return Math.max(Math.min(sc[0], sc[1]), Math.min(sc[2], sc[3])) >= 10; };
+}
+
 /* 柱のルール（ルール9）を掛ける種類：便器・洗面台・流し・ステンレス流し・キッチン・浴槽（小便器・SK・判定保留・器具ではない物には掛けない） */
+/* 机・テーブルのルール（ルール10）を掛ける種類：洗面台・流しだけ（便器・小便器・浴槽・キッチンには掛けない） */
+export const TABLE_TYPES = new Set(['counter', 'sink']);   // キッチンは掛けない（アイランドキッチンのまわりに椅子を描く事がある）
 export const COLUMN_TYPES = new Set(['toilet', 'counter', 'sink', 'trough', 'kitchen', 'bath']);   // SK は掛けない（四角い鉢に十字の目皿を描く事がある）
 
 export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], zoneNames = [], scale = 1, faces = null, segs = null, colSegs = null } = {}) {
@@ -266,7 +306,8 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     return geomCache.get(a.i);
   };
   const live = F.filter(Boolean);
-  const isColumn = columnChecker(colSegs, f);   // 柱のルールは colSegs を渡された時だけ（segs だけの呼び出しでは今まで通り）
+  const isColumn = columnChecker(colSegs, f);   // 柱・机のルールは colSegs を渡された時だけ（segs だけの呼び出しでは今まで通り）
+  const isTable = tableChecker(colSegs, f, F.map(o => o && o.b));
   const bathCtx = hasBathContext(texts, zoneNames);
   const txt = (texts || []).filter(x => x && (x.c || (isFinite(x.x) && isFinite(x.y))))
     .map(x => ({ t: x.t, c: x.c || [x.x, x.y] }));
@@ -286,6 +327,12 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
        タンクの帯では守れない（柱の十字そのものが辺に平行な帯に見える） */
     if (COLUMN_TYPES.has(a.t) && isColumn(a.b)) return { shown: 'other', rule: 'column', confirm: !a.how,
       reason: '四角に十字の柱の印があるため、器具ではない物として表示' };
+    /* ルール10 机・テーブルは器具ではない：洗面台・流し・キッチンと言われた箱の、向かい合う両側（上下か左右）の外に、
+       椅子の曲線のかけらがそれぞれ10本以上ある物（ほかの器具の箱の中の曲線は数えない）。江南の机と椅子のテーブル・工場の人の座った机を
+       洗面台と数えていた（かつが確かめた・2026-11-29）。壁ぎわの洗面台・流しは片側が壁なので当たらない。
+       線の形で決めた器具（how）には掛けない（鉢の形の証拠がある）。壁側・向きだけを直した器具には掛ける */
+    if (!a.how && TABLE_TYPES.has(a.t) && isTable(a.b, a.i)) return { shown: 'other', rule: 'table', confirm: true,
+        reason: '向かい合う両側に椅子のような曲線が並んでいるため、机・テーブルとして器具ではない物として表示' };
     if (a.edited) return null;
     const v = a.v, vHit = v && v.verdict === 'hit', vCat = v && v.category;
 

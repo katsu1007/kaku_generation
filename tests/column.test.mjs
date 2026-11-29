@@ -1,6 +1,6 @@
 // 柱の印（四角に十字）の見分け：js/typefix.js の hasColumnCross
 import assert from 'node:assert/strict';
-import { hasColumnCross, columnChecker, correctFixtureTypes } from '../js/typefix.js';
+import { hasColumnCross, columnChecker, correctFixtureTypes, sideCurves } from '../js/typefix.js';
 
 const sq = (x, y, a) => [[x, y, x + a, y], [x + a, y, x + a, y + a], [x + a, y + a, x, y + a], [x, y + a, x, y]];
 const cross = (x, y, a) => [[x, y + a / 2, x + a, y + a / 2], [x + a / 2, y, x + a / 2, y + a]];
@@ -35,4 +35,20 @@ t('マス目で引く見分けでも、壁の長い線と一辺を共有する�
 t('SK には掛けない', () => assert.equal(correctFixtureTypes([{ t: 'slop', b: [0, 0, .5, .5] }], { colSegs: [...sq(0, 0, .5), ...cross(0, 0, .5)] })[0], null));
 t('中心線を引いた四角い鉢（中に曲線がある）は柱ではない', () => { const arc = Array.from({ length: 8 }, (_, k) => { const a = k * Math.PI / 4, b = (k + 1) * Math.PI / 4; return [.25 + .15 * Math.cos(a), .25 + .15 * Math.sin(a), .25 + .15 * Math.cos(b), .25 + .15 * Math.sin(b)]; });
   assert.equal(hasColumnCross([0, 0, .5, .5], [...sq(0, 0, .5), ...cross(0, 0, .5), ...arc]), false); });
+const arcs = (cx, cy, r, n = 12) => Array.from({ length: n }, (_, k) => { const a = k * 2 * Math.PI / n, b = (k + 1) * 2 * Math.PI / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b), cy + r * Math.sin(b)]; });
+t('ルール10：向かい合う両側に椅子の曲線がある洗面台は机', () => {
+  const S = [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)];
+  assert.equal((correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8] }], { colSegs: S })[0] || {}).rule, 'table');
+});
+t('ルール10：片側だけの曲線（壁ぎわ）は机ではない', () => assert.equal(correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8] }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2)] })[0], null));
+t('ルール10：となりの器具の中の曲線は数えない', () => {
+  const S = [...sq(0, 0, .5), ...arcs(-.35, .25, .2), ...arcs(.85, .25, .2)];
+  const F = [{ t: 'counter', b: [0, 0, .5, .5] }, { t: 'counter', b: [-.6, 0, -.1, .5] }, { t: 'counter', b: [.6, 0, 1.1, .5] }];
+  assert.equal(correctFixtureTypes(F, { colSegs: S })[0], null);
+});
+t('ルール10：線の形で決めた器具（how）には掛けない', () => assert.notEqual((correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8], edited: true, howLock: true, how: 'bowls' }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
+t('ルール10：便器には掛けない', () => assert.notEqual((correctFixtureTypes([{ t: 'toilet', b: [0, 0, .8, .8] }], { colSegs: [...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
+t('曲線のかけらの数え方', () => { const sc = sideCurves([0, 0, .8, .8], arcs(.4, -.3, .2)); assert.ok(sc[0] >= 10); assert.deepEqual(sc.slice(1), [0, 0, 0]); });
+t('ルール10：壁側だけ直した机（howLock・how なし）にも掛ける', () => assert.equal((correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8], edited: true, howLock: true }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
+t('ルール10：キッチンには掛けない', () => assert.notEqual((correctFixtureTypes([{ t: 'kitchen', b: [0, 0, .8, .8] }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
 console.log(`column: ${n} 件 通過`);

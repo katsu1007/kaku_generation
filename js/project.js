@@ -27,7 +27,7 @@ import { computeZones, splitFacesByLine, detectTableAreas } from './zones.js';
 import { supplementFaces, polygonizeFaces } from './polygonize.js';
 import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
-import { correctFixtureTypes, columnChecker, COLUMN_TYPES } from './typefix.js';
+import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
 /* iPhone・iPad では、選べるファイルの種類を絞ると .jww・.jwc・.dxf が灰色になって選べない（iPhone がこの拡張子を知らないため）。
    なので iPhone・iPad では絞らない。何を選んでも、読み込む時に拡張子で見分けるので困らない */
@@ -460,16 +460,18 @@ export function symList(d) {
   const HOW = { jbowl: '和式便器', detail: '洋式大便器', sk: '流し・SK', bowlrow: '洗面器', bowls: '洗面器', basin: '洗面器' };
   const inReg = fixturesInRegions(d);
   const isCol = columnChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1);
+  const isTab = tableChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1, fx.map(x => x && x.b));   /* 机・テーブル（種類の直しのルール10と同じ見方） */
   const titleFlags = analysis ? titleRegionFlags(fx.map(x => x && x.b), analysis.regions || [], faces, analysis.marks || {}) : fx.map(() => false);
   const list = fx.map((x, k) => { if (!x || !x.b || inReg[k] || titleFlags[k]) return { k };
     const ft = featOf(x), learnFeat = slimSymFeat(ft);   /* learnFeat：「これは何？」で教える時に一緒に覚える形の署名（むぎの sw.53） */
-    const colFlag = COLUMN_TYPES.has(x.t) && x.tEdited !== true && (!x.edited || x.tEdited === false) && isCol(x.b);
+    const colFlag = COLUMN_TYPES.has(x.t) && !x.added && x.tEdited !== true && (!x.edited || x.tEdited === false) && isCol(x.b);
     if (x.how && HOW[x.how] && colFlag) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };   /* 柱の印：自分の辞書の判定はそのまま、それ以外は救済の種類のまま「類似」に */
       return { k, b: x.b, t: x.t, ...r, verdict: 'near', rawVerdict: 'near', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; }
     if (x.how && HOW[x.how] && !colFlag) {   /* 柱の印がある物は、救済の判定を「検出」で出さない（数でも器具ではないと見るので、表示と揃える） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (!r.mine) return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; return { k, b: x.b, t: x.t, ...r, learnFeat }; }
     const r0 = classifyFixtureDisplay(x.b, mine, scale, ft);
-    /* 柱の印がある物は、形の判定でも「検出」にしない（類似までに落とす。数でも器具ではないと見るので、表示と揃える） */
-    if (colFlag && r0.verdict === 'hit' && !r0.mine) return { k, b: x.b, t: x.t, ...r0, verdict: 'near', learnFeat };
+    const tabFlag = !x.how && !x.added && x.tEdited !== true && (!x.edited || x.tEdited === false) && TABLE_TYPES.has(x.t) && isTab(x.b, k);
+    /* 柱の印・机と見た物は、形の判定でも「検出」にしない（類似までに落とす。数でも器具ではないと見るので、表示と揃える） */
+    if ((colFlag || tabFlag) && r0.verdict === 'hit' && !r0.mine) return { k, b: x.b, t: x.t, ...r0, verdict: 'near', learnFeat };
     return { k, b: x.b, t: x.t, ...r0, learnFeat }; }).filter(s => s.b);
   /* 素の四角ガード・物でない物の除外（むぎの sw.52。実測の根拠は js/symdict.js の bareClusterFlags・nonObjectFlags） */
   const bareFlags = bareClusterFlags(fu, (src2 && src2.texts) || []);
@@ -530,7 +532,7 @@ export function typeFixMap(d) {
   /* 線の形で決めた器具（how）は、種類の直し（寸法と文脈の補正）の対象にしない＝手で直した器具と同じ扱い */
   /* 柱の印（ルール9）だけを見る器具（howLock）：線の形で決めて手を入れていない器具と、壁側などだけを直して種類は直していない器具（tEdited === false）。
    * 前の版で直した器具（edited で tEdited が無い）は、種類を直したかどうか分からないので、人の判断として触らない */
-  const fxT = fx.map(x => !x ? x : x.tEdited === true ? { ...x, edited: true }   /* 種類を人が決めた器具：どのルールも掛けない */
+  const fxT = fx.map(x => !x ? x : (x.tEdited === true || x.added) ? { ...x, edited: true }   /* 種類を人が決めた器具・手で置いた器具：どのルールも掛けない */
     : ((x.how && !x.edited) || (x.edited && x.tEdited === false)) ? { ...x, edited: true, howLock: true } : x);
   try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs }); }
   catch (e) { console.warn('器具のタイプ補正に失敗', e); }
