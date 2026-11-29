@@ -27,7 +27,7 @@ import { computeZones, splitFacesByLine, detectTableAreas } from './zones.js';
 import { supplementFaces, polygonizeFaces } from './polygonize.js';
 import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
-import { correctFixtureTypes } from './typefix.js';
+import { correctFixtureTypes, columnChecker, COLUMN_TYPES } from './typefix.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
 /* iPhone・iPad では、選べるファイルの種類を絞ると .jww・.jwc・.dxf が灰色になって選べない（iPhone がこの拡張子を知らないため）。
    なので iPhone・iPad では絞らない。何を選んでも、読み込む時に拡張子で見分けるので困らない */
@@ -437,8 +437,8 @@ export function symList(d) {
   const plan = (d && d.plan) || null;
   /* 抽出強化ステップ1・層Aの材料（reader2 の frame 解析）。無い図面では層Aは効かない */
   const analysis = (d && d.analysis) || null;
-  const c = symCache.get(d);
-  if (c && c.from === fx && c.fu === fu && c.ver === symVer && c.zsig === zsig && c.faces === faces && c.src2 === src2 && c.ss === ss && c.plan === plan && c.ana === analysis) return c.list;
+  const c = symCache.get(d), fsig = fx.map(x => x ? `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}` : '').join(',');
+  if (c && c.from === fx && c.fsig === fsig && c.fu === fu && c.ver === symVer && c.zsig === zsig && c.faces === faces && c.src2 === src2 && c.ss === ss && c.plan === plan && c.ana === analysis) return c.list;
   const mine = userSyms();
   /* 器具の形の特徴：読み込み時に付け足した物（x.sf）を使う。無い図面（この機能より
    * 前に保存した案件）は plan の線からその場で取り出す。器具のレイヤーがグループから
@@ -459,11 +459,18 @@ export function symList(d) {
    * 表・表題欄の中の器具は、図面にも出さないので一覧にも並べない（fixturesInRegions＋むぎの sw.52 の titleRegionFlags） */
   const HOW = { jbowl: '和式便器', detail: '洋式大便器', sk: '流し・SK', bowlrow: '洗面器', bowls: '洗面器', basin: '洗面器' };
   const inReg = fixturesInRegions(d);
+  const isCol = columnChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1);
   const titleFlags = analysis ? titleRegionFlags(fx.map(x => x && x.b), analysis.regions || [], faces, analysis.marks || {}) : fx.map(() => false);
   const list = fx.map((x, k) => { if (!x || !x.b || inReg[k] || titleFlags[k]) return { k };
     const ft = featOf(x), learnFeat = slimSymFeat(ft);   /* learnFeat：「これは何？」で教える時に一緒に覚える形の署名（むぎの sw.53） */
-    if (x.how && HOW[x.how]) { const r = classifyFixtureDisplay(x.b, mine, scale); if (!r.mine) return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; return { k, b: x.b, t: x.t, ...r, learnFeat }; }
-    return { k, b: x.b, t: x.t, ...classifyFixtureDisplay(x.b, mine, scale, ft), learnFeat }; }).filter(s => s.b);
+    const colFlag = COLUMN_TYPES.has(x.t) && x.tEdited !== true && (!x.edited || x.tEdited === false) && isCol(x.b);
+    if (x.how && HOW[x.how] && colFlag) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };   /* 柱の印：自分の辞書の判定はそのまま、それ以外は救済の種類のまま「類似」に */
+      return { k, b: x.b, t: x.t, ...r, verdict: 'near', rawVerdict: 'near', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; }
+    if (x.how && HOW[x.how] && !colFlag) {   /* 柱の印がある物は、救済の判定を「検出」で出さない（数でも器具ではないと見るので、表示と揃える） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (!r.mine) return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; return { k, b: x.b, t: x.t, ...r, learnFeat }; }
+    const r0 = classifyFixtureDisplay(x.b, mine, scale, ft);
+    /* 柱の印がある物は、形の判定でも「検出」にしない（類似までに落とす。数でも器具ではないと見るので、表示と揃える） */
+    if (colFlag && r0.verdict === 'hit' && !r0.mine) return { k, b: x.b, t: x.t, ...r0, verdict: 'near', learnFeat };
+    return { k, b: x.b, t: x.t, ...r0, learnFeat }; }).filter(s => s.b);
   /* 素の四角ガード・物でない物の除外（むぎの sw.52。実測の根拠は js/symdict.js の bareClusterFlags・nonObjectFlags） */
   const bareFlags = bareClusterFlags(fu, (src2 && src2.texts) || []);
   const poolBoxes = [...fx.map(x => x && x.b), ...fu.map(x => x && x.b)].filter(Boolean);
@@ -482,7 +489,7 @@ export function symList(d) {
    * 「類似（要確認）」に落とす。照明の丸＋十字が小便器の寸法に入るなど、形だけでは分けられないため。自分の辞書で教えた物は落とさない */
   list.forEach(s => { if (!s.b || s.mine || s.verdict !== 'hit') return; const why = nonPlanAt(d, (s.b[0] + s.b[2]) / 2, (s.b[1] + s.b[3]) / 2);
     if (why) { s.verdict = 'near'; s.gate = `平面ではない図のため形の判定を保留（${why}）`; } });
-  symCache.set(d, { from: fx, fu, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, list });
+  symCache.set(d, { from: fx, fsig, fu, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, list });
   return list;
 }
 /* 器具のタイプ補正（js/typefix.js）：保存してある器具の種類は変えず、辞書の判定と
@@ -494,7 +501,7 @@ export function typeFixMap(d) {
   const fx = (d && d.fixtures) || [];
   if (!fx.length) return [];
   const S = symList(d);
-  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}`).join(',');
+  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}`).join(',');
   const zsig = (d.zones || []).map(z => z.name || '').join(';');
   const c = tfCache.get(d);
   if (c && c.S === S && c.tsig === tsig && c.zsig === zsig && c.psegs === ((d.plan && d.plan.segs) || null)) return c.map;
@@ -521,8 +528,11 @@ export function typeFixMap(d) {
   }
   let map = fx.map(() => null);
   /* 線の形で決めた器具（how）は、種類の直し（寸法と文脈の補正）の対象にしない＝手で直した器具と同じ扱い */
-  const fxT = fx.map(x => (x && x.how && !x.edited) ? { ...x, edited: true } : x);
-  try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs }); }
+  /* 柱の印（ルール9）だけを見る器具（howLock）：線の形で決めて手を入れていない器具と、壁側などだけを直して種類は直していない器具（tEdited === false）。
+   * 前の版で直した器具（edited で tEdited が無い）は、種類を直したかどうか分からないので、人の判断として触らない */
+  const fxT = fx.map(x => !x ? x : x.tEdited === true ? { ...x, edited: true }   /* 種類を人が決めた器具：どのルールも掛けない */
+    : ((x.how && !x.edited) || (x.edited && x.tEdited === false)) ? { ...x, edited: true, howLock: true } : x);
+  try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs }); }
   catch (e) { console.warn('器具のタイプ補正に失敗', e); }
   tfCache.set(d, { S, tsig, zsig, psegs, map });
   return map;
@@ -1319,7 +1329,7 @@ function stepRooms(ctx) {
         const x = fx[fsel];
         const types = Object.entries(FIX_NAMES);
         const tfSel = x ? typeFixMap(p.drawing)[fsel] : null;
-        bar.innerHTML = x ? `<b class="small">選んだ器具</b>${tfSel ? `<span class="small" style="color:var(--warn)">${tfSel.shown ? `表示は「${esc(FIX_NAMES[tfSel.shown] || tfSel.shown)}」に補正中です。ここで種類を変えると、その判断が優先されます` : `要確認：${esc(tfSel.reason)}`}</span>` : ''}
+        bar.innerHTML = x ? `<b class="small">選んだ器具</b>${tfSel ? (tfSel.shown ? `<span class="small" style="color:var(--warn)">表示は「${esc(FIX_NAMES[tfSel.shown] || tfSel.shown)}」に補正中です。ここで種類を変えると、その判断が優先されます</span>${x.edited && x.tEdited === undefined ? '' : ` <button class="btn sm" data-act="fxKeepT">「${esc(FIX_NAMES[x.t] || x.t)}」で正しい</button>`}` : `<span class="small" style="color:var(--warn)">要確認：${esc(tfSel.reason)}</span>`) : ''}
             <select class="in" data-fx="t" style="width:auto;min-height:40px">${types.map(([k, n]) => `<option value="${k}" ${x.t === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
             <label class="row small muted" style="gap:6px">壁側<select class="in" data-fx="back" style="width:auto;min-height:40px"><option value="">—</option>${BACKS.map(([k, n]) => `<option value="${k}" ${x.back === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
             ${(x.t === 'toilet' || x.t === 'counter') ? `<button class="btn sm" data-act="fxFlip">コンセントを反対側へ${x.flip ? '（反対側にしています）' : ''}</button>` : ''}
@@ -1827,7 +1837,7 @@ function stepRooms(ctx) {
         else { d.v2 = { ...d.v2, faces: d.plan.faces.filter(f => !f.hand) }; d.plan = { ...d.plan, faces: withHand(d.v1.faces) }; d.open = d.v1.open; d.analysis = d.v1.analysis; delete d.v1; }
       }
       const outs = (d.analysis && d.analysis.fxOut) || [];
-      if (on) { p.drawing.reader = 'v2'; outs.forEach(o => { const x = fxs[o.k]; if (x && x.t === o.t && !x.edited) { x.r2 = x.t; x.t = 'other'; } }); }
+      if (on) { p.drawing.reader = 'v2'; outs.forEach(o => { const x = fxs[o.k]; if (x && x.t === o.t && !x.edited && x.tEdited !== true) { x.r2 = x.t; x.t = 'other'; } }); }
       else delete p.drawing.reader;
       touch(p); if (swap) { resetUndo(p); toast('読み取りを切り替えました。区画が入れ替わったので、これより前には「元に戻す」で戻せません', { ms: 5000 }); } draw(); return;
     }
@@ -1848,7 +1858,7 @@ function stepRooms(ctx) {
     if (wr && e.target.dataset.wk) { const w = (p.drawing.walls || []).find(x => x.id === wr.dataset.wall); if (w) { const k = e.target.dataset.wk; if (k === 'more') { if (e.target.value) (w.more = w.more || []).push(e.target.value); } else if (k === 'room') w.room = e.target.value; else w[k === 'open' ? 'open' : 'h'] = Math.max(0, Number(e.target.value) || 0); syncDemoLines(p); touch(p); paintSel(); } return; }
     if (hr && e.target.dataset.hk) { const h = (p.drawing.hatsu || []).find(x => x.id === hr.dataset.hatsu); if (h) { const k = e.target.dataset.hk; h[k] = e.target.type === 'checkbox' ? e.target.checked : Math.max(0, Number(e.target.value) || 0); syncDemoLines(p); touch(p); paintSel(); } return; }
     const k = e.target.dataset.fx;
-    if (k && fsel >= 0) { const x = fxList()[fsel]; if (!x) return; x[k] = e.target.value; x.edited = true; if (k === 'back' || k === 't') x.out = null; touch(p); paintSel(); }
+    if (k && fsel >= 0) { const x = fxList()[fsel]; if (!x) return; const was = !!x.edited; x[k] = e.target.value; x.edited = true; if (k === 't') x.tEdited = true; else if (!was && x.tEdited === undefined) x.tEdited = false; if (k === 'back' || k === 't') x.out = null; touch(p); paintSel(); }
   });
   body.addEventListener('click', async e => {
     const fsb = e.target.closest('[data-act="dwgFs"]');
@@ -2151,9 +2161,12 @@ function stepRooms(ctx) {
         L.push({ t: 'toilet', b: bx.map(r3), back, v: true, edited: true });
         addAt = null; touch(p); paintSel(); toast(`区画${f.no}に便器を置きました（${door ? '扉の反対側の壁' : '扉が見つからないので長い方の壁'}）。種類と向きはタップで直せます`, { ms: 4000 }); return;
       }
+      if (a === 'fxKeepT') {   /* 補正中の器具を「今の種類で正しい」と人が決める（同じ種類を選び直しても変わらないため） */
+        const x = fxList()[fsel]; if (!x) return; x.tEdited = true; touch(p); draw(); return;   // edited は付けない（数え方・形の特徴はそのまま。種類の補正だけ止める）
+      }
       if (a === 'fxFlip') {
         const x = fxList()[fsel]; if (!x) return;
-        x.flip = !x.flip; x.edited = true;
+        if (!x.edited && x.tEdited === undefined) x.tEdited = false; x.flip = !x.flip; x.edited = true;
         const had = (p.drawing.outlets || []).some(o => o.auto);
         if (had) placeOutlets();
         syncDemoLines(p); touch(p); paintSel();

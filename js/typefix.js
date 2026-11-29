@@ -26,6 +26,8 @@
  *   scale:    symscale の倍率（実寸 = 測った値 ÷ scale）
  *   faces:    polygonizeFaces（js/polygonize.js）の面 [{ poly, area }]（任意。
  *             ルール6「ボウル数」の材料。無い時はルール6は発火しない）
+ *   colSegs:  図面の線（任意）。ルール9「柱は器具ではない」の材料。渡した時だけルール9が働く。
+ *             器具の howLock（線の形で決めた器具・種類を手で直していない器具）は、ルール9だけ見る
  *   segs:     図面の線 [[x1,y1,x2,y2], ...]（m、任意。ルール7「タンク帯」の材料。
  *             線が足りない器具は「判定不能」としてルール7は発火しない）
  * 戻り: fixtures と同じ並びで、補正なしは null、ありは
@@ -180,12 +182,76 @@ export function hasTankBand(b, segs) {
   return false;
 }
 
-export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], zoneNames = [], scale = 1, faces = null, segs = null } = {}) {
+/* 「四角に十字」の柱があるか（かつが図面と写真で確かめた・2026-11-29）：
+ * 箱の中に、まん中あたり（長さの2割以内）で直角に交わる縦と横の線（25〜90cm・長さの差15%以内）があり、
+ * その十字の4つの先がそれぞれ四角の辺（十字と直角の線・十字の長さの7割以上）に付いている物。
+ * 柱の四角が箱の大半を占める時だけ（十字の長さが箱の長い辺の4割以上）。大きいカウンター・流しの箱の中に
+ * 柱が入っているだけの時は、器具そのものなので外さない。外壁のデザイン柱の半円が一緒に入った箱はよい。
+ * f は図面の縮尺の係数（寸法は f 倍で測る）。線が無い時は false（判定しない） */
+export function hasColumnCross(b, segs, f = 1) {
+  if (!b || !segs || !segs.length) return false;
+  const m = 0.05 * f, x0 = Math.min(b[0], b[2]) - m, x1 = Math.max(b[0], b[2]) + m, y0 = Math.min(b[1], b[3]) - m, y1 = Math.max(b[1], b[3]) + m;
+  const maxSide = Math.max(Math.abs(b[2] - b[0]), Math.abs(b[3] - b[1]));
+  const ax = 0.005 * f, tol = 0.03 * f, lo = 0.25 * f, hi = 0.9 * f;
+  const inB = s => Math.min(s[0], s[2]) >= x0 && Math.max(s[0], s[2]) <= x1 && Math.min(s[1], s[3]) >= y0 && Math.max(s[1], s[3]) <= y1;
+  /* 十字の候補は箱の中に収まる線だけ。四角の辺は、壁の長い線と一辺を共有する柱もあるので、箱に掛かる線を箱で切って使う */
+  let H = [], V = [], EH = [], EV = [];
+  for (const s of segs) { if (!s || s.length < 4) continue; const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]);
+    if (dy <= ax && dx > 0) { const y = (s[1] + s[3]) / 2, a = Math.max(Math.min(s[0], s[2]), x0), z = Math.min(Math.max(s[0], s[2]), x1); if (y < y0 || y > y1 || z <= a) continue; EH.push([a, z, y]); if (inB(s)) H.push([a, z, y]); }
+    else if (dx <= ax && dy > 0) { const x = (s[0] + s[2]) / 2, a = Math.max(Math.min(s[1], s[3]), y0), z = Math.min(Math.max(s[1], s[3]), y1); if (x < x0 || x > x1 || z <= a) continue; EV.push([a, z, x]); if (inB(s)) V.push([a, z, x]); } }
+  /* 同じ直線の上（3mm 以内）で 1cm 以内に続く・重なる線は1本につなぐ（十字の線がまん中で2本に分かれて描いてある図面がある） */
+  const join = L => { L.sort((p, q) => p[2] - q[2]); const out = [];
+    for (let i = 0; i < L.length;) { let j = i; while (j + 1 < L.length && L[j + 1][2] - L[i][2] <= 0.003 * f) j++;
+      const G = L.slice(i, j + 1).sort((p, q) => p[0] - q[0]); let r = G[0].slice();
+      for (let k = 1; k < G.length; k++) { const q = G[k]; if (q[0] <= r[1] + 0.01 * f) r[1] = Math.max(r[1], q[1]); else { out.push(r); r = q.slice(); } }
+      out.push(r); i = j + 1; }
+    return out; };
+  H = join(H); V = join(V); EH = join(EH); EV = join(EV);
+  const edge = (L, at, a, z) => L.some(q => Math.abs(q[2] - at) <= tol && Math.min(q[1], z) - Math.max(q[0], a) >= (z - a) * 0.7);
+  for (const h of H) { const lh = h[1] - h[0]; if (lh < lo || lh > hi || lh < maxSide * 0.4) continue; const mx = (h[0] + h[1]) / 2;
+    for (const v of V) { const lv = v[1] - v[0]; if (lv < lo || lv > hi || lv < maxSide * 0.4 || Math.abs(lv - lh) > Math.max(lh, lv) * 0.15) continue; const my = (v[0] + v[1]) / 2;
+      if (Math.abs(v[2] - mx) > lh * 0.2 || Math.abs(h[2] - my) > lv * 0.2) continue;
+      if (v[2] < h[0] || v[2] > h[1] || h[2] < v[0] || h[2] > v[1]) continue;
+      if (!(edge(EH, v[0], h[0], h[1]) && edge(EH, v[1], h[0], h[1]) && edge(EV, h[0], v[0], v[1]) && edge(EV, h[1], v[0], v[1]))) continue;
+      /* 四角の中に曲線（斜めの短い線＝鉢の丸み・排水口の丸）が3本以上あれば、中心線を引いた四角い鉢なので柱ではない */
+      const sx0 = h[0] + 0.01 * f, sx1 = h[1] - 0.01 * f, sy0 = v[0] + 0.01 * f, sy1 = v[1] - 0.01 * f; let cv = 0;
+      for (const q of segs) { if (!q || q.length < 4) continue; const dx = Math.abs(q[2] - q[0]), dy = Math.abs(q[3] - q[1]); if (dx <= ax || dy <= ax) continue;
+        if (Math.min(q[0], q[2]) >= sx0 && Math.max(q[0], q[2]) <= sx1 && Math.min(q[1], q[3]) >= sy0 && Math.max(q[1], q[3]) <= sy1 && ++cv >= 3) break; }
+      if (cv < 3) return true; } }
+  return false;
+}
+
+/* 柱の見分けを図面ごとに速くする：縦横の線（1m 以下）だけを 1m のマス目に分けて覚え、器具の箱のまわりの線だけを渡す。
+ * 同じ線の配列なら作り直さない */
+const colCache = new WeakMap();
+export function columnChecker(segs, f = 1) {
+  if (!segs || !segs.length) return () => false;
+  let c = colCache.get(segs);
+  if (!c || c.f !== f) {
+    const cell = 1 * f, grid = new Map(), ax = 0.005 * f;
+    /* 縦横の線を、通るマスごとに覚える（長い壁の線も、柱の四角の辺になる事がある） */
+    segs.forEach(s => { if (!s || s.length < 4) return; const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]); if (!(dx <= ax || dy <= ax)) return;
+      const i0 = Math.floor(Math.min(s[0], s[2]) / cell), i1 = Math.floor(Math.max(s[0], s[2]) / cell), j0 = Math.floor(Math.min(s[1], s[3]) / cell), j1 = Math.floor(Math.max(s[1], s[3]) / cell);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) return;   // 400m を超える線（図枠など）は使わない
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i + ',' + j; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(s); } });
+    c = { f, cell, grid }; colCache.set(segs, c);
+  }
+  return b => { if (!b) return false; const cx0 = Math.floor((Math.min(b[0], b[2]) - 0.1 * f) / c.cell) - 1, cx1 = Math.floor((Math.max(b[0], b[2]) + 0.1 * f) / c.cell) + 1,
+    cy0 = Math.floor((Math.min(b[1], b[3]) - 0.1 * f) / c.cell) - 1, cy1 = Math.floor((Math.max(b[1], b[3]) + 0.1 * f) / c.cell) + 1, near = [];
+    const seen = new Set();
+    for (let i = cx0; i <= cx1; i++) for (let j = cy0; j <= cy1; j++) { const a = c.grid.get(i + ',' + j); if (a) for (const q of a) if (!seen.has(q)) { seen.add(q); near.push(q); } }
+    return hasColumnCross(b, near, f); };
+}
+
+/* 柱のルール（ルール9）を掛ける種類：便器・洗面台・流し・ステンレス流し・キッチン・浴槽（小便器・SK・判定保留・器具ではない物には掛けない） */
+export const COLUMN_TYPES = new Set(['toilet', 'counter', 'sink', 'trough', 'kitchen', 'bath']);   // SK は掛けない（四角い鉢に十字の目皿を描く事がある）
+
+export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], zoneNames = [], scale = 1, faces = null, segs = null, colSegs = null } = {}) {
   const f = Number(scale) > 0 ? Number(scale) : 1;
   const F = (fixtures || []).map((x, i) => {
     if (!x || !x.b) return null;
     const w = Math.abs(x.b[2] - x.b[0]) * 1000 / f, h = Math.abs(x.b[3] - x.b[1]) * 1000 / f;
-    return { i, t: x.t, b: x.b, edited: !!x.edited, c: ctr(x.b), short: Math.min(w, h), long: Math.max(w, h), v: verdicts[i] || null };
+    return { i, t: x.t, b: x.b, edited: !!x.edited, howLock: !!x.howLock, how: !!x.how, c: ctr(x.b), short: Math.min(w, h), long: Math.max(w, h), v: verdicts[i] || null };
   });
   /* 幾何（ボウル数・タンク帯・槽の内形）は要る器具だけ遅延計算する。
    * hasFaces は「面が取れている図面か」の印（ルール4 が、面が無い時に
@@ -200,6 +266,7 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     return geomCache.get(a.i);
   };
   const live = F.filter(Boolean);
+  const isColumn = columnChecker(colSegs, f);   // 柱のルールは colSegs を渡された時だけ（segs だけの呼び出しでは今まで通り）
   const bathCtx = hasBathContext(texts, zoneNames);
   const txt = (texts || []).filter(x => x && (x.c || (isFinite(x.x) && isFinite(x.y))))
     .map(x => ({ t: x.t, c: x.c || [x.x, x.y] }));
@@ -211,7 +278,15 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
   const nearText = (a, re, r) => { let best = null; for (const x of txt) { if (!re.test(String(x.t || ''))) continue; const d = dist(a.c, x.c); if (d <= r && (!best || d < best.d)) best = { t: String(x.t), d }; } return best; };
 
   return F.map(a => {
-    if (!a || a.edited) return null;   /* 利用者が直した器具は、その判断を優先する */
+    if (!a || (a.edited && !a.howLock)) return null;   /* 利用者が直した器具は、その判断を優先する */
+    /* ルール9 柱は器具ではない：箱の中に「四角に十字」（柱の印）がある洗面台・流し・便器・SK。
+       江南の図面で、柱と外壁のデザイン柱（半円）を洗面台・流し・便器と数えていた（かつが図面と写真で確かめた・2026-11-29）。
+       線の形で決めた器具（howLock）にも効かせる（柱の線を器具の形と見ていたため）。ほかのルールは howLock には掛けない */
+    /* 線の形で決めた器具（how）でない物（エンジンが拾った器具。壁側だけ直した物も）を外す時は、要確認の印も付ける（黙って外さない）。
+       タンクの帯では守れない（柱の十字そのものが辺に平行な帯に見える） */
+    if (COLUMN_TYPES.has(a.t) && isColumn(a.b)) return { shown: 'other', rule: 'column', confirm: !a.how,
+      reason: '四角に十字の柱の印があるため、器具ではない物として表示' };
+    if (a.edited) return null;
     const v = a.v, vHit = v && v.verdict === 'hit', vCat = v && v.category;
 
     /* ルール1 小便器の列：便器と言われたが長さが便器の帯に無く、小便器の幅で
