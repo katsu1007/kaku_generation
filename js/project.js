@@ -20,6 +20,7 @@ import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture } from './furndetect.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
+import { promoteFixtures } from './fixpromote.js';
 import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
 import { createShapeIndex } from './fixshape.js';
 import { judgeRooms, ROOM_JUDGE } from './roomjudge.js';
@@ -465,6 +466,10 @@ export function symList(d) {
   const list = fx.map((x, k) => { if (!x || !x.b || inReg[k] || titleFlags[k]) return { k };
     const ft = featOf(x), learnFeat = slimSymFeat(ft);   /* learnFeat：「これは何？」で教える時に一緒に覚える形の署名（むぎの sw.53） */
     const colFlag = COLUMN_TYPES.has(x.t) && !x.added && x.tEdited !== true && (!x.edited || x.tEdited === false) && isCol(x.b);
+    /* 家具から昇格した器具（how:'promote'。むぎの sw.59・61）は、拾った時の辞書判定（クラスタの形判定）をそのまま出す
+     * （箱だけの形判定では洗面器に化ける実測があるため上書きしない）。柱の印がある時は下の一般の道で「類似」までに落とす */
+    if (x.how === 'promote' && x.promo && !colFlag && x.t !== 'other' && x.tEdited !== true) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };
+      return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: x.promo.category, score: x.promo.score, shape: 'promote', capped: false, sizeVeto: null, learnFeat }; }
     if (x.how && HOW[x.how] && colFlag) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };   /* 柱の印：自分の辞書の判定はそのまま、それ以外は救済の種類のまま「類似」に */
       return { k, b: x.b, t: x.t, ...r, verdict: 'near', rawVerdict: 'near', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; }
     if (x.how && HOW[x.how] && !colFlag) {   /* 柱の印がある物は、救済の判定を「検出」で出さない（数でも器具ではないと見るので、表示と揃える） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (!r.mine) return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; return { k, b: x.b, t: x.t, ...r, learnFeat }; }
@@ -480,8 +485,10 @@ export function symList(d) {
   const baseFu = fu.map((x, j) => (x && x.b) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
   let ctxs = [];
   try { ctxs = buildChairContexts(fu, baseFu, { zones: d.zones || [], faces, fixtures: fx, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { ctxs = []; }
+  const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && x.how === 'promote' && x.t !== 'other' && x.tEdited !== true).map(x => bkey(x.b)));
   fu.forEach((x, j) => {
     if (!x || !x.b) return;
+    if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・直された時は家具側に戻す） */
     if (exclFlags[j]) return; /* 層B：物ではない物は一覧に出さない */
     const r = ctxs[j] ? classifyCluster(x, mine, ctxs[j], scale, bareFlags[j]) : baseFu[j];
     if (!r || r.verdict === 'unknown') return; /* 家具の候補は「不明」を並べない（線の集まりは数が多く、判定できた物だけ出す） */
@@ -1725,7 +1732,7 @@ function stepRooms(ctx) {
           if (Object.keys(off).length) p.drawing.faceOff = off; }
         /* 器具の救済：壁も器具も同じレイヤーに描く図面では、読み取りが壁のレイヤーごと外して器具が消える。
          * 読み取りには触らず、ここでだけ救済分（src:'rescue'）を足す。読み取りが拾った器具と重なる物は出さない（そちらが優先） */
-        let allFixtures = res.fixtures || [];
+        let allFixtures = res.fixtures || [], shapeIdx = null;   // shapeIdx：器具の形の特徴を取る索引（昇格した器具にも使う）
         if (cad && res.rescue && res.rescue.ents && res.rescue.ents.length) {
           try {
             const rescued = rescueFixtures(res.rescue.ents, res.plan, res.rescue.rot || 0, res.fixtures || [], res.rescue.roles || {});
@@ -1737,7 +1744,7 @@ function stepRooms(ctx) {
          * 器具の種類・見積は変えない。線そのものは案件に覚えない */
         if (cad) { try {
           const pool = (res.allSegs && res.allSegs.length) ? res.allSegs : [...(res.plan.segs || []), ...(res.plan.dsegs || [])];
-          const sidx = createShapeIndex(pool);
+          const sidx = createShapeIndex(pool); shapeIdx = sidx;
           allFixtures.forEach(x => { if (!x || !x.b) return; const f = sidx.featuresFor(x.b); if (f) x.sf = { short: f.short, long: f.long, arcShare: f.arcShare, closed: f.closed, innerClosed: f.innerClosed, innerShapes: (f.innerShapes || []).slice(0, 3), dividers: f.dividers, n: f.n, tankBand: f.tankBand != null ? f.tankBand : null }; });
         } catch (e2) { console.warn('器具の形の取り出しに失敗', e2); } }
         /* 机・椅子などの家具：線の集まりから形の候補を切り出して覚える（判定はシンボル辞書。器具・見積の数字は変えない） */
@@ -1759,6 +1766,27 @@ function stepRooms(ctx) {
           const rb = ((p.drawing.analysis && p.drawing.analysis.regions) || []).filter(r => r.type === 'table' || r.type === 'title').map(r => r.box);
           p.drawing.polyFaces = supplementFaces({ segs: res.plan.segs || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], doors: res.doorList || [], tableBoxes: [...tb, ...rb] });
         } catch (e2) { console.warn('補足区画の作成に失敗', e2); p.drawing.polyFaces = []; } }
+        /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
+         * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
+         * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、
+         * 符の一覧では器具側に出す。救済・エンジンの器具と重なる物は fixpromote の中で上げない（二重に数えない） */
+        if (cad) { try {
+          const fu = p.drawing.furn || [];
+          if (fu.length && (p.drawing.zones || []).length) {
+            const mine = userSyms(), ssP = symScaleFor(p.drawing), scP = (ssP && ssP.factor > 0) ? ssP.factor : 1;
+            const bfP = bareClusterFlags(fu, (p.drawing.src2 && p.drawing.src2.texts) || []);
+            const baseP = fu.map((x, j) => (x && x.b) ? classifyCluster(x, mine, null, scP, bfP[j]) : null);
+            const prom = promoteFixtures({ clusters: fu, verdicts: baseP, zones: p.drawing.zones || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], scale: scP });
+            if (prom.length) {
+              prom.forEach(pm => { fu[pm.j].promoted = true; });
+              const added = prom.map(pm => ({ b: pm.b, t: pm.t, src: 'promote', how: 'promote', promo: { category: pm.category, score: pm.score } }));
+              /* 形の特徴（sf）は、昇格した器具にも救済・エンジンの器具と同じ索引で付ける */
+              if (shapeIdx) added.forEach(x => { try { const f = shapeIdx.featuresFor(x.b); if (f) x.sf = { short: f.short, long: f.long, arcShare: f.arcShare, closed: f.closed, innerClosed: f.innerClosed, innerShapes: (f.innerShapes || []).slice(0, 3), dividers: f.dividers, n: f.n, tankBand: f.tankBand != null ? f.tankBand : null }; } catch (e3) {} });
+              allFixtures = [...allFixtures, ...added];
+              p.drawing.fixtures = allFixtures;
+            }
+          }
+        } catch (e2) { console.warn('器具への昇格に失敗', e2); } }
         if (cad && res.v2) { try { const P2 = { faces: res.v2.faces }; orderFacesOf(P2);
           /* 扉の無い開口は「区画の辺に壁の線が無い所」で決めるので、区画の形が壁の線に沿っていないと、辺のほとんどが開口になる。
            * 開口が周りの3割以上になる区画は、形が合っていないと見て、扉の無い開口を引かない（分からない物を引かない。ドアは残す） */
