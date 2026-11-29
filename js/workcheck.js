@@ -60,7 +60,9 @@ export function workChecks(project, opt = DEFAULTS) {
 
   /* 図面の器具 */
   const fx = d.fixtures || [], cnt = {}, use = fixturesInUse(d);   // 使わない図・表・表題欄の中の器具は数えない
-  fx.forEach((x, k) => { if (use[k]) cnt[x.t] = (cnt[x.t] || 0) + 1; });
+  /* 確認の流れ（js/review.js）で却下した器具は数えない・採用で決めた種類で数える */
+  const RV = (d.review && d.review.fx) || {};
+  fx.forEach((x, k) => { if (!use[k]) return; const rec = RV[k]; if (rec && rec.d === 'reject') return; const t = (rec && rec.d === 'adopt' && rec.t) || x.t; cnt[t] = (cnt[t] || 0) + 1; });
   if (cnt.unknown) add('fxUnknown', 'warn', `図面に「判定保留」の器具が ${cnt.unknown} 個あります。図面で種類を決めてください。`, { step: 2 });
   Object.keys(FIX).forEach(t => {
     if (!cnt[t]) return;

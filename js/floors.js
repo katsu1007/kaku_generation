@@ -56,7 +56,9 @@ export function floorBreakdown(p, o) {
   const fxAt = x => floorAt((x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2);
   /* 器具の数（種類ごと・階ごと） */
   const fxc = {}; [...F, null].forEach(f => { fxc[f] = {}; });
-  const useF = fixturesInUse(d); (d.fixtures || []).forEach((x, k) => { if (!useF[k]) return; const f = fxAt(x); fxc[f][x.t] = (fxc[f][x.t] || 0) + 1; });
+  /* 確認の流れで却下した器具は数えない・採用で決めた種類で数える */
+  const useF = fixturesInUse(d), RV = (d.review && d.review.fx) || {};
+  (d.fixtures || []).forEach((x, k) => { if (!useF[k]) return; const rec = RV[k]; if (rec && rec.d === 'reject') return; const t = (rec && rec.d === 'adopt' && rec.t) || x.t; const f = fxAt(x); fxc[f][t] = (fxc[f][t] || 0) + 1; });
   const fixAll = t => [...F, null].reduce((s, f) => s + (fxc[f][t] || 0), 0);
 
   const build = f => {
