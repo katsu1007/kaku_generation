@@ -144,4 +144,19 @@ t('小さい手洗器・線の形で決めた器具は聞かない', () => {
   assert.equal(correctFixtureTypes([{ t: 'sink', b: [0, 0, .35, .27] }], {})[0], null);
   assert.equal(correctFixtureTypes([{ t: 'sink', b: [0, 0, .6, .48], how: 'basin' }], {})[0], null);
 });
+// ルール19：排水口の無い SK
+const drainSegs = (cx, cy) => { const a = []; for (let k = 0; k < 24; k++) { const t = k / 24 * 2 * Math.PI, u = (k + 1) / 24 * 2 * Math.PI; a.push([cx + .03 * Math.cos(t), cy + .03 * Math.sin(t), cx + .03 * Math.cos(u), cy + .03 * Math.sin(u)]); } return a; };
+const skBox = { t: 'slop', b: [20, 20, 20.49, 20.45] };
+t('排水口の無い SK が区画の外・水まわりの文字の無い所にあれば器具ではない', () => {
+  const m = correctFixtureTypes([skBox], { roomFaces: [face(0, 0, 5, 5)], colSegs: [[0, 0, 1, 0]] });
+  assert.equal(m[0] && m[0].rule, 'no-drain-slop');
+});
+t('真ん中に排水口の丸がある SK は触らない', () => {
+  const m = correctFixtureTypes([skBox], { roomFaces: [face(0, 0, 5, 5)], colSegs: drainSegs(20.245, 20.225) });
+  assert.notEqual(m[0] && m[0].rule, 'no-drain-slop');
+});
+t('掃除用具室などの文字が近い SK は触らない', () => {
+  const m = correctFixtureTypes([skBox], { roomFaces: [face(0, 0, 5, 5)], colSegs: [[0, 0, 1, 0]], texts: [{ t: '便所', x: 21, y: 21 }] });
+  assert.notEqual(m[0] && m[0].rule, 'no-drain-slop');
+});
 console.log(`# pass ${n}`);

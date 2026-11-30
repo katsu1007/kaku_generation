@@ -245,6 +245,30 @@ const colCache = new WeakMap();
    植木の葉は短い斜めの線が四方に重なって描かれ、交わりが何十〜何百か所になる。本物の器具の曲線（鉢や便座のふち）は
    ほとんど交わらない（実図面5枚＋正解付き28枚で、器具と数える物は多くても5か所）。斜めの線を 1m のマス目に分けて覚える */
 const leafCache = new WeakMap();
+/* SK の排水口の丸（ルール19）：器具の真ん中から半径 1.5〜6cm に、2cm 未満の微小線がいくつあるか。微小線を 20cm のマスに分けて覚える */
+const drainCache = new WeakMap();
+export function drainCounter(segs, f = 1) {
+  if (!segs || !segs.length) return () => null;
+  const cell = 0.2 * f;   // マスの大きさも縮尺の係数に合わせる（探す半径が係数で大きくなるので）
+  let g = drainCache.get(segs); if (g && g.f !== f) g = null;
+  if (!g) {
+    g = new Map(); g.f = f;
+    for (const s of segs) {
+      if (Math.hypot(s[2] - s[0], s[3] - s[1]) >= 0.02 * f) continue;
+      const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, k = Math.floor(mx / cell) + ':' + Math.floor(my / cell);
+      let a = g.get(k); if (!a) { a = []; g.set(k, a); } a.push([mx, my]);
+    }
+    drainCache.set(segs, g);
+  }
+  return c => {
+    const gx = Math.floor(c[0] / cell), gy = Math.floor(c[1] / cell); let n = 0;
+    for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) for (const [x, y] of g.get(i + ':' + j) || []) {
+      const r = Math.hypot(x - c[0], y - c[1]); if (r >= 0.015 * f && r <= 0.06 * f) n++;
+    }
+    return n;
+  };
+}
+
 export function leafCrossings(segs, f = 1) {
   if (!segs || !segs.length) return () => 0;
   let c = leafCache.get(segs);
@@ -347,7 +371,8 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
   };
   const live = F.filter(Boolean);
   const isColumn = columnChecker(colSegs, f);   // 柱・机のルールは colSegs を渡された時だけ（segs だけの呼び出しでは今まで通り）
-  const leafX = leafCrossings(colSegs, f);       // 植木（ルール16）も colSegs を渡された時だけ
+  const leafX = leafCrossings(colSegs, f);
+  const drainN = drainCounter(colSegs, f);   // SK の排水口（ルール19）も colSegs を渡された時だけ       // 植木（ルール16）も colSegs を渡された時だけ
   const isTable = tableChecker(colSegs, f, F.map(o => o && o.b));
   const bathCtx = hasBathContext(texts, zoneNames);
   const txt = (texts || []).filter(x => x && (x.c || (isFinite(x.x) && isFinite(x.y))))
@@ -536,6 +561,16 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
       /* 区画そのものの名前が水まわり・区画が 40㎡ を超える（ブースが区画になっていない便所かもしれない）時は、文字を 8m まで見る */
       if (rf && area > 12 && !ROOM_WET_TEXT.test(String(rf.name || '')) && !(area > 40 && nearText(a, ROOM_WET_TEXT, 8))) return { shown: 'other', rule: 'not-toilet-room', confirm: true,
         reason: `洋式便器より短い（${Math.round(a.short)}×${Math.round(a.long)}mm）うえ、まわりに便所の文字が無く、広い区画（${Math.round(area)}㎡）の中にあるため、椅子や扉など器具ではない物として表示` };
+    }
+
+    /* ルール19 排水口の無い SK は器具ではない：SK と言われたが、真ん中に排水口の丸（微小線）が無く、まわり 4m に水まわり・給湯の
+       文字が無く、入っている区画（いちばん小さい物）が 12㎡ より広いか区画が無い物（大天の図面で、事務所の机の前の椅子を SK と数えていた。
+       かつが確かめた・2026-11-30）。線の形で決めた器具（how）・手で直した器具には掛けない。要確認の印を付ける */
+    if (a.t === 'slop' && !a.how && roomFaces && !nearText(a, KITCHEN_WET_TEXT, 4)) {
+      const dn = drainN(a.c);
+      const rf = faceAt(a.c), area = rf ? rf.area / (f * f) : 0;
+      if (dn != null && dn < 8 && (!rf || (area > 12 && !KITCHEN_WET_TEXT.test(String(rf.name || ''))))) return { shown: 'other', rule: 'no-drain-slop', confirm: true,
+        reason: `SK（掃除流し）の形だが、真ん中に排水口が無く、まわりに水まわりの文字も無い${rf ? `広い区画（${Math.round(area)}㎡）の中` : '部屋の区画の外'}にあるため、椅子など器具ではない物として表示` };
     }
 
     /* ルール13 階段の中の物は器具ではない：洗面台・流し・ステンレス流しと言われた箱のそば（1.5m）に「階段」「UP」「DN」の文字があり、
