@@ -148,6 +148,21 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   }
 
   /* 内側の線（分割線・中心の十字など）を数える。候補の外形の中にすっぽり入る線だけを見る */
+  /* 排水口の丸（SK）：真ん中に、1.5cm 未満の微小線でできた半径 1.5〜6cm の小さい丸がある物。微小線の真ん中を 20cm のマスに分けて覚える */
+  const tinyG = new Map();
+  for (const s of S) {
+    if (Math.hypot(s[2] - s[0], s[3] - s[1]) >= 0.015) continue;
+    const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, k = Math.floor(mx / 0.2) + ':' + Math.floor(my / 0.2);
+    let a = tinyG.get(k); if (!a) { a = []; tinyG.set(k, a); } a.push([mx, my]);
+  }
+  const drainOf = c => {
+    const cx = (c.b[0] + c.b[2]) / 2, cy = (c.b[1] + c.b[3]) / 2, gx = Math.floor(cx / 0.2), gy = Math.floor(cy / 0.2);
+    let n = 0;
+    for (let i = gx - 1; i <= gx + 1; i++) for (let j = gy - 1; j <= gy + 1; j++) for (const [x, y] of tinyG.get(i + ':' + j) || []) {
+      const r = Math.hypot(x - cx, y - cy); if (r >= 0.015 && r <= 0.06) n++;
+    }
+    return n;
+  };
   const finish = cands => {
   if (cands.length) {
     const inset = 0.02;
@@ -198,7 +213,9 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     .map(c => ({ b: c.b, short: c.short, long: c.long, arcShare: c.arcShare, closed: c.closed, dividers: c.dividers, n: c.n, coreTiny: c.coreTiny || 0, cornerArc: c.cornerArc || 0, medRel: c.medRel || 0 }));
   };
   /* ドアのそばの候補は印（door）を付けて後ろに足す。今までの候補の並び・数は変えない */
-  return [...finish(cands).slice(0, 500), ...finish(doorCands).map(c => ({ ...c, door: true }))];
+  /* 排水口の数（drain）は、器具への昇格（SK）にだけ使う。8本以上の時だけ覚える（今までの候補の中身は変えない） */
+  const withDrain = c => { const n = drainOf(c); return n >= 8 ? { ...c, drain: n } : c; };
+  return [...finish(cands).slice(0, 500).map(withDrain), ...finish(doorCands).map(c => withDrain({ ...c, door: true }))];
 }
 
 /* 今までどおりの家具の候補（ドアのそばの物を除く）。器具への昇格以外は、こちらを使う */

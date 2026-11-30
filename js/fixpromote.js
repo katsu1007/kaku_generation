@@ -96,6 +96,9 @@ const BASIN_SIZE_MIN = 420, BASIN_SIZE_MAX = 505, BASIN_SIZE_DIFF = 10;
 /* 流し台（読めない双子） */
 const SINK_SHORT = [439, 451], SINK_LONG = [701, 713], SINK_ARC = [0.10, 0.18], SINK_TWIN_TOL = 3;
 const YU_TEXT_MAX = 1.2;
+/* SK（掃除流し）：角の丸い四角（420〜560mm・ほぼ正方形）の真ん中に、微小線の排水口の丸がある物（大天の図面の小部屋の SK。
+ * 辞書は同じ大きさの椅子と見ていた。かつが確かめた・2026-11-30）。椅子・机には真ん中の排水口の丸が無い */
+const SK_SIZE = [420, 560], SK_RATIO = 1.15, SK_ARC_MAX = 0.2, SK_DRAIN_MIN = 12;
 /* 洗面器（水栓付き壁掛け、sw.66）：この経路専用の部屋の鍵 */
 const FAUCET_ZONE_RE = /便所|湯沸室|トイレ|洗面/;
 const FAUCET_DIST_MAX = 0.7;
@@ -177,6 +180,11 @@ for (const P of faucetWetPolys) dW = Math.min(dW, dPoly(cx, cy, P));
 for (const P of faucetOtherPolys) dO = Math.min(dO, dPoly(cx, cy, P));
 if (dW <= FAUCET_DIST_MAX && dW < dO) { push({ j, b: x.b, t: 'counter', category: '洗面器', score: v.score }); return; }   // push：先に上げた器具の箱（taken）にも入れる（同じ洗面器の二重の昇格を防ぐ）
 }
+/* SK＝真ん中に排水口の丸がある角の丸い四角（2026-11-30） */
+if (x.drain >= SK_DRAIN_MIN && x.closed === true && x.arcShare != null && x.arcShare <= SK_ARC_MAX) {
+const [s, l] = sizeOf(x.b, sc);
+if (s >= SK_SIZE[0] && l <= SK_SIZE[1] && l / s <= SK_RATIO) { push({ j, b: x.b, t: 'slop', category: 'SK', score: 1 }); return; }
+}
 /* 流し台＝読めない双子（sw.61） */
 if (sinkShape[j]) {
 const [s, l] = sizeOf(x.b, sc);
@@ -197,6 +205,19 @@ ok = dT <= YU_TEXT_MAX;
 if (ok) push({ j, b: x.b, t: 'sink', category: '流し台', score: v.score});
 }
 }
+});
+/* 流し台の写し：湯沸の文字で流し台に上げた物と、寸法が同じ（±3mm）・線の本数も同じ形は、同じ記号を別の階に写した物と見て
+   流し台に上げる。事務室など水まわりでない名前の部屋の中の物は上げない（大天の図面の2階の流し台。文字が近くに無かった。かつが確かめた・2026-11-30） */
+const sinkUp = out.filter(o => o.t === 'sink').map(o => clusters[o.j]);
+if (sinkUp.length) (clusters || []).forEach((x, j) => {
+if (!x || !x.b || !sinkShape[j]) return;
+const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2;
+if (taken.some(b => inBox(b, cx, cy) || inBox(x.b, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))) return;
+const [s, l] = sizeOf(x.b, sc);
+const same = sinkUp.some(y => { const [s2, l2] = sizeOf(y.b, sc); return y.n === x.n && Math.abs(s2 - s) <= SINK_TWIN_TOL && Math.abs(l2 - l) <= SINK_TWIN_TOL; });
+if (!same) return;
+let dO = Infinity; for (const P of otherPolys) dO = Math.min(dO, dPoly(cx, cy, P));   // 事務室など、水まわりでない名前の部屋の中の物は上げない
+if (dO > 0) push({ j, b: x.b, t: 'sink', category: '流し台', score: (verdicts[j] && verdicts[j].score) || 0 });
 });
 return out;
 }
