@@ -18,7 +18,7 @@ export { sheetsOf, fixturesInUse };
 import { readWithFixtures, oldFaceLights, roomOpenRuns, FIX_NAMES, FIX_ITEMS, FIX_WORDS } from './legacy.js';
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
-import { detectFurniture } from './furndetect.js';
+import { detectFurniture, baseFurn } from './furndetect.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
 import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
@@ -492,6 +492,7 @@ export function symList(d) {
   fu.forEach((x, j) => {
     if (!x || !x.b) return;
     if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・「器具ではない」にされた時は家具側に戻す） */
+    if (x.door) return; /* ドアのそばのかたまり（器具への昇格の材料だけ。js/furndetect.js）は家具の一覧に出さない */
     if (exclFlags[j]) return; /* 層B：物ではない物は一覧に出さない */
     const r = ctxs[j] ? classifyCluster(x, mine, ctxs[j], scale, bareFlags[j]) : baseFu[j];
     if (!r || r.verdict === 'unknown') return; /* 家具の候補は「不明」を並べない（線の集まりは数が多く、判定できた物だけ出す） */
@@ -1959,7 +1960,7 @@ function stepRooms(ctx) {
         if (cad) { try { p.drawing.furn = detectFurniture(res.plan.segs || [], allFixtures, res.doorList || []); } catch (e2) { console.warn('家具の検出に失敗', e2); p.drawing.furn = []; } }
         /* シンボルの大きさの自動補正：寸法の答え合わせと、拾った器具・家具の候補から倍率を推定して覚える。
          * 効くのは辞書の寸法判定だけ（図面の線・区画・部屋・見積は変えない）。証拠が弱い時は補正なし（factor 1） */
-        if (cad) { try { p.drawing.symScale = estimateSymScale({ dimCheck, fixtures: allFixtures, clusters: p.drawing.furn || [] }); } catch (e2) { console.warn('シンボルの大きさの推定に失敗', e2); } }
+        if (cad) { try { p.drawing.symScale = estimateSymScale({ dimCheck, fixtures: allFixtures, clusters: baseFurn(p.drawing.furn) }); } catch (e2) { console.warn('シンボルの大きさの推定に失敗', e2); } }
         /* 新しい読み取り（js/reader2）：図枠・表の印を作って覚えておく。今の読み取りの結果（区画・器具）は変えない。画面に出すのは「新しい読み取り」を選んだ時だけ */
         /* 解析を後で作り直せるように、文字・長い線・ドアを覚えておく（解析の作りを直した時、開いただけで新しい解析になる） */
         if (cad) p.drawing.src2 = { texts: res.texts || [], rawTexts: res.rawTexts || null, segs: res.longSegs && res.longSegs.length ? res.longSegs : [], doors: res.doorList || [] };

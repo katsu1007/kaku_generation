@@ -220,3 +220,22 @@ test('便所の名前のゾーンでも水栓付き洗面器は上がる（鍵�
   assert.equal(out.length, 1);
   assert.equal(out[0].t, 'counter');
 });
+
+/* ---- SK（真ん中に排水口の丸）・流し台の写し（2026-11-30） ---- */
+const skC = (cx, cy, drain = 36) => ({ b: [cx - 0.235, cy - 0.252, cx + 0.235, cy + 0.252], arcShare: 0.08, closed: true, drain });
+const chairV = () => ({ verdict: 'near', category: '椅子', score: 0.98 });
+
+test('SK：真ん中に排水口の丸がある角の丸い四角は、部屋の名前が無くても SK に上がる', () => {
+  const out = promoteFixtures({ clusters: [skC(20, 20)], verdicts: [chairV()], zones: [], faces: [], fixtures: [] });
+  assert.equal(out.length, 1); assert.equal(out[0].t, 'slop');
+});
+
+test('SK：排水口の丸が無い同じ大きさの物（椅子）は上げない', () => {
+  assert.equal(promoteFixtures({ clusters: [skC(20, 20, 0)], verdicts: [chairV()], zones: [], faces: [], fixtures: [] }).length, 0);
+});
+
+test('流し台の写し：湯沸室で上げた流し台と同じ形は、部屋の外でも流し台に上がる（事務室の中は上げない）', () => {
+  const c = (cx, cy) => ({ ...sinkC(cx, cy), n: 44 });
+  const out = promoteFixtures({ clusters: [c(1.5, 1.5), c(7.5, 1.5), c(30, 30)], verdicts: [unknown(), unknown(), unknown()], zones: yuZones, faces: yuFaces, fixtures: [] });
+  assert.deepEqual(out.map(o => o.j).sort(), [0, 2]);
+});
