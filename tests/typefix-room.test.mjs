@@ -60,4 +60,30 @@ t('線の形で決めた器具は階段の文字でも触らない', () => {
   const m = correctFixtureTypes([{ t: 'counter', how: 'basin', b: [0, 0, 1.2, .6] }], { texts: [{ t: '階段', x: .5, y: 1 }] });
   assert.notEqual(m[0] && m[0].rule, 'stairs');
 });
+
+t('箱の中に「冷蔵庫」の文字がある浴槽は器具ではない', () => {
+  const m = correctFixtureTypes([{ t: 'bath', b: [0, 0, .8, 1.7] }], { texts: [{ t: '冷蔵庫', x: .4, y: .5 }] });
+  assert.equal(m[0].shown, 'other'); assert.equal(m[0].rule, 'labelled-object');
+});
+t('箱の中に器具の名前もある時は外さない', () => {
+  const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, 1.8, .6] }], { texts: [{ t: 'ロッカー', x: .3, y: .3 }, { t: '洗面カウンター', x: 1, y: .3 }] });
+  assert.notEqual(m[0] && m[0].rule, 'labelled-object');
+});
+t('文字が箱の外なら外さない', () => {
+  const m = correctFixtureTypes([{ t: 'sink', b: [0, 0, .4, .4] }], { texts: [{ t: 'コートハンガー', x: 1, y: 1 }] });
+  assert.notEqual(m[0] && m[0].rule, 'labelled-object');
+});
+t('机のすぐそばの小さい洗面台は椅子', () => {
+  const desk = { t: 'counter', b: [0, 0, .8, 1.6] };
+  const chairs = [{ t: 'counter', b: [.1, 1.75, .7, 2.35] }, { t: 'counter', b: [.1, -.75, .7, -.15] }];
+  // 机（ルール10）：左右の外 5〜60cm に椅子の曲線のかけらを10本ずつ
+  const segs = []; for (let k = 0; k < 10; k++) { segs.push([-.4, .2 + k * .1, -.33, .26 + k * .1]); segs.push([1.2, .2 + k * .1, 1.27, .26 + k * .1]); }
+  const m = correctFixtureTypes([desk, ...chairs], { colSegs: segs });
+  assert.equal(m[0] && m[0].rule, 'table');
+  assert.equal(m[1] && m[1].rule, 'chair-by-table'); assert.equal(m[2] && m[2].rule, 'chair-by-table');
+});
+t('机が無ければ椅子にしない', () => {
+  const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, .6, .6] }], {});
+  assert.notEqual(m[0] && m[0].rule, 'chair-by-table');
+});
 console.log(`# pass ${n}`);

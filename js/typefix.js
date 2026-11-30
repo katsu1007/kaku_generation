@@ -49,6 +49,12 @@ const BATH_LONG = [830, 1800];
 const WET_TEXT = /トイレ|便所|洗面|浴室|脱衣/;
 /* 便器がありそうな部屋の文字（ルール11）。英語の図面の WC・toilet なども */
 const ROOM_WET_TEXT = /トイレ|便所|洗面|浴室|脱衣|化粧室|ＷＣ|WC|toilet|restroom|lavatory/i;
+/* 器具ではない物の名前（ルール14）。図面の中で器具の箱の中に書いてある時だけ使う */
+const OBJ_TEXT = /冷蔵|^冷$|ダスト|ゴミ|ごみ|ハンガー|書棚|本棚|^WR$|ロッカー|TEL台|電話台|コピー|複合機|傘立|下駄箱|靴箱|自販機|自動販売機/;   // 「収納」「棚」はカウンターの下の収納に書くことがあるので入れない
+/* 水まわりの器具の名前（ルール14 で、これがあれば外さない） */
+const FIX_NAME_TEXT = /便器|洗面|手洗|流し|^SK$|浴|シンク|水栓/;
+/* ルール14 を掛ける器具の種類（判定保留・器具ではない物には掛けない） */
+const LABEL_TYPES = new Set(['toilet', 'urinal', 'counter', 'sink', 'slop', 'trough', 'bath', 'kitchen']);
 /* 流し・洗面台がありそうな部屋の文字（ルール13） */
 const KITCHEN_WET_TEXT = /トイレ|便所|洗面|浴室|脱衣|化粧室|ＷＣ|WC|給湯|湯沸|厨房|キッチン|toilet|restroom|lavatory|kitchen|pantry/i;
 /* 浴室の文脈：浴・風呂・バス・シャワーに加えて、浴槽が付き物の部屋（ホテルの客室「ツイン」など・ユニットバス。脱衣室だけは浴室の文脈にしない＝むぎのテストの決まり）。
@@ -341,6 +347,17 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     if (!a.how && TABLE_TYPES.has(a.t) && isTable(a.b, a.i)) return { shown: 'other', rule: 'table', confirm: true,
         reason: '向かい合う両側に椅子のような曲線が並んでいるため、机・テーブルとして器具ではない物として表示' };
     if (a.edited) return null;
+    /* ルール14 図面に名前が書いてある物は器具ではない：箱の中（10cm 広げた所）に「冷蔵庫」「ダストボックス」「コートハンガー」
+       「書棚」「WR」などの文字があり、水まわりの器具の名前が無い物（本社改修の図面で、冷蔵庫とダストボックス・コートハンガー・
+       書棚を浴槽・手洗い・洗面台と数えていた・かつが確かめた 2026-11-30）。線の形で決めた器具（how）は触らない */
+    if (!a.how && LABEL_TYPES.has(a.t)) {
+      const m = 0.1 * f, nm = x => String(x.t || '').normalize('NFKC').trim();   // 全角の「ＷＲ」なども読む
+      const inBox = re => txt.find(x => re.test(nm(x)) && x.c[0] >= Math.min(a.b[0], a.b[2]) - m && x.c[0] <= Math.max(a.b[0], a.b[2]) + m && x.c[1] >= Math.min(a.b[1], a.b[3]) - m && x.c[1] <= Math.max(a.b[1], a.b[3]) + m);
+      const lab = inBox(OBJ_TEXT);
+      if (lab && !inBox(FIX_NAME_TEXT)) return { shown: 'other', rule: 'labelled-object', confirm: true,
+        reason: `箱の中に「${nm(lab)}」の文字があるため、器具ではない物として表示` };
+    }
+
     const v = a.v, vHit = v && v.verdict === 'hit', vCat = v && v.category;
 
     /* ルール1 小便器の列：便器と言われたが長さが便器の帯に無く、小便器の幅で
@@ -523,5 +540,21 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     if (m) out[i] = { shown: 'other', rule: 'table', confirm: true,
       reason: '向かい合う両側に椅子のある机と同じ大きさで並んでいるため、机の島の一部として器具ではない物として表示' };
   });
+  /* ルール15 机のまわりの椅子：机と見た箱（ルール4 の机・ルール10 の机）から 40cm 以内に並ぶ、洗面台・SK・手洗いと言われた
+     小さい箱（短い辺 75cm 以下）で、まわり 3m に水まわり・給湯の文字が無い物は椅子（本社改修の図面の楕円の机のまわり・かつが確かめた 2026-11-30） */
+  const desks = F.filter((a, i) => a && out[i] && out[i].shown === 'other' && (out[i].rule === 'desk-not-bath' || out[i].rule === 'table'));
+  const gap = (p, q) => Math.max(0, Math.min(p[0], p[2]) - Math.max(q[0], q[2]), Math.min(q[0], q[2]) - Math.max(p[0], p[2]), Math.min(p[1], p[3]) - Math.max(q[1], q[3]), Math.min(q[1], q[3]) - Math.max(p[1], p[3]));
+  /* 椅子の大きさ（短い辺 30〜75cm・長い辺 80cm まで）で、同じ机のそばに2つ以上ある時だけ（洗面台1つを椅子にしない）。
+     手で直した器具・線の形で決めた器具には掛けない。距離は縮尺の係数の分だけ広げて見る */
+  if (desks.length) {
+    const cand = new Map();
+    F.forEach((a, i) => {
+      if (!a || out[i] || a.how || a.edited || !(a.t === 'counter' || a.t === 'slop' || a.t === 'sink')) return;
+      if (a.short < 300 || a.short > 750 || a.long > 800 || nearText(a, KITCHEN_WET_TEXT, 3 * f)) return;
+      const d = desks.find(o => o !== a && gap(o.b, a.b) <= 0.4 * f); if (!d) return;
+      if (!cand.has(d)) cand.set(d, []); cand.get(d).push(i);
+    });
+    cand.forEach(list => { if (list.length >= 2) list.forEach(i => { out[i] = { shown: 'other', rule: 'chair-by-table', confirm: true, reason: '机のすぐそばに並ぶ椅子の大きさの箱で、まわりに水まわりの文字が無いため、椅子として器具ではない物として表示' }; }); });
+  }
   return out;
 }
