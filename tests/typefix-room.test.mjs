@@ -128,4 +128,12 @@ t('交わりが少なければ植木にしない', () => {
   const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, .85, .45] }], { colSegs: [[0, 0, .4, .4], [.4, 0, 0, .4]] });
   assert.notEqual(m[0] && m[0].rule, 'plant');
 });
+t('箱の中に PS の文字がある洗面台はパイプスペース', () => {
+  const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, 1.8, .55] }], { texts: [{ t: 'PS', x: .9, y: .3 }] });
+  assert.equal(m[0] && m[0].rule, 'labelled-object');
+});
+t('PS を含む品番などは外さない', () => {
+  const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, 1.8, .55] }], { texts: [{ t: 'PS-750', x: .9, y: .3 }] });
+  assert.notEqual(m[0] && m[0].rule, 'labelled-object');
+});
 console.log(`# pass ${n}`);
