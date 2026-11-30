@@ -86,4 +86,46 @@ t('机が無ければ椅子にしない', () => {
   const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, .6, .6] }], {});
   assert.notEqual(m[0] && m[0].rule, 'chair-by-table');
 });
+// ルール17：ほかの区画をいくつも囲む区画（建物の外まわり）の中の器具
+const outer = () => [face(0, 0, 30, 30), face(1, 1, 3, 3), face(4, 1, 6, 3), face(7, 1, 9, 3), face(10, 1, 12, 3)];
+const bench = { t: 'toilet', b: [20, 20, 20.4, 20.78] };
+t('建物の外まわりの区画の中で便所の文字が無い便器は器具ではない', () => {
+  const m = correctFixtureTypes([bench], { roomFaces: outer() });
+  assert.equal(m[0].shown, 'other'); assert.equal(m[0].rule, 'outside-room'); assert.equal(m[0].confirm, true);
+});
+t('便所の文字が近ければ外まわりの区画でも触らない', () => {
+  const m = correctFixtureTypes([bench], { roomFaces: outer(), texts: [{ t: 'WC', x: 21, y: 20.5 }] });
+  assert.notEqual(m[0] && m[0].rule, 'outside-room');
+});
+t('鉢の輪がある洗面台は外まわりの区画でも触らない', () => {
+  const m = correctFixtureTypes([{ t: 'counter', b: [20, 20, 21, 20.55], sf: { innerClosed: true } }], { roomFaces: outer(), bowlKnown: true });
+  assert.notEqual(m[0] && m[0].rule, 'outside-room');
+});
+t('鉢の輪が無い洗面台は外まわりの区画では器具ではない（形を覚えている図面だけ）', () => {
+  const cnt = { t: 'counter', b: [20, 20, 20.6, 20.7] };
+  assert.equal(correctFixtureTypes([cnt], { roomFaces: outer(), bowlKnown: true })[0].rule, 'outside-room');
+  assert.notEqual((correctFixtureTypes([cnt], { roomFaces: outer() })[0] || {}).rule, 'outside-room');
+});
+t('1字ずつの部屋名をつないだ言葉が近ければ触らない', () => {
+  const m = correctFixtureTypes([bench], { roomFaces: outer(), texts: [{ t: '便', x: 21, y: 20.5 }, { t: '所', x: 21.3, y: 20.5 }], words: [{ t: '便所', x: 21, y: 20.5 }] });
+  assert.notEqual(m[0] && m[0].rule, 'outside-room');
+});
+t('線の形で決めた器具には掛けない', () => {
+  const m = correctFixtureTypes([{ ...bench, how: 'detail' }], { roomFaces: outer() });
+  assert.notEqual(m[0] && m[0].rule, 'outside-room');
+});
+t('ふつうの部屋の区画の中は触らない', () => {
+  const m = correctFixtureTypes([{ ...bench, b: [1.5, 1.5, 1.9, 2.28] }], { roomFaces: outer() });
+  assert.notEqual(m[0] && m[0].rule, 'outside-room');
+});
+// ルール16：植木（斜めの線の交わり）
+t('斜めの線がたくさん交わる箱は植木', () => {
+  const segs = []; for (let k = 0; k < 9; k++) { segs.push([.05 * k, 0, .05 * k + .4, .4]); segs.push([.05 * k + .4, 0, .05 * k, .4]); }
+  const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, .85, .45] }], { colSegs: segs });
+  assert.equal(m[0] && m[0].rule, 'plant');
+});
+t('交わりが少なければ植木にしない', () => {
+  const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, .85, .45] }], { colSegs: [[0, 0, .4, .4], [.4, 0, 0, .4]] });
+  assert.notEqual(m[0] && m[0].rule, 'plant');
+});
 console.log(`# pass ${n}`);

@@ -36,6 +36,8 @@
  *   confirm: true の時は「要確認」の印だけ（種類は変えていない）
  */
 
+import { wrapsMany } from './sheets.js';
+
 /* 参照基準の寸法帯（mm、描画実測ベース。REFERENCE.md / TOILET_JWW.md） */
 const TOILET_LONG = [690, 820];   /* 洋式大便器の描画長さ（実測 690〜785、余裕込み） */
 const TOILET_SHORT_MAX = 510;     /* 幅はリモコン付きで 496 まで */
@@ -53,6 +55,9 @@ const ROOM_WET_TEXT = /トイレ|便所|洗面|浴室|脱衣|化粧室|ＷＣ|WC
 const OBJ_TEXT = /冷蔵|^冷$|ダスト|ゴミ|ごみ|ハンガー|書棚|本棚|^WR$|ロッカー|TEL台|電話台|コピー|複合機|傘立|下駄箱|靴箱|自販機|自動販売機/;   // 「収納」「棚」はカウンターの下の収納に書くことがあるので入れない
 /* 水まわりの器具の名前（ルール14 で、これがあれば外さない） */
 const FIX_NAME_TEXT = /便器|洗面|手洗|流し|^SK$|浴|シンク|水栓/;
+/* ルール17（部屋の外の器具）・ルール16（植木）を掛ける器具の種類 */
+const OUTSIDE_TYPES = new Set(['toilet', 'counter', 'sink']);
+const LEAF_TYPES = new Set(['counter', 'sink']);
 /* ルール14 を掛ける器具の種類（判定保留・器具ではない物には掛けない） */
 const LABEL_TYPES = new Set(['toilet', 'urinal', 'counter', 'sink', 'slop', 'trough', 'bath', 'kitchen']);
 /* 流し・洗面台がありそうな部屋の文字（ルール13） */
@@ -234,6 +239,29 @@ export function hasColumnCross(b, segs, f = 1) {
 /* 柱の見分けを図面ごとに速くする：縦横の線（1m 以下）だけを 1m のマス目に分けて覚え、器具の箱のまわりの線だけを渡す。
  * 同じ線の配列なら作り直さない */
 const colCache = new WeakMap();
+/* 植木の見分け（ルール16）：器具の箱の中の斜めの線どうしが、何か所で交わっているか。
+   植木の葉は短い斜めの線が四方に重なって描かれ、交わりが何十〜何百か所になる。本物の器具の曲線（鉢や便座のふち）は
+   ほとんど交わらない（実図面5枚＋正解付き28枚で、器具と数える物は多くても5か所）。斜めの線を 1m のマス目に分けて覚える */
+const leafCache = new WeakMap();
+export function leafCrossings(segs, f = 1) {
+  if (!segs || !segs.length) return () => 0;
+  let c = leafCache.get(segs);
+  if (!c || c.f !== f) {
+    const cell = 1 * f, grid = new Map(), ax = 0.005 * f;
+    segs.forEach(s => { if (!s || s.length < 4) return; const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]); if (dx <= ax || dy <= ax || Math.hypot(dx, dy) > 1.5 * f) return;
+      const k = Math.floor((s[0] + s[2]) / 2 / cell) + ',' + Math.floor((s[1] + s[3]) / 2 / cell); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(s); });
+    c = { f, cell, grid }; leafCache.set(segs, c);
+  }
+  const X = (p, q) => { const d1 = (q[2] - q[0]) * (p[1] - q[1]) - (q[3] - q[1]) * (p[0] - q[0]), d2 = (q[2] - q[0]) * (p[3] - q[1]) - (q[3] - q[1]) * (p[2] - q[0]),
+    d3 = (p[2] - p[0]) * (q[1] - p[1]) - (p[3] - p[1]) * (q[0] - p[0]), d4 = (p[2] - p[0]) * (q[3] - p[1]) - (p[3] - p[1]) * (q[2] - p[0]); return d1 * d2 < 0 && d3 * d4 < 0; };
+  return (b, cap = 60) => { if (!b) return 0; const m = 0.02 * f, x0 = Math.min(b[0], b[2]) - m, x1 = Math.max(b[0], b[2]) + m, y0 = Math.min(b[1], b[3]) - m, y1 = Math.max(b[1], b[3]) + m;
+    const L = [];
+    for (let i = Math.floor(x0 / c.cell) - 1; i <= Math.floor(x1 / c.cell) + 1; i++) for (let j = Math.floor(y0 / c.cell) - 1; j <= Math.floor(y1 / c.cell) + 1; j++)
+      (c.grid.get(i + ',' + j) || []).forEach(s => { if (Math.min(s[0], s[2]) >= x0 && Math.max(s[0], s[2]) <= x1 && Math.min(s[1], s[3]) >= y0 && Math.max(s[1], s[3]) <= y1) L.push(s); });
+    let n = 0; for (let i = 0; i < L.length && n < cap; i++) for (let j = i + 1; j < L.length && n < cap; j++) if (X(L[i], L[j])) n++;
+    return n; };
+}
+
 export function columnChecker(segs, f = 1) {
   if (!segs || !segs.length) return () => false;
   let c = colCache.get(segs);
@@ -296,12 +324,12 @@ export function tableChecker(segs, f = 1, boxes = []) {
 export const TABLE_TYPES = new Set(['counter', 'sink']);   // キッチンは掛けない（アイランドキッチンのまわりに椅子を描く事がある）
 export const COLUMN_TYPES = new Set(['toilet', 'counter', 'sink', 'trough', 'kitchen', 'bath']);   // SK は掛けない（四角い鉢に十字の目皿を描く事がある）
 
-export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], zoneNames = [], scale = 1, faces = null, segs = null, colSegs = null, roomFaces = null } = {}) {
+export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], zoneNames = [], scale = 1, faces = null, segs = null, colSegs = null, roomFaces = null, words = null, bowlKnown = false } = {}) {
   const f = Number(scale) > 0 ? Number(scale) : 1;
   const F = (fixtures || []).map((x, i) => {
     if (!x || !x.b) return null;
     const w = Math.abs(x.b[2] - x.b[0]) * 1000 / f, h = Math.abs(x.b[3] - x.b[1]) * 1000 / f;
-    return { i, t: x.t, b: x.b, edited: !!x.edited, howLock: !!x.howLock, how: !!x.how, c: ctr(x.b), short: Math.min(w, h), long: Math.max(w, h), v: verdicts[i] || null };
+    return { i, t: x.t, b: x.b, edited: !!x.edited, howLock: !!x.howLock, how: !!x.how, bowl: !!(x.sf && x.sf.innerClosed), c: ctr(x.b), short: Math.min(w, h), long: Math.max(w, h), v: verdicts[i] || null };
   });
   /* 幾何（ボウル数・タンク帯・槽の内形）は要る器具だけ遅延計算する。
    * hasFaces は「面が取れている図面か」の印（ルール4 が、面が無い時に
@@ -317,6 +345,7 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
   };
   const live = F.filter(Boolean);
   const isColumn = columnChecker(colSegs, f);   // 柱・机のルールは colSegs を渡された時だけ（segs だけの呼び出しでは今まで通り）
+  const leafX = leafCrossings(colSegs, f);       // 植木（ルール16）も colSegs を渡された時だけ
   const isTable = tableChecker(colSegs, f, F.map(o => o && o.b));
   const bathCtx = hasBathContext(texts, zoneNames);
   const txt = (texts || []).filter(x => x && (x.c || (isFinite(x.x) && isFinite(x.y))))
@@ -329,6 +358,9 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
   /* 器具の中心を含む、いちばん小さい区画（ルール11 用。roomFaces＝読み取りの区画） */
   const pipIn = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const p = P[i], q = P[j]; if ((p[1] > y) !== (q[1] > y) && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) c = !c; } return c; };
   const faceAt = c => { let best = null; for (const f of roomFaces || []) { if (!f || !f.poly || f.poly.length < 3 || !(f.area > 0)) continue; if ((!best || f.area < best.area) && pipIn(c[0], c[1], f.poly)) best = f; } return best; };
+  /* つないだ言葉（1字ずつの部屋名をつないだ物）の中の水まわり（ルール17） */
+  const wtx = (words || []).filter(x => x && isFinite(x.x) && isFinite(x.y) && KITCHEN_WET_TEXT.test(String(x.t || ''))).map(x => [x.x, x.y]);
+  const nearWord = (a, r) => wtx.some(c => dist(a.c, c) <= r);
   const nearText = (a, re, r) => { let best = null; for (const x of txt) { if (!re.test(String(x.t || ''))) continue; const d = dist(a.c, x.c); if (d <= r && (!best || d < best.d)) best = { t: String(x.t), d }; } return best; };
 
   const out = F.map(a => {
@@ -347,6 +379,11 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     if (!a.how && TABLE_TYPES.has(a.t) && isTable(a.b, a.i)) return { shown: 'other', rule: 'table', confirm: true,
         reason: '向かい合う両側に椅子のような曲線が並んでいるため、机・テーブルとして器具ではない物として表示' };
     if (a.edited) return null;
+    /* ルール16 植木は器具ではない：箱の中の斜めの線どうしの交わりが 40 か所以上（葉っぱの重なり）。提案図の図面で、
+       プランターの植木と机の上の鉢植えを洗面台と数えていた（かつが確かめた・Codex の調べ・2026-11-30）。
+       線の形で決めた器具（how）・手で直した器具には掛けない */
+    if (!a.how && LEAF_TYPES.has(a.t) && leafX(a.b) >= 40) return { shown: 'other', rule: 'plant', confirm: true,
+      reason: '箱の中で斜めの線がたくさん交わっている（植木の葉・マークなどの形）ため、器具ではない物として表示' };
     /* ルール14 図面に名前が書いてある物は器具ではない：箱の中（10cm 広げた所）に「冷蔵庫」「ダストボックス」「コートハンガー」
        「書棚」「WR」などの文字があり、水まわりの器具の名前が無い物（本社改修の図面で、冷蔵庫とダストボックス・コートハンガー・
        書棚を浴槽・手洗い・洗面台と数えていた・かつが確かめた 2026-11-30）。線の形で決めた器具（how）は触らない */
@@ -515,6 +552,21 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
       /* 掃除用具室の SK のそばにも電気温水器はあるので、給湯室・湯沸室の文字が近い時だけ。要確認の印も付ける */
       if (eh && nearText(a, /給湯|湯沸/, 3)) return { shown: 'counter', rule: 'water-heater-basin', confirm: true,
         reason: `そばに「${eh.t}」の文字があるため、電気温水器の付いた洗面台と表示` };
+    }
+
+    /* ルール17 部屋の外の器具：便器・洗面台・流しと言われたが、入っている区画（いちばん小さい物）がほかの区画をいくつも囲む区画
+       （建物の外まわり・図枠の内側）で、まわり 4m に水まわりの文字が無い物（給湯・湯沸・電気温水器も無い物）。提案図の図面で、
+       ベンチ・外壁の飾り柱・壁ぎわの四角・机を便器・洗面台・手洗いと数えていた（かつが確かめた・Codex の調べ・2026-11-30）。
+       本物の器具は、囲む区画の中でも便所・洗面の文字が 2m ほどの所にあった（正解のある図面 33 枚）。
+       洗面台・流しで中に鉢の閉じた輪がある物は守る（工場の、ビニルカーテンの中の洗面台は文字が無かった）。
+       洗面台・流しは、形の特徴を覚えていない前の版の図面（bowlKnown でない）には掛けない（鉢の輪で守れないため）。
+       部屋名が1字ずつの図面もあるので、文字をつないだ言葉（words）でも水まわりを探す。
+       線の形で決めた器具（how）・手で直した器具には掛けない。理由の細かいほかのルールを先に見る（これは最後）。要確認の印を付ける */
+    if (!a.how && OUTSIDE_TYPES.has(a.t) && (a.t === 'toilet' || (bowlKnown && !a.bowl)) && roomFaces
+      && !nearText(a, KITCHEN_WET_TEXT, 4) && !nearText(a, /温水器/, 4) && !nearWord(a, 4)) {
+      const rf = faceAt(a.c);
+      if (rf && wrapsMany(rf, roomFaces)) return { shown: 'other', rule: 'outside-room', confirm: true,
+        reason: 'ほかの部屋を囲む区画（建物の外まわりなど）の中にあり、まわりに便所・洗面の文字が無いため、器具ではない物として表示' };
     }
 
     /* 印だけ：便器と言われたが寸法が便器の帯の外。列の条件がそろわない物は

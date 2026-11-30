@@ -6,7 +6,7 @@ import { makerLinks } from './makers.js';
 import { analyzeAll as analyzeFrame, VER as R2VER } from './reader2/index.js';
 import { groupRoles, ROLE } from './reader2/lines.js';
 import { furnitureLines } from './lineroles.js';
-import { modelFor, normalizeText } from './reader2/text.js';
+import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, inPt as faceInPt } from './facemerge.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
@@ -544,7 +544,8 @@ export function typeFixMap(d) {
    * 前の版で直した器具（edited で tEdited が無い）は、種類を直したかどうか分からないので、人の判断として触らない */
   const fxT = fx.map(x => !x ? x : (x.tEdited === true || x.added) ? { ...x, edited: true }   /* 種類を人が決めた器具・手で置いた器具：どのルールも掛けない */
     : ((x.how && !x.edited) || (x.edited && x.tEdited === false)) ? { ...x, edited: true, howLock: true } : x);
-  try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs, roomFaces: (d.plan && d.plan.faces) || null }); }
+  try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs, roomFaces: (d.plan && d.plan.faces) || null,
+    words: d.src2 && d.src2.texts ? joinTexts(d.src2.texts).texts : null, bowlKnown: fx.some(x => x && x.sf) }); }
   catch (e) { console.warn('器具のタイプ補正に失敗', e); }
   tfCache.set(d, { S, tsig, zsig, psegs, pfaces: (d.plan && d.plan.faces) || null, src2: d.src2 || null, map });
   return map;
