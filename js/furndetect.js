@@ -67,7 +67,7 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   const pairOf = new Map(); /* seg -> [つながった端点数, 端点総数] */
   ends.forEach(e => { const a = pairOf.get(e.seg) || [0, 0]; a[1]++; if (e.pair) a[0]++; pairOf.set(e.seg, a); });
 
-  const cands = [];
+  const cands = [], doorCands = [];
   for (const idxs of comp.values()) {
     if (idxs.length < 3 || idxs.length > 400) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0, shortLen = 0, paired = 0, endTotal = 0;
@@ -120,15 +120,20 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     /* ドア（扉の線＋開く円弧）の近くは椅子などと間違えやすいので出さない。ただし、ブースの便器・SK も必ずドアのそばに
        あるので、ドアのそばでも、かたまりの線がドアの部品（開く円弧の上・吊り元から出る扉の板）でできていない物は残す
        （大天の図面で、ブースの洋便器・掃除流しを落としていた。かつが確かめた・2026-11-30） */
-    let doorNear = false;
+    let doorNear = false, doorSide = false;
     for (const dr of doors || []) {
       if (!dr || !dr.c) continue;
       const r = (+dr.r || 0.8) + 0.2;
       const near = Math.hypot(cx - dr.c[0], cy - dr.c[1]) < r || (dr.m && Math.hypot(cx - dr.m[0], cy - dr.m[1]) < r * 0.7);
-      if (near && doorPartShare(idxs.map(i => S[i]), dr) >= 0.2) { doorNear = true; break; }
+      if (!near) continue;
+      if (doorPartShare(idxs.map(i => S[i]), dr) >= 0.2) { doorNear = true; break; }
+      doorSide = true;
     }
     if (doorNear) continue;
-    cands.push({
+    /* ドアのそば（ドアの部品ではない）のかたまりは、前は出していなかった。今までの候補（並び・数・倍率の推定・一覧）を
+       変えないよう、別の入れ物に分けて、いちばん後ろに「door」の印を付けて足す（器具への昇格だけが使う） */
+    const into = doorSide ? doorCands : cands;
+    into.push({
       b: [q3(x0), q3(y0), q3(x1), q3(y1)],
       short: Math.round(short * 1000), long: Math.round(long * 1000),
       arcShare: len > 0 ? Math.round(Math.min(1, shortLen / len) * 100) / 100 : 0,
@@ -139,9 +144,11 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       medRel: long > 0 ? Math.round((medLen / long) * 1000) / 1000 : 0
     });
     if (cands.length >= 800) break;
+    if (doorSide && doorCands.length >= 200) doorCands.pop();
   }
 
   /* 内側の線（分割線・中心の十字など）を数える。候補の外形の中にすっぽり入る線だけを見る */
+  const finish = cands => {
   if (cands.length) {
     const inset = 0.02;
     for (let i = 0; i < n; i++) {
@@ -187,6 +194,12 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   }
 
   /* 円だけの形（通り芯の丸印・丸い記号）は、内側に自分の線が無い・中心に十字がある場合は家具と見ない */
-  return cands.filter(c => !(c.arcShare >= 0.85 && c.inner === 0) && !(c.cross && c.arcShare >= 0.6)).slice(0, 500)
+  return cands.filter(c => !(c.arcShare >= 0.85 && c.inner === 0) && !(c.cross && c.arcShare >= 0.6))
     .map(c => ({ b: c.b, short: c.short, long: c.long, arcShare: c.arcShare, closed: c.closed, dividers: c.dividers, n: c.n, coreTiny: c.coreTiny || 0, cornerArc: c.cornerArc || 0, medRel: c.medRel || 0 }));
+  };
+  /* ドアのそばの候補は印（door）を付けて後ろに足す。今までの候補の並び・数は変えない */
+  return [...finish(cands).slice(0, 500), ...finish(doorCands).map(c => ({ ...c, door: true }))];
 }
+
+/* 今までどおりの家具の候補（ドアのそばの物を除く）。器具への昇格以外は、こちらを使う */
+export const baseFurn = fu => (fu || []).filter(c => !(c && c.door));
