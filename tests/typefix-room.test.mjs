@@ -136,4 +136,12 @@ t('PS を含む品番などは外さない', () => {
   const m = correctFixtureTypes([{ t: 'counter', b: [0, 0, 1.8, .55] }], { texts: [{ t: 'PS-750', x: .9, y: .3 }] });
   assert.notEqual(m[0] && m[0].rule, 'labelled-object');
 });
+t('40cm 以上の手洗器は洗面台か手洗器かを聞く（種類は変えない）', () => {
+  const m = correctFixtureTypes([{ t: 'sink', b: [0, 0, .6, .48] }], {});
+  assert.equal(m[0].rule, 'basin-kind'); assert.equal(m[0].shown, null); assert.equal(m[0].confirm, true);
+});
+t('小さい手洗器・線の形で決めた器具は聞かない', () => {
+  assert.equal(correctFixtureTypes([{ t: 'sink', b: [0, 0, .35, .27] }], {})[0], null);
+  assert.equal(correctFixtureTypes([{ t: 'sink', b: [0, 0, .6, .48], how: 'basin' }], {})[0], null);
+});
 console.log(`# pass ${n}`);

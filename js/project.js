@@ -846,6 +846,7 @@ function reviewBlock(p) {
     : st === 'near' ? '<span class="pill warn">類似</span>' : '<span class="pill info">確定</span>';
   const acts = it => it.kind === 'face'
     ? `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="face" data-rv-key="${it.key}">部屋にする</button><button class="btn sm" data-rv-act="name" data-rv-kind="face" data-rv-key="${it.key}">名前を付ける</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="face" data-rv-key="${it.key}">区画ではない</button>`
+    : it.ask ? `${it.ask.map(([t, nm]) => `<button class="btn sm primary" data-rv-act="adopt" data-rv-t="${t}" data-rv-kind="${it.kind}" data-rv-key="${it.key}">${esc(nm)}</button>`).join('')}<button class="btn sm" data-rv-act="type" data-rv-kind="${it.kind}" data-rv-key="${it.key}">ほかの種類</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${it.kind}" data-rv-key="${it.key}">却下</button>`
     : `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="${it.kind}" data-rv-key="${it.key}">採用</button><button class="btn sm" data-rv-act="type" data-rv-kind="${it.kind}" data-rv-key="${it.key}">種類を変える</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${it.kind}" data-rv-key="${it.key}">却下</button>`;
   const rowHtml = it => `<div class="row" style="gap:6px;align-items:flex-start;margin-top:6px">
       <button class="btn sm" data-rv-act="zoom" data-rv-kind="${it.kind}" data-rv-key="${it.key}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left">${pill(it.state)}<span style="flex:1"><b>${esc(it.title)}</b><br><span class="muted">${esc(it.reason)}</span>${it.counter ? `<br><span style="color:var(--warn)">${esc(it.counter)}</span>` : ''}</span></button>
@@ -859,6 +860,7 @@ function reviewBlock(p) {
       <button class="btn sm" data-rv-act="zoom" data-rv-kind="${rw.kind}" data-rv-key="${rw.items[0].key}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left">${pill(rw.state)}<span style="flex:1"><b>${esc(rw.title)} ほか（${rw.items.length}件）</b><br><span class="muted">${esc(rw.reason)}</span>${rw.counter ? `<br><span style="color:var(--warn)">${esc(rw.counter)}</span>` : ''}</span></button>
       <span class="row" style="gap:4px;flex:none"><button class="btn sm" data-rv-act="expand" data-rv-sig="${esc(rw.sig)}">${open ? '閉じる' : '1件ずつ見る'}</button>${rw.kind === 'face'
         ? `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="face" data-rv-keys="${keys}">まとめて部屋にする</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="face" data-rv-keys="${keys}">まとめて却下</button>`
+        : rw.items[0].ask ? `${rw.items[0].ask.map(([t, nm]) => `<button class="btn sm primary" data-rv-act="adopt" data-rv-t="${t}" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて${esc(nm)}</button>`).join('')}<button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて却下</button>`
         : `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて採用</button><button class="btn sm" data-rv-act="type" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">種類を変える</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて却下</button>`}</span></div>
       ${open ? rw.items.map(rowHtml).join('') : ''}</div>`;
   }).join('');
@@ -2251,6 +2253,7 @@ function stepRooms(ctx) {
         if (en && en.b && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); const pd = 0.6; view.zoomTo([en.b[0] - pd, en.b[1] - pd, en.b[2] + pd, en.b[3] + pd]); } return; }
       if (act === 'name') { openRvFaceName(keys[0]); return; }
       if (act === 'type') { openRvTypePicker(kind, keys); return; }
+      if (act === 'adopt' && rvb.dataset.rvT) { rvDecide(kind, keys, 'adopt', rvb.dataset.rvT); return; }
       if (act === 'adopt' && kind === 'fx' && !keys.some(k => { const TF = typeFixMap(p.drawing); const x = (p.drawing.fixtures || [])[k]; return x && FIX_ITEMS[shownFixType(TF, x, k)]; })) { openRvTypePicker(kind, keys); return; }
       rvDecide(kind, keys, act); return; }
     const scb = e.target.closest('[data-scalecheck]');

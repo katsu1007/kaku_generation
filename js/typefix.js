@@ -39,6 +39,7 @@
 import { wrapsMany } from './sheets.js';
 
 /* 参照基準の寸法帯（mm、描画実測ベース。REFERENCE.md / TOILET_JWW.md） */
+const BASIN_ASK_LONG = 400;    /* 手洗器のうち、洗面台かどうかを人に聞く大きさ（長い辺 mm。ルール18） */
 const TOILET_LONG = [690, 820];   /* 洋式大便器の描画長さ（実測 690〜785、余裕込み） */
 const TOILET_SHORT_MAX = 510;     /* 幅はリモコン付きで 496 まで */
 const URINAL_SHORT = [330, 460];  /* 小便器の幅（実測 335〜460） */
@@ -569,6 +570,12 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
       if (rf && wrapsMany(rf, roomFaces)) return { shown: 'other', rule: 'outside-room', confirm: true,
         reason: 'ほかの部屋を囲む区画（建物の外まわりなど）の中にあり、まわりに便所・洗面の文字が無いため、器具ではない物として表示' };
     }
+
+    /* ルール18 洗面台か手洗器か（印だけ）：手洗器と拾った物のうち、長い辺 40cm 以上の物は、図面の形だけでは
+       洗面台と手洗器を分けられない（正解付き図面に、同じくらいの大きさの手洗器も洗面台もある。Codex の調べ・2026-11-30）。
+       種類は変えず、確認のリストで人が選べるように「要確認」の印だけ付ける（かつ「うん」・2026-11-30） */
+    if (a.t === 'sink' && !a.how && a.long >= BASIN_ASK_LONG) return { shown: null, rule: 'basin-kind', confirm: true,
+      reason: '洗面台か手洗器か、図面の形だけでは決められません' };
 
     /* 印だけ：便器と言われたが寸法が便器の帯の外。列の条件がそろわない物は
        勝手に変えず、要確認として残す */
