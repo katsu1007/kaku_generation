@@ -17,6 +17,20 @@ const q3 = v => Math.round(v * 1000) / 1000;
  * cornerArc/medRel は大きさに依らない形の特徴、sw.70 の材料：
  * cornerArc＝外形の四隅（25%×25%）にある短い線の長さ割合（角の丸みの材料）、
  * medRel＝線の長さの中央値÷外形の長辺（線の粗さの材料）） */
+/* かたまりの線のうち、ドアの部品（開く円弧の上・吊り元から半径方向に出る扉の板）に乗る長さの割合 */
+function doorPartShare(segs, dr) {
+  const r = +dr.r || 0.8, hx = dr.c[0], hy = dr.c[1];
+  let all = 0, on = 0;
+  for (const s of segs) {
+    const L = Math.hypot(s[2] - s[0], s[3] - s[1]); all += L;
+    const d0 = Math.hypot(s[0] - hx, s[1] - hy), d1 = Math.hypot(s[2] - hx, s[3] - hy);
+    if (Math.abs(d0 - r) < 0.05 && Math.abs(d1 - r) < 0.05) { on += L; continue; }        // 円弧の上
+    const cr = Math.abs((s[2] - s[0]) * (hy - s[1]) - (s[3] - s[1]) * (hx - s[0])) / (L || 1);   // 吊り元から線までの距離
+    if (cr < 0.05 && Math.max(d0, d1) < r + 0.05) on += L;                                  // 吊り元を通る扉の板
+  }
+  return all > 0 ? on / all : 0;
+}
+
 export function detectFurniture(segs, fixtures = [], doors = []) {
   const S = (segs || []).filter(s => s && s.length >= 4 && (Math.abs(s[2] - s[0]) > 1e-9 || Math.abs(s[3] - s[1]) > 1e-9));
   const n = S.length;
@@ -103,13 +117,15 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       if (iou > 0.35) { dup = true; break; }
     }
     if (dup) continue;
-    /* ドア（扉の線＋開く円弧）の近くは椅子などと間違えやすいので出さない */
+    /* ドア（扉の線＋開く円弧）の近くは椅子などと間違えやすいので出さない。ただし、ブースの便器・SK も必ずドアのそばに
+       あるので、ドアのそばでも、かたまりの線がドアの部品（開く円弧の上・吊り元から出る扉の板）でできていない物は残す
+       （大天の図面で、ブースの洋便器・掃除流しを落としていた。かつが確かめた・2026-11-30） */
     let doorNear = false;
     for (const dr of doors || []) {
       if (!dr || !dr.c) continue;
       const r = (+dr.r || 0.8) + 0.2;
-      if (Math.hypot(cx - dr.c[0], cy - dr.c[1]) < r) { doorNear = true; break; }
-      if (dr.m && Math.hypot(cx - dr.m[0], cy - dr.m[1]) < r * 0.7) { doorNear = true; break; }
+      const near = Math.hypot(cx - dr.c[0], cy - dr.c[1]) < r || (dr.m && Math.hypot(cx - dr.m[0], cy - dr.m[1]) < r * 0.7);
+      if (near && doorPartShare(idxs.map(i => S[i]), dr) >= 0.2) { doorNear = true; break; }
     }
     if (doorNear) continue;
     cands.push({
