@@ -12,7 +12,11 @@ const SHORT_SEG = 0.08; /* これより短い線は「曲線の近似」と見�
 const q3 = v => Math.round(v * 1000) / 1000;
 
 /* segs: [[x1,y1,x2,y2], ...]（m）。fixtures: [{ b:[x0,y0,x1,y1] }]、doors: [{ c:[x,y], r }]。
- * 戻り値: [{ b, short, long, arcShare, closed, dividers, n }]（short/long は mm、b は m） */
+ * 戻り値: [{ b, short, long, arcShare, closed, dividers, n, coreTiny, cornerArc, medRel }]
+ * （short/long は mm、b は m。coreTiny は中央の微小線の本数＝水栓の小円の材料、sw.62。
+ * cornerArc/medRel は大きさに依らない形の特徴、sw.70 の材料：
+ * cornerArc＝外形の四隅（25%×25%）にある短い線の長さ割合（角の丸みの材料）、
+ * medRel＝線の長さの中央値÷外形の長辺（線の粗さの材料）） */
 export function detectFurniture(segs, fixtures = [], doors = []) {
   const S = (segs || []).filter(s => s && s.length >= 4 && (Math.abs(s[2] - s[0]) > 1e-9 || Math.abs(s[3] - s[1]) > 1e-9));
   const n = S.length;
@@ -53,14 +57,35 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   for (const idxs of comp.values()) {
     if (idxs.length < 3 || idxs.length > 400) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0, shortLen = 0, paired = 0, endTotal = 0;
+    const segLens = [];
     for (const i of idxs) {
       const s = S[i];
       x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]);
       y0 = Math.min(y0, s[1], s[3]); y1 = Math.max(y1, s[1], s[3]);
       const L = Math.hypot(s[2] - s[0], s[3] - s[1]);
       len += L; if (L < SHORT_SEG) shortLen += L;
+      segLens.push(L);
       const pr = pairOf.get(i); paired += pr[0]; endTotal += pr[1];
     }
+    /* 角の丸み（cornerArc）：四隅の 25%×25% に中点がある短い線の長さ割合。
+     * 小便器は壁側が直線・前縁だけが弧で四隅に短い線がほぼ無い（実測 12 件で平均 0.024・最大 0.084）のに、
+     * 事務椅子は四隅とも丸く 0.26 前後になる（実測 225 件）。大きさに依らない形の特徴。
+     * 線の粗さ（medRel）：中央値が長辺の半分を超える形は「数本の長い直線だけ」で、
+     * 曲線を多数の短い線で近似する衛生器具の記号ではあり得ない（実測：小便器 0.008 前後、
+     * 誤認された通り芯印などは 0.8〜1.0）。実測の記録は work/symdict/FEATURE_HUNT_2026-11-29.md */
+    let cornerLen = 0;
+    {
+      const bw = x1 - x0, bh = y1 - y0;
+      let k = 0;
+      for (const i of idxs) {
+        const s = S[i], L = segLens[k++];
+        if (L >= SHORT_SEG || !(bw > 0) || !(bh > 0)) continue;
+        const u = ((s[0] + s[2]) / 2 - x0) / bw, v = ((s[1] + s[3]) / 2 - y0) / bh;
+        if ((u < 0.25 || u > 0.75) && (v < 0.25 || v > 0.75)) cornerLen += L;
+      }
+    }
+    segLens.sort((a, b) => a - b);
+    const medLen = segLens.length ? segLens[Math.floor(segLens.length / 2)] : 0;
     const w = x1 - x0, h = y1 - y0, short = Math.min(w, h), long = Math.max(w, h);
     if (short < 0.28 || short > 2.0 || long < 0.28 || long > 7.2) continue;
     const pairRatio = endTotal ? paired / endTotal : 0;
@@ -93,7 +118,9 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       arcShare: len > 0 ? Math.round(Math.min(1, shortLen / len) * 100) / 100 : 0,
       closed: pairRatio >= 0.75,
       pairRatio: Math.round(pairRatio * 100) / 100,
-      dividers: 0, inner: 0, cross: false, n: idxs.length, members: new Set(idxs)
+      dividers: 0, inner: 0, cross: false, n: idxs.length, members: new Set(idxs),
+      cornerArc: len > 0 ? Math.round((cornerLen / len) * 1000) / 1000 : 0,
+      medRel: long > 0 ? Math.round((medLen / long) * 1000) / 1000 : 0
     });
     if (cands.length >= 800) break;
   }
@@ -121,12 +148,29 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     }
     for (const c of cands) {
       c.cross = !!(c.crossH && c.crossV);
-      delete c.crossH; delete c.crossV; delete c.members;
+      delete c.crossH; delete c.crossV;
       c.dividers = Math.min(99, c.dividers);
+      /* 水栓の小円の材料（sw.62）：集まり自身の線のうち、短辺の2%以下の微小線で、
+       * 外形の中央 50%×50% に中点がある物の本数。壁掛け洗面器の水栓は Ø55mm 級の
+       * 小円が多数の微小線で描かれ、ボウルの中央に来る（トイレ改修の図面の洗面器3件で79本、
+       * 同寸法帯の小便器・椅子は全件0本。~/workspace/kaku/work/correctness/
+       * MITSUYA_BASIN_RESULTS.md）。判定は symdict 側（classifyCluster の水栓分岐）。 */
+      const tinyMax = (c.short / 1000) * 0.02;
+      const ccx = (c.b[0] + c.b[2]) / 2, ccy = (c.b[1] + c.b[3]) / 2;
+      const hw = (c.b[2] - c.b[0]) * 0.25, hh = (c.b[3] - c.b[1]) * 0.25;
+      let ct = 0;
+      for (const i of c.members) {
+        const s = S[i];
+        if (Math.hypot(s[2] - s[0], s[3] - s[1]) > tinyMax) continue;
+        const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
+        if (Math.abs(mx - ccx) <= hw && Math.abs(my - ccy) <= hh) ct++;
+      }
+      c.coreTiny = ct;
+      delete c.members;
     }
   }
 
   /* 円だけの形（通り芯の丸印・丸い記号）は、内側に自分の線が無い・中心に十字がある場合は家具と見ない */
   return cands.filter(c => !(c.arcShare >= 0.85 && c.inner === 0) && !(c.cross && c.arcShare >= 0.6)).slice(0, 500)
-    .map(c => ({ b: c.b, short: c.short, long: c.long, arcShare: c.arcShare, closed: c.closed, dividers: c.dividers, n: c.n }));
+    .map(c => ({ b: c.b, short: c.short, long: c.long, arcShare: c.arcShare, closed: c.closed, dividers: c.dividers, n: c.n, coreTiny: c.coreTiny || 0, cornerArc: c.cornerArc || 0, medRel: c.medRel || 0 }));
 }

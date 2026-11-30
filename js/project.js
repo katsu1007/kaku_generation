@@ -31,6 +31,8 @@ import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, sc
 import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
 import { buildReviewQueue, shiftFxDecisions, fixtureState, typeCandidates, carryFixtureDecisions, fxFingerprint, furnFingerprint, withFxDecision, withFurnDecision, withFaceDecision, fxDecision, furnDecision, faceDecision, rejectedFxKeys, CATEGORY_TYPE } from './review.js';
+import { detectOpenings } from './openings.js';
+import { countElectrical, ELEC_KIND_LABEL } from './eleccount.js';
 /* iPhone・iPad では、選べるファイルの種類を絞ると .jww・.jwc・.dxf が灰色になって選べない（iPhone がこの拡張子を知らないため）。
    なので iPhone・iPad では絞らない。何を選んでも、読み込む時に拡張子で見分けるので困らない */
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -694,6 +696,9 @@ function scaleBlock(d) {
     line = `<div class="small" style="margin-top:6px">換算係数 <b style="color:var(--bad)">×${fmtFactor(sc.coef)}（未検証）</b></div><div class="small muted" style="margin-top:2px">${esc(sc.why)}。係数 1（実寸どおり）とみなしています。違う時は、下の要確認リストから直してください</div>`;
   } else if (sc.state === 'manual') {
     line = `<div class="small" style="margin-top:6px">換算係数 <b>×${fmtFactor(sc.coef)}</b> <span class="pill">手入力</span></div><div class="small muted" style="margin-top:2px">シンボルの大きさの判定と、区画から作る部屋の広さ・周りに使います${sc.autoCoef !== null ? `。自動の値は ×${fmtFactor(sc.autoCoef)} でした` : ''}</div>`;
+  } else if (sc.state === 'unitest') {
+    const ue = sc.unitEst || {};
+    line = `<div class="small" style="margin-top:6px">単位を推定で補正しました（${esc(ue.from || '?')} → ${esc(ue.to || '?')}・×${fmtFactor(ue.coef || 1)}） <span class="pill">根拠${sc.n}件</span></div><div class="small muted" style="margin-top:2px">書いてある単位のままでは現実の大きさにならなかったため、ドア・窓・円・寸法の大きさから単位を推し量って読み直しました。違う時は、下の要確認リストから換算係数を決めてください</div>`;
   } else if (sc.state === 'verified' && sc.source === 'symbols') {
     line = `<div class="small muted" style="margin-top:6px">便器の大きさから縮尺を確認済み（${sc.n}件で照合）</div>`;
   }
@@ -711,10 +716,12 @@ function scaleBlock(d) {
  * 値そのものはタップできない決めはそのまま：入口はこのボタンだけ） */
 function scaleRowHtml(d) {
   const sc = scaleCheck(d);
-  if (!(sc.state === 'unverified' || sc.state === 'mismatch' || sc.state === 'manual')) return '';
+  if (!(sc.state === 'unverified' || sc.state === 'mismatch' || sc.state === 'manual' || sc.state === 'unitest')) return '';
+  const ue = sc.unitEst || {};
   const val = sc.state === 'manual' ? `<b>×${fmtFactor(sc.coef)}</b><span class="pill">手入力</span>`
+    : sc.state === 'unitest' ? `<b>単位を推定で補正しました</b>`
     : `<b style="color:var(--bad)">×${fmtFactor(sc.coef)}${sc.state === 'mismatch' ? '（寸法との比率）' : '（未検証）'}</b>`;
-  const why = sc.state === 'mismatch' ? '寸法と図形の比率が 1 から 1% を超えてずれています' : sc.state === 'manual' ? '手入力で決めた係数です。確かめる・自動に戻す時はタップ' : esc(sc.why);
+  const why = sc.state === 'mismatch' ? '寸法と図形の比率が 1 から 1% を超えてずれています' : sc.state === 'manual' ? '手入力で決めた係数です。確かめる・自動に戻す時はタップ' : sc.state === 'unitest' ? `根拠${sc.n}件で ${esc(ue.from || '?')} → ${esc(ue.to || '?')} と推定（×${fmtFactor(ue.coef || 1)}）。確かめる・自分で決める時はタップ` : esc(sc.why);
   return `<button class="btn sm" data-scalecheck="1" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>縮尺・換算係数</span>${val}<span class="muted" style="flex:1">${why}</span></button>`;
 }
 /* 確認リストの図面の行：場所が決められなかった垂れ壁の注記 */
@@ -722,6 +729,29 @@ function hangCheckRowsHtml(d) {
   const hz = d.hangNotes || null;
   if (!hz || !hz.unresolved || !hz.unresolved.length) return '';
   return hz.unresolved.map((w, k) => `<button class="btn sm" data-hangcheck="${k}" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>垂れ壁</span><b style="color:var(--bad)">場所が決められませんでした</b><span class="muted" style="flex:1">「${esc(w.text)}」${esc(w.reason)}</span></button>`).join('');
+}
+/* 確認リストの図面の行：開口の候補（js/openings.js が証拠不足で引かずに残した物。
+ * タップで場所へ飛ぶだけ。v2 の区画に差し替えている間は、面の番号が合わないので出さない） */
+const OPEN_KIND = { window: '窓', door: 'ドア', gap: '開口', overlay: '開口' };
+function openCandRowsHtml(d) {
+  if (!d || d.reader === 'v2') return '';
+  const cs = d.openCand || [];
+  if (!cs.length) return '';
+  return cs.map((c, k) => `<button class="btn sm" data-opencand="${k}" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>開口の候補</span><b style="color:var(--bad)">${esc(OPEN_KIND[c.kind] || '開口')}？ 幅 ${c.len}m</b><span class="muted" style="flex:1">${esc(c.why || '')}。壁の面積からは引いていません</span></button>`).join('');
+}
+
+/* 確認リストの図面の行：電気の拾い（js/eleccount.js が電気の図の中で数えた物。
+ * 種類ごとの件数を出し、タップでその種類の最初の記号へ飛ぶ。明細には入れていない） */
+function elecRowsHtml(d) {
+  const e = (d && d.elec) || null;
+  if (!e) return '';
+  let rows = '';
+  if (e.unable) rows += `<button class="btn sm" data-elec="__unable" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>電気の拾い</span><b style="color:var(--bad)">数えられませんでした</b><span class="muted" style="flex:1">${esc(e.why || '')}</span></button>`;
+  for (const [kind, n] of Object.entries(e.counts || {})) {
+    if (!n) continue;
+    rows += `<button class="btn sm" data-elec="${esc(kind)}" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>電気の拾い</span><b>${esc(ELEC_KIND_LABEL[kind] || kind)} ${n}件</b><span class="muted" style="flex:1">電気の図として数えました。明細には入れていません</span></button>`;
+  }
+  return rows;
 }
 
 /* ---------- 確認の流れ（採用フロー・js/review.js） ----------
@@ -809,8 +839,8 @@ function reviewBlock(p) {
   const sc = scaleCheck(d);
   const scalePending = sc.state === 'unverified' || sc.state === 'mismatch';
   const remaining = q.remaining + (scalePending ? 1 : 0);
-  const scaleRow = scaleRowHtml(d), hangRows = hangCheckRowsHtml(d);
-  if (!remaining && !q.done.length && !scaleRow && !hangRows) return '';
+  const scaleRow = scaleRowHtml(d), hangRows = hangCheckRowsHtml(d), openRows = openCandRowsHtml(d), elecRows = elecRowsHtml(d);
+  if (!remaining && !q.done.length && !scaleRow && !hangRows && !openRows && !elecRows) return '';
   const pill = st => st === 'check' ? '<span class="pill" style="border:1px solid var(--bad);color:var(--bad)">要確認</span>'
     : st === 'near' ? '<span class="pill warn">類似</span>' : '<span class="pill info">確定</span>';
   const acts = it => it.kind === 'face'
@@ -834,7 +864,7 @@ function reviewBlock(p) {
   const doneHtml = q.done.length ? `<div style="margin-top:8px">${q.done.map(dn => `<div class="row small muted" style="gap:6px;margin-top:4px"><span>${dn.decision.d === 'adopt' ? '採用' : '却下'}：${esc(dn.title)}</span><span class="spacer"></span><button class="btn sm ghost" data-rv-act="undo" data-rv-kind="${dn.kind}" data-rv-key="${dn.key}">取り消す</button></div>`).join('')}</div>` : '';
   return `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><div class="row"><b class="small">確認</b>
     ${remaining ? `<span class="pill warn">残り ${remaining} 件</span><span class="small muted">判定が確かでない物です。行を押すと図面の場所へ飛びます。採用すると見積の数に反映されます</span>` : '<span class="pill ok">確認は全部終わりました</span>'}</div>
-    ${scaleRow}${hangRows}${rowsHtml}${doneHtml}</div>`;
+    ${scaleRow}${hangRows}${openRows}${elecRows}${rowsHtml}${doneHtml}</div>`;
 }
 
 function dimSummary(d) {
@@ -888,7 +918,7 @@ function openZoneEditor(zone, onDone) {
 function openScaleEditor(p, onDone) {
   const d = p.drawing, sc = scaleCheck(d);
   const autoTxt = sc.autoCoef === null ? '自動では決められていません（証拠が足りません）'
-    : `×${fmtFactor(sc.autoCoef)}（${sc.autoSource === 'dims' ? `寸法${sc.n}件で照合` : sc.autoSource === 'symbols' ? `便器${sc.n}件の大きさから推定` : '自動'}）`;
+    : `×${fmtFactor(sc.autoCoef)}（${sc.autoSource === 'dims' ? `寸法${sc.n}件で照合` : sc.autoSource === 'symbols' ? `便器${sc.n}件の大きさから推定` : sc.autoSource === 'unitest' ? `単位の推定で補正済み・根拠${sc.n}件` : '自動'}）`;
   const m = modal({ title: '換算係数を決める', body: `
     <p class="small muted" style="margin-top:0">図面で測った長さに、この係数を掛けると実寸になります（面積は係数の2乗で直ります）。決めた係数は、シンボルの大きさの判定と、これから区画から作る部屋の広さ・周りに使います。すでに作った部屋と、図面の線そのものは変えません。</p>
     <div class="small" style="margin-bottom:8px">今の値：<b>×${fmtFactor(sc.coef)}</b>${sc.state === 'manual' ? ' <span class="pill">手入力</span>' : sc.state === 'unverified' ? ' <span style="color:var(--bad)">（未検証）</span>' : ''}<br>自動の値：${autoTxt}</div>
@@ -1871,9 +1901,11 @@ function stepRooms(ctx) {
           const img = !cad && files.find(f => /\.(pdf|png|jpe?g|heic|webp|gif)$/i.test(f.name) || /^image\/|pdf/.test(f.type));
           if (img && await ask('区画が見つかりませんでした', 'この図を下に敷いて、部屋の角をなぞって拾いますか？（写真・スキャンのPDFは、なぞって拾えます）', { ok: 'なぞって拾う' })) { openSk(img); return; }
           toast(msg, { bad: true }); return; }
-        /* DXF の寸法はエンジンが拾わないので、同じファイルから別に抜いて覚える（表示だけ。区画・器具・見積には使わない）。JWW は寸法が線と文字で出るので空のまま */
+        /* DXF の寸法はエンジンが拾わないので、同じファイルから別に抜いて覚える（表示だけ。区画・器具・見積には使わない）。JWW は寸法が線と文字で出るので空のまま。
+         * 単位の推定で読み直した図面（unitEst）では、寸法も同じ補正を掛けて実寸にそろえる */
+        const unitEst = (res.plan && res.plan.unitEst) || null;
         let dims = [];
-        if (cad && /\.dxf$/i.test(cad.name)) { try { dims = extractDxfDims(await cad.arrayBuffer()); } catch (e2) { console.warn('寸法の読み取りに失敗', e2); } }
+        if (cad && /\.dxf$/i.test(cad.name)) { try { dims = extractDxfDims(await cad.arrayBuffer(), unitEst ? { unitCoef: unitEst.coef } : undefined); } catch (e2) { console.warn('寸法の読み取りに失敗', e2); } }
         /* 寸法の答え合わせ（寸法の値と図形の距離の比率）。これも表示だけ：縮尺を自動で直すことはしない */
         let dimCheck = null;
         if (dims.length) { try { dimCheck = checkDimensions(dims); } catch (e2) { console.warn('寸法の答え合わせに失敗', e2); } }
@@ -1886,7 +1918,7 @@ function stepRooms(ctx) {
         const prevFx = prevReview ? (p.drawing.fixtures || []) : null;
         let prevFurnV = [];
         if (prevReview) { try { prevFurnV = symList(p.drawing).filter(s => s.furn && (s.verdict === 'near' || s.verdict === 'hit') && FURN_CAND_CATS.has(s.category)).map(s => ({ j: s.k - 10000, b: s.b, category: s.category })); } catch (e2) { prevFurnV = []; } }
-        p.drawing = { fileName: (cad ? [cad] : files).map(f => f.name).join('、'), at: Date.now(), plan: res.plan, fixtures: cad ? res.fixtures : null, open: cad ? res.open : null, doors: cad ? (res.doorList || []) : [], fixG: cad ? res.fixG : '', fixGd: cad ? res.fixGd : '', dims, dimCheck,
+        p.drawing = { fileName: (cad ? [cad] : files).map(f => f.name).join('、'), at: Date.now(), plan: res.plan, fixtures: cad ? res.fixtures : null, open: cad ? res.open : null, doors: cad ? (res.doorList || []) : [], doorPairs: cad ? (res.doorPairs || []) : [], fixG: cad ? res.fixG : '', fixGd: cad ? res.fixGd : '', dims, dimCheck, unitEst,
           ...(keepLO && ((keepLO.keys || []).length || (keepLO.segs || []).length) ? { lineOff: keepLO } : {}), ...(keepOut && keepOut.length ? { outZones: keepOut } : {}) };
         if (prevScaleUser !== null) p.drawing.scaleUser = prevScaleUser;
         /* 前に「区画ではない」にした所：その点を含む一番小さい新しい区画が、広さ 0.5〜2倍なら同じ所とみて印を付け直す */
@@ -1894,6 +1926,15 @@ function stepRooms(ctx) {
           keepOff.forEach(o => { let best = null; for (const f of p.drawing.plan.faces) { if (!f.poly || f.poly.length < 3 || (best && f.area >= best.area)) continue; if (pip(o.pt[0], o.pt[1], f.poly)) best = f; }
             if (best && best.area >= o.area * 0.5 && best.area <= o.area * 2) off[best.i] = true; });
           if (Object.keys(off).length) p.drawing.faceOff = off; }
+        /* 開口の検出（第2段・js/openings.js）：openScan が拾えない「壁の線の上に重ねて描いた開口」を
+         * 線の形から探す。両側に区画がある内壁の重ね開口だけ drawing.open へ足し（扉の無い開口として
+         * 従来どおり引く）、窓・羽根線だけのドアなど証拠の弱い物は引かずに候補として覚える
+         * （確認リストに出す）。垂れ壁の結び付け（この後の段）は、足した開口も対象にする */
+        if (cad) { try { const od = detectOpenings({ segs: res.plan.segs || [], faces: res.plan.faces || [], open: res.open || {}, doors: res.doorList || [], pairs: res.doorPairs || [] });
+          if (Object.keys(od.runs).length) { const merged = {}; Object.entries(res.open || {}).forEach(([k, rs]) => { merged[k] = [...rs]; });
+            Object.entries(od.runs).forEach(([k, rs]) => { merged[k] = [...(merged[k] || []), ...rs]; }); p.drawing.open = merged; }
+          if (od.candidates.length) p.drawing.openCand = od.candidates;
+        } catch (e2) { console.warn('開口の検出に失敗', e2); } }
         /* 器具の救済：壁も器具も同じレイヤーに描く図面では、読み取りが壁のレイヤーごと外して器具が消える。
          * 読み取りには触らず、ここでだけ救済分（src:'rescue'）を足す。読み取りが拾った器具と重なる物は出さない（そちらが優先） */
         let allFixtures = res.fixtures || [], shapeIdx = null;   // shapeIdx：器具の形の特徴を取る索引（昇格した器具にも使う）
@@ -1920,6 +1961,11 @@ function stepRooms(ctx) {
         /* 解析を後で作り直せるように、文字・長い線・ドアを覚えておく（解析の作りを直した時、開いただけで新しい解析になる） */
         if (cad) p.drawing.src2 = { texts: res.texts || [], rawTexts: res.rawTexts || null, segs: res.longSegs && res.longSegs.length ? res.longSegs : [], doors: res.doorList || [] };
         if (cad) { try { p.drawing.analysis = analyzeFrame({ segs: res.longSegs && res.longSegs.length ? res.longSegs : res.plan.segs, faces: res.plan.faces, texts: res.texts || [], fixtures: allFixtures, doors: res.doorList || [] }); } catch (e2) { console.warn('新しい読み取りの解析に失敗', e2); } }
+        /* 電気の拾い（js/eleccount.js）：電気の図だと分かった面の中だけで、電気レイヤーの
+         * 記号を数えて覚える（確認リストに出すだけ。明細には入れない）。ふつうの平面図では
+         * 発火せず、drawing.elec は {active:false} になる。材料（レイヤー名つきの線）は
+         * legacy.js が読み取りのついでに取る（res.lyr）。線そのものは覚えない */
+        if (cad) { try { p.drawing.elec = countElectrical({ lyrStats: (res.lyr || {}).stats || [], lyrSegs: (res.lyr || {}).segs || [], texts: res.texts || [], sheets: (p.drawing.analysis && p.drawing.analysis.sheets) || [], allSegs: res.plan.segs || [] }); } catch (e2) { console.warn('電気の拾いに失敗', e2); p.drawing.elec = { active: false, unable: false, why: '', regions: [], items: [], counts: {} }; } }
         /* ゾーン分けは解析の後（表・表題欄・図枠と確定した区画を候補に入れないため、印を渡す） */
         if (cad) { try { p.drawing.zones = computeZones({ segs: res.plan.segs || [], faces: res.plan.faces || [], texts: res.texts || [], doors: res.doorList || [], marks: (p.drawing.analysis && p.drawing.analysis.marks) || null, fixtures: allFixtures }).map(z => ({ id: uid('z'), fixed: false, ...z })); } catch (e2) { console.warn('ゾーン分けに失敗', e2); p.drawing.zones = []; } }
         /* 補足区画：区画として拾えなかった床を、自前の輪郭化（js/polygonize.js）で線そのものから作る。
@@ -1990,7 +2036,7 @@ function stepRooms(ctx) {
             for (let t = 1; t < 8; t++) { const y = ya + (yb - ya) * t / 8, xs = []; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
               xs.sort((u, v) => u - v); for (let k = 0; k + 1 < xs.length; k += 2) if (xs[k + 1] - xs[k] > bw) { bw = xs[k + 1] - xs[k]; best = [(xs[k] + xs[k + 1]) / 2, y]; } }
             return best || [P[0][0], P[0][1]]; };
-          let same = 0; const V1 = res.plan.faces || [], O1 = res.open || {}, used = new Set();
+          let same = 0; const V1 = res.plan.faces || [], O1 = p.drawing.open || res.open || {}, used = new Set();   // 開口の検出（openings）で足した分も入った方
           P2.faces.forEach(f2 => { if (!f2.poly || f2.poly.length < 3) return;
             const q2 = inPt(f2.poly), f1 = V1.find(o => { if (used.has(o.i) || !o.poly || o.poly.length < 3 || Math.abs(o.area - f2.area) > Math.max(o.area, f2.area) * 0.05) return false; const q1 = inPt(o.poly); return pip(q1[0], q1[1], f2.poly) && pip(q2[0], q2[1], o.poly); });
             if (!f1) return; used.add(f1.i); same++;
@@ -2211,6 +2257,15 @@ function stepRooms(ctx) {
       if (view && tg) { window.scrollTo({ top: 0, behavior: 'smooth' }); view.zoomTo(tg); }
       const done = () => { const dimBox = body.querySelector('#dwgDim'); if (dimBox) dimBox.innerHTML = dimSummary(p.drawing); const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); const rvBox = body.querySelector('#dwgReview'); if (rvBox) rvBox.innerHTML = reviewBlock(p); paintSel(); };
       setTimeout(() => openScaleEditor(p, done), view && tg ? 350 : 0);
+      return; }
+    const ocb = e.target.closest('[data-opencand]');
+    if (ocb) { const c = ((p.drawing && p.drawing.openCand) || [])[+ocb.dataset.opencand];
+      if (c && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); view.zoomTo([c.cx - 1.5, c.cy - 1.5, c.cx + 1.5, c.cy + 1.5]); }
+      return; }
+    const elb = e.target.closest('[data-elec]');
+    if (elb) { const el = (p.drawing && p.drawing.elec) || null;
+      const it = elb.dataset.elec === '__unable' ? ((el && el.regions || [])[0] || null) : ((el && el.items || []).find(q => q.kind === elb.dataset.elec) || null);
+      if (it && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); view.zoomTo([it.cx - 1.5, it.cy - 1.5, it.cx + 1.5, it.cy + 1.5]); }
       return; }
     const sreg = e.target.closest('[data-symreg]');
     if (sreg) { const s = symList(p.drawing).find(q => q.k === +sreg.dataset.symreg);

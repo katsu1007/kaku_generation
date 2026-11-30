@@ -1,7 +1,7 @@
 # 「図面がとても大きく読めます」の時に、センチ・ミリの図面として読み直せる（z3 の単位の書き間違いの図面）
 import os
 from playwright.sync_api import sync_playwright
-F=os.environ.get('KAKU_UNIT_DXF','tests/z3/04_detailed_elevation.dxf')
+F=os.environ.get('KAKU_UNIT_DXF','tests/z3/05_cross_section_structure.dxf')
 ok=lambda c,m: print(('OK  ' if c else 'NG  ')+m)
 with sync_playwright() as p:
   b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox']);pg=b.new_page(viewport={'width':1100,'height':900});errs=[]
