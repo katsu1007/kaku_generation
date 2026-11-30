@@ -1511,6 +1511,15 @@ function KF_build(ents,P,fac,roles){roles=roles||{};const m=1/1000;
           if(rest.length){const r3=mk(rest);if(r3.t)put(r3);else group(rest,depth+1)}return}}
       put(r)})};
   group(C,0);
+  /* タンクが幅広の洋便器（ふちをゆるい大きな円弧で描いた物）を拾い直す。ゆるい円弧を外すと便器がばらばらになって拾えない。
+     ゆるい円弧を戻したまとまりのうち、洋便器の形（KF_wideBowl）の物だけを、ほかの器具と重ならない時に足す（2026-11-30。日本モウルドの左の便所） */
+  {const C2=K.filter((o,i)=>!wl.has(i)&&!longMix(o)&&!(o.k==='line'&&Math.hypot(o.pts[1][0]-o.pts[0][0],o.pts[1][1]-o.pts[0][1])>3)&&!(o.k==='arc'&&o.r>=.45&&!KF_flatArc(o)));
+    if(C2.length>C.length){const par=C2.map((_,i)=>i),f=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i},ord=C2.map((_,i)=>i).sort((a,b)=>C2[a].b[0]-C2[b].b[0]),pad=.015;
+      for(let a=0;a<ord.length;a++){const i=ord[a],A=C2[i].b;for(let q=a+1;q<ord.length;q++){const j=ord[q],B=C2[j].b;if(B[0]>A[2]+pad)break;if(C2[i].ly!==C2[j].ly||B[1]>A[3]+pad||A[1]>B[3]+pad)continue;par[f(i)]=f(j)}}
+      const G={};C2.forEach((o,i)=>{(G[f(i)]=G[f(i)]||[]).push(o)});
+      Object.values(G).forEach(g=>{if(!g.some(KF_flatArc))return;let b=[Infinity,Infinity,-Infinity,-Infinity],cv=0,circ=0,burn=0;g.forEach(o=>{if(o.circ&&o.r>=.05&&o.r<=.14)burn++;b=[Math.min(b[0],o.b[0]),Math.min(b[1],o.b[1]),Math.max(b[2],o.b[2]),Math.max(b[3],o.b[3])];cv+=o.cv;circ+=o.circ});
+        if(!KF_wideBowl(g,b[2]-b[0],b[3]-b[1],cv,circ,burn))return;const bb=b.map(v=>Math.round(v*1000)/1000);const ov=(p,q)=>{const x=Math.min(p[2],q[2])-Math.max(p[0],q[0]),y=Math.min(p[3],q[3])-Math.max(p[1],q[1]);return x>0&&y>0?x*y/Math.max(1e-9,(p[2]-p[0])*(p[3]-p[1])):0};if(fx.some(o=>ov(o.b,bb)>.3||ov(bb,o.b)>.3))return;
+        fx.push({id:'f'+(++n),b:bb,t:'toilet',ot:'toilet',cv,circ,n:g.length,ly:g[0].ly,bw:0})})}}
   /* ほかの器具の中に入っている物（カウンターの鉢など）は外す */
   for(let k=fx.length-1;k>=0;k--){const a=fx[k].b;if(fx.some((o,j)=>j!==k&&o.b[0]<=a[0]+.01&&o.b[1]<=a[1]+.01&&o.b[2]>=a[2]-.01&&o.b[3]>=a[3]-.01&&(o.b[2]-o.b[0])*(o.b[3]-o.b[1])>(a[2]-a[0])*(a[3]-a[1])))fx.splice(k,1)}
   /* 薄く描く線（mm の整数。続いている線は1本にまとめる） */
@@ -1586,6 +1595,11 @@ function KF_rshapes(g){const S=g.filter(o=>o.cl).map(o=>({b:o.b}));const Ls=g.fi
 function KF_rbowls(g){let G=[Infinity,Infinity,-Infinity,-Infinity];g.forEach(o=>{G=[Math.min(G[0],o.b[0]),Math.min(G[1],o.b[1]),Math.max(G[2],o.b[2]),Math.max(G[3],o.b[3])]});
   const ins=KF_rshapes(g).filter(o=>o.b[0]>G[0]+.02&&o.b[1]>G[1]+.02&&o.b[2]<G[2]-.02&&o.b[3]<G[3]-.02&&Math.min(o.b[2]-o.b[0],o.b[3]-o.b[1])>=.15&&Math.max(o.b[2]-o.b[0],o.b[3]-o.b[1])<=1.8);
   return ins.filter(o=>!ins.some(q=>q!==o&&q.b[0]<=o.b[0]&&q.b[1]<=o.b[1]&&q.b[2]>=o.b[2]&&q.b[3]>=o.b[3])).length}
+/* 半径の大きい円弧でも、ゆるくて短い物（20°以下・長さ40cm以下）は扉の円弧や曲がった壁ではなく、器具のふちのカーブ（洋便器の鉢など）。器具の材料に残す（2026-11-30） */
+function KF_flatArc(o){const sw=Math.abs(o.sw||0);return o.k==='arc'&&sw>0&&sw<=20&&o.r*sw*Math.PI/180<=.4}
+/* 長い向きにまっすぐ続く線の長さ（m）。縦横どちらかに近い線・ポリラインの辺だけ見る */
+function KF_stLong(g,hor){let mx=0;g.forEach(o=>{if(o.cv||!o.pts)return;for(let k=1;k<o.pts.length;k++){const dx=Math.abs(o.pts[k][0]-o.pts[k-1][0]),dy=Math.abs(o.pts[k][1]-o.pts[k-1][1]),a=hor?dx:dy,c=hor?dy:dx;if(c<=a*.18)mx=Math.max(mx,a)}});return mx}
+function KF_wideBowl(g,w,h,cv,circ,burn){const s=Math.min(w,h),l=Math.max(w,h);return s>.49&&s<=.62&&l>=.65&&l<=.9&&l>=1.25*s&&cv>=20&&circ<=2&&burn===0&&KF_stLong(g,w>=h)<.5*l}
 /* 形と大きさで見分ける（m） */
 function KF_guess(w,h,cv,circ,n,burn,bowl,tub){const s=Math.min(w,h),l=Math.max(w,h);if(cv<1)return null;
   /* 便器：楕円の便座で円弧が多く、丸（穴）は少ない。丸が多い同じ大きさの物は掃除流しなど */

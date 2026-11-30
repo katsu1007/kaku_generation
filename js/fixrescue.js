@@ -131,8 +131,10 @@ function KF_build(ents, P, roles) {
         if (inn.length && inn.some(I => g.some(q => q.circ && Math.max(q.b[2] - q.b[0], q.b[3] - q.b[1]) <= .12 && (q.b[0] + q.b[2]) / 2 > I.b[0] && (q.b[0] + q.b[2]) / 2 < I.b[2] && (q.b[1] + q.b[3]) / 2 > I.b[1] && (q.b[1] + q.b[3]) / 2 < I.b[3]))) { t = 'slop'; how = 'sk'; }
       }
       const diag = g.some(o => o.k === 'line' && !o.cv && Math.abs(o.pts[1][0] - o.pts[0][0]) > .1 && Math.abs(o.pts[1][1] - o.pts[0][1]) > .1 && Math.hypot(o.pts[1][0] - o.pts[0][0], o.pts[1][1] - o.pts[0][1]) >= .2) ? 1 : 0;
-      return { b, cv, circ, w: b[2] - b[0], h: b[3] - b[1], t, n: g.length, ly: g[0].ly, bowl, det, jp, diag, how }; };
-    const put = r => fx.push({ id: 'f' + (++n), b: r.b.map(v => Math.round(v * 1000) / 1000), t: r.t, ot: r.t, cv: r.cv, circ: r.circ, n: r.n, ly: r.ly, bw: r.bowl, det: r.det || 0, row: r.row || 0, jp: r.jp || 0, diag: r.diag || 0, how: r.how || '' });
+      /* 曲線の物だけの外形（鉢の本体。四角い水栓の箱は入らない）。手洗いの奥行を鉢で測り直す時に使う（2026-11-30） */
+      const cb = g.reduce((q, o) => o.cv ? [Math.min(q[0], o.b[0]), Math.min(q[1], o.b[1]), Math.max(q[2], o.b[2]), Math.max(q[3], o.b[3])] : q, [Infinity, Infinity, -Infinity, -Infinity]);
+      return { b, cv, circ, w: b[2] - b[0], h: b[3] - b[1], t, n: g.length, ly: g[0].ly, bowl, det, jp, diag, how, cb: isFinite(cb[0]) ? cb : null }; };
+    const put = r => fx.push({ id: 'f' + (++n), b: r.b.map(v => Math.round(v * 1000) / 1000), t: r.t, ot: r.t, cv: r.cv, circ: r.circ, n: r.n, ly: r.ly, bw: r.bowl, det: r.det || 0, row: r.row || 0, jp: r.jp || 0, diag: r.diag || 0, how: r.how || '', cb: r.cb || null });
     GS.map(o => o.g).forEach(g => { const r = mk(g), w = r.w, h = r.h;
       if (!r.t) {
         const lg = KF_lshape(g, r.b); if (lg) { const B = r.b, band = l => ({ S: [B[0], B[1], B[2], B[1] + l.D], N: [B[0], B[3] - l.D, B[2], B[3]], W: [B[0], B[1], B[0] + l.D, B[3]], E: [B[2] - l.D, B[1], B[2], B[3]] })[l.sd], bs = lg.map(band);
@@ -166,7 +168,7 @@ function KF_build(ents, P, roles) {
   fx.forEach(x => KF_orient(x, P));
   /* 壁との向きで見分け直す：便器は壁から奥へ長い（幅の1.15倍以上）。手洗器は壁に沿って広い */
   fx.forEach(x => { if (!x.back || !(x.t === 'sink' || x.t === 'toilet')) return; const hor = x.back === 'N' || x.back === 'S', w = hor ? x.b[2] - x.b[0] : x.b[3] - x.b[1], d = hor ? x.b[3] - x.b[1] : x.b[2] - x.b[0]; x.w = w; x.d = d;
-    if (x.t === 'sink' && x.bd <= .1 && d >= .4 && d <= .9 && w >= .28 && w <= .5 && x.cv >= 1) { if (d >= 1.15 * w) x.t = x.ot = 'toilet'; else if (d >= 1.05 * w) x.t = x.ot = 'unknown'; }
+    if (x.t === 'sink' && x.bd <= .1 && d >= .4 && d <= .9 && w >= .28 && w <= .5 && x.cv >= 1) { if (d >= 1.15 * w) x.t = x.ot = 'toilet'; else if (d >= 1.05 * w && !tapBack(x, w)) x.t = x.ot = 'unknown'; }
     if (x.t === 'sink' && w >= .3 && w <= .45 && d >= .28 && d <= .47 && d >= .8 * w && d <= 1.3 * w) x.uc = 1; });
   /* 手洗器・小便器は壁に付いている物だけ（椅子・丸テーブルなどを外す） */
   for (let k = fx.length - 1; k >= 0; k--) if ((fx[k].t === 'sink' || fx[k].t === 'unknown') && !(fx[k].back && fx[k].bd <= .1)) fx.splice(k, 1);
@@ -262,6 +264,12 @@ function KF_rshapes(g) { const S = g.filter(o => o.cl).map(o => ({ b: o.b })); c
 function KF_rbowls(g) { let G = [Infinity, Infinity, -Infinity, -Infinity]; g.forEach(o => { G = [Math.min(G[0], o.b[0]), Math.min(G[1], o.b[1]), Math.max(G[2], o.b[2]), Math.max(G[3], o.b[3])]; });
   const ins = KF_rshapes(g).filter(o => o.b[0] > G[0] + .02 && o.b[1] > G[1] + .02 && o.b[2] < G[2] - .02 && o.b[3] < G[3] - .02 && Math.min(o.b[2] - o.b[0], o.b[3] - o.b[1]) >= .15 && Math.max(o.b[2] - o.b[0], o.b[3] - o.b[1]) <= 1.8);
   return ins.filter(o => !ins.some(q => q !== o && q.b[0] <= o.b[0] && q.b[1] <= o.b[1] && q.b[2] >= o.b[2] && q.b[3] >= o.b[3])).length; }
+/* 手洗いの奥行が水栓の分だけ深く見えている時：鉢（曲線の外形）が幅より浅く、壁側にだけ水栓の箱が 3〜15cm 出ていて、
+   反対側は鉢のふちでそろう。便器のかけら（奥へ長い）と分けるため、判定保留にしない（2026-11-30。日本モウルドの便所の手洗い） */
+function tapBack(x, w) { const c = x.cb, b = x.b; if (!c || !x.back) return false; const hor = x.back === 'N' || x.back === 'S';
+  const dc = hor ? c[3] - c[1] : c[2] - c[0], wc = hor ? c[2] - c[0] : c[3] - c[1];
+  const out = { N: b[3] - c[3], S: c[1] - b[1], E: b[2] - c[2], W: c[0] - b[0] }[x.back], far = { N: c[1] - b[1], S: b[3] - c[3], E: c[0] - b[0], W: b[2] - c[2] }[x.back];
+  return dc <= w && wc >= .9 * w && out >= .03 && out <= .15 && far <= .01; }
 /* 形と大きさで見分ける（m）（NEXT の KF_guess の写し） */
 function KF_guess(w, h, cv, circ, n, burn, bowl, tub) { const s = Math.min(w, h), l = Math.max(w, h); if (cv < 1) return null;
   if (s >= .33 && s <= .49 && l <= .9 && (l >= .6 || l >= .5 && l / s >= 1.35)) return circ <= 2 ? 'toilet' : 'sink';
