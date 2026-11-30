@@ -511,10 +511,10 @@ export function typeFixMap(d) {
   const fx = (d && d.fixtures) || [];
   if (!fx.length) return [];
   const S = symList(d);
-  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}`).join(',');
+  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}:${x.added ? 1 : 0}:${x.b ? x.b.map(v => Math.round(v * 100)).join('/') : ''}`).join(',');   // 位置も入れる（便所の外・階段のルールは場所で決まる）
   const zsig = (d.zones || []).map(z => z.name || '').join(';');
   const c = tfCache.get(d);
-  if (c && c.S === S && c.tsig === tsig && c.zsig === zsig && c.psegs === ((d.plan && d.plan.segs) || null)) return c.map;
+  if (c && c.S === S && c.tsig === tsig && c.zsig === zsig && c.psegs === ((d.plan && d.plan.segs) || null) && c.pfaces === ((d.plan && d.plan.faces) || null) && c.src2 === (d.src2 || null)) return c.map;
   const byK = new Map(S.filter(s => !s.furn).map(s => [s.k, s]));
   /* タイプ補正には表示用に落とす前の生の判定（rawVerdict）を渡す（sw.46）。
    * カテゴリ・スコア・寸法制限も、形の表示判定（sw.49）に替わる前の寸法だけの
@@ -542,9 +542,9 @@ export function typeFixMap(d) {
    * 前の版で直した器具（edited で tEdited が無い）は、種類を直したかどうか分からないので、人の判断として触らない */
   const fxT = fx.map(x => !x ? x : (x.tEdited === true || x.added) ? { ...x, edited: true }   /* 種類を人が決めた器具・手で置いた器具：どのルールも掛けない */
     : ((x.how && !x.edited) || (x.edited && x.tEdited === false)) ? { ...x, edited: true, howLock: true } : x);
-  try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs }); }
+  try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs, roomFaces: (d.plan && d.plan.faces) || null }); }
   catch (e) { console.warn('器具のタイプ補正に失敗', e); }
-  tfCache.set(d, { S, tsig, zsig, psegs, map });
+  tfCache.set(d, { S, tsig, zsig, psegs, pfaces: (d.plan && d.plan.faces) || null, src2: d.src2 || null, map });
   return map;
 }
 /* 器具の「表示する種類」（補正があれば補正後、無ければ保存してある種類） */
