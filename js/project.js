@@ -538,7 +538,13 @@ export function typeFixMap(d) {
   let faces = null, segs = null;
   if (needSegs && psegs && psegs.length) {
     segs = psegs;
-    if (needFaces) { try { faces = polygonizeFaces(psegs); } catch (e) { faces = null; } }
+    /* 面は浴槽と言われた器具の箱の中の小さい輪（ボウル・槽。長い辺 1m まで。typefix のルール4・6）にしか使わないので、その箱を 1.1m 広げた所に掛かる線だけで輪を作る
+     * （その輪を囲む線は全部その中にあるので、図面全体で作るのと同じ輪になる。線の端を 1cm 以内で寄せる所だけ、寄せる先が変わって角が 1cm 以内ずれる事があり得る。33枚で結果は同じ。速さのため・2026-12-01）。何も取れない時は図面全体で作る */
+    if (needFaces) { try {
+      const R = fx.filter(x => x && x.b && x.t === 'bath').map(x => [Math.min(x.b[0], x.b[2]) - 1.1, Math.min(x.b[1], x.b[3]) - 1.1, Math.max(x.b[0], x.b[2]) + 1.1, Math.max(x.b[1], x.b[3]) + 1.1]);
+      const near = psegs.filter(q => { const a0 = Math.min(q[0], q[2]), a1 = Math.max(q[0], q[2]), b0 = Math.min(q[1], q[3]), b1 = Math.max(q[1], q[3]); return R.some(r => a0 <= r[2] && a1 >= r[0] && b0 <= r[3] && b1 >= r[1]); });
+      faces = polygonizeFaces(near); if (!faces || !faces.length) faces = polygonizeFaces(psegs);
+    } catch (e) { faces = null; } }
   }
   let map = fx.map(() => null);
   /* 線の形で決めた器具（how）は、種類の直し（寸法と文脈の補正）の対象にしない＝手で直した器具と同じ扱い */

@@ -1817,8 +1817,10 @@ function rgCompute(){rgCompute0(null);
     const lostOf=G2=>{const oL=outOf(G2);if(oL<0)return[];return(RG.texts||[]).filter(t=>{const n=norm(t.t).replace(/\s+/g,"");if(n.length>14||!ROOM_RE.test(n))return false;const l=G2.labOf(t.x*M,t.y*M);return l>0&&G2.root[l]===oL})};
     const lost=lostOf(G);if(!lost.length)return;const oL=outOf(G);
     const outPt=(x,y)=>{const l=G.labOf(x,y);return l>0&&G.root[l]===oL};
+    /* やり直しが良くならなかった時は、やり直す前の結果をそのまま戻す（前はもう一度計算していた。同じ線なので結果は同じ・速さのため・2026-12-01） */
+    const snap={grid:RG.grid,faces:RG.faces,msg:RG.msg,vlines:RG.vlines,used:RG.used,nHatch:RG.nHatch,nDoor:RG.nDoor,ext:RG.ext,total:RG.total};
     rgCompute0({gap:3.6,ok:(p,q)=>outPt((p.x+q.x)/2,(p.y+q.y)/2)});
-    const G2=RG.grid;if(!G2||lostOf(G2).length>=lost.length)rgCompute0(null)}catch(err){rgCompute0(null)}}
+    const G2=RG.grid;if(!G2||lostOf(G2).length>=lost.length)Object.assign(RG,snap)}catch(err){rgCompute0(null)}}
 function rgCompute0(X){
   const M=rgM(),on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key));
   const doors=RG.autoDoor?findDoors(RG.segs,RG.arcs,M):new Set();

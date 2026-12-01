@@ -30,6 +30,17 @@ export const inPt = (P) => { let ya = Infinity, yb = -Infinity; P.forEach(q => {
  * そうでない時は、円弧のまん中 m から両端（90°の扉なら ±45°）を出し、ちょうつがいと端の中点（扉の開く所か、開いた扉の所）のどちらかが、
  * 区画のふちから 20cm より内にあって、しかも中に入る今の区画の2つのふち（壁の両側）から 20cm 以内なら中のドア。
  * 幅 55cm 未満の円弧（椅子など）は見ない */
+/* 線の端の位置の表（線の配列ごとに1回だけ作る）。near(x, y)：(x, y) から 5cm 以内に端がある線（10cm のマスで、まわり9マスを見る。重なりなし・元の順番） */
+const END_IX = new WeakMap();
+const endIndex = segs => {
+  let ix = END_IX.get(segs); if (ix) return ix;
+  const G = new Map(), C = 0.1, key = (x, y) => Math.floor(x / C) * 1e6 + Math.floor(y / C);
+  segs.forEach((q, k) => { if (!q) return; for (const [x, y] of [[q[0], q[1]], [q[2], q[3]]]) { const kk = key(x, y); let a = G.get(kk); if (!a) G.set(kk, a = []); if (a[a.length - 1] !== k) a.push(k); } });
+  ix = { near: (x, y) => { const gx = Math.floor(x / C), gy = Math.floor(y / C), got = new Set();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) (G.get((gx + i) * 1e6 + gy + j) || []).forEach(k => got.add(k));
+    return [...got].sort((a, b) => a - b).map(k => segs[k]); } };
+  END_IX.set(segs, ix); return ix;
+};
 const innerDoor = (d, P, mem, segs) => {
   if (!d || !d.c || !((+d.r || 0) >= 0.55)) return false;
   const c = d.c, inn = (x, y, g) => pip(x, y, P) && edgeD(x, y, P) > g;
@@ -38,7 +49,9 @@ const innerDoor = (d, P, mem, segs) => {
   const vx = d.m[0] - c[0], vy = d.m[1] - c[1], k = Math.SQRT1_2;
   const e1 = [c[0] + (vx * k - vy * k), c[1] + (vx * k + vy * k)], e2 = [c[0] + (vx * k + vy * k), c[1] + (-vx * k + vy * k)];
   /* 扉の板の線（ちょうつがいから円弧の端までの線）がある方は開いた扉の所。もう片方が壁の開口（扉の開く所）なので、そちらだけ見る（大天の会議室：部屋の外まわりの壁の両開きの扉で、開いた板の所を中の間仕切りと見ていた） */
-  const leaf = e => (segs || []).some(q => { const a = [q[0], q[1]], b = [q[2], q[3]], dd = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]);
+  /* 速さのため：線の端の位置の表（10cm のマス）で、ちょうつがい c の 5cm 以内に端がある線だけ調べる（結果は全部の線を見るのと同じ） */
+  const near = segs ? endIndex(segs).near(c[0], c[1]) : [];
+  const leaf = e => near.some(q => { const a = [q[0], q[1]], b = [q[2], q[3]], dd = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]);
     return (dd(a, c) <= 0.05 && dd(b, e) <= 0.1) || (dd(b, c) <= 0.05 && dd(a, e) <= 0.1); });
   let E = [e1, e2]; if (segs) { const l1 = leaf(e1), l2 = leaf(e2); if (l1 !== l2) E = [l1 ? e2 : e1]; }
   return E.some(e => { const x = (c[0] + e[0]) / 2, y = (c[1] + e[1]) / 2;

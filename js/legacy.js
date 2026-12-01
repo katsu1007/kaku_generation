@@ -215,11 +215,13 @@ export async function readWithFixtures(file, opt = {}) {
         E.__kxFurn = Array.isArray(rg) ? [] : (rg.segs || []);
         /* 壁らしくない1本線（机・椅子・テーブル・器具など）も外す（rgSingleLines。2本線の壁の図面だけ）。外した本数は out.single に */
         E.__kxOff = off;
-        const n1 = E.eval(`(()=>{const keep=RG.groups.map(g=>g.on);let n=0;try{window.__kxOff.forEach(i=>{RG.groups[i].on=false});
+        /* 終わったら元の区画に戻す。前はもう一度区画を探し直していた（同じ線・同じ選び方なので結果は同じ）が、時間が掛かるので、
+         * 区画を探す前の結果（rgCompute が書き換える RG の値）を取っておいて、そのまま戻す（kaku_generation・2026-12-01） */
+        const n1 = E.eval(`(()=>{const keep=RG.groups.map(g=>g.on),snap={grid:RG.grid,faces:RG.faces,msg:RG.msg,vlines:RG.vlines,used:RG.used,nHatch:RG.nHatch,nDoor:RG.nDoor,ext:RG.ext,total:RG.total};let n=0;try{window.__kxOff.forEach(i=>{RG.groups[i].on=false});
           const so=(typeof rgSingleLines==='function')?rgSingleLines():new Set();n=so.size;
           (window.__kxFurn||[]).forEach(i=>so.add(i));n=so.size;
           if(!window.__kxOff.length&&!n){window.__kxP2=null;return 0}
-          if(RG.userOff)RG.userOff.forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan()}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)rgCompute()}return n})()`);
+          if(RG.userOff)RG.userOff.forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan()}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)Object.assign(RG,snap)}return n})()`);
         out.single = +n1 || 0;
         if (off.length || out.single) {
           const P2 = E.__kxP2; E.__kxP2 = null;

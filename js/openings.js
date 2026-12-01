@@ -42,17 +42,19 @@ function segIndex(segs) {
     const x0 = Math.floor(Math.min(a[0], b[0])), x1 = Math.floor(Math.max(a[0], b[0]));
     const y0 = Math.floor(Math.min(a[1], b[1])), y1 = Math.floor(Math.max(a[1], b[1]));
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-      const k = x + ',' + y, v = cells.get(k);
+      const k = x * 4194304 + y, v = cells.get(k);
       if (v) v.push(it); else cells.set(k, [it]);
     }
   });
+  /* 速さのため：マスの鍵を数にし（±200万 m までぶつからない）、重なりは印（stamp）で除く（並び順は前の Set と同じ・2026-12-01） */
+  let stamp = 0;
   const near = (x0, y0, x1, y1) => {
-    const out = new Set();
+    const out = [], s0 = ++stamp;
     for (let x = Math.floor(x0); x <= Math.floor(x1); x++) for (let y = Math.floor(y0); y <= Math.floor(y1); y++) {
-      const v = cells.get(x + ',' + y);
-      if (v) v.forEach(it => out.add(it));
+      const v = cells.get(x * 4194304 + y);
+      if (v) for (const it of v) if (it._s !== s0) { it._s = s0; out.push(it); }
     }
-    return [...out];
+    return out;
   };
   return { items, near };
 }
