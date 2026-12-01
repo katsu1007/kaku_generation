@@ -9,6 +9,8 @@ import { furnitureLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
+import { mergeOpen } from './openmerge.js';
+import { snapFaces } from './polysnap.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2023,6 +2025,10 @@ function stepRooms(ctx) {
           try { const B = absorbBoxes({ faces: res.plan.faces, open: res.open || {}, fixtures: res.fixtures || [], doors: res.doorList || [], segs: res.plan.segs || [] });
             if (B.merged.length) { res.plan = { ...res.plan, faces: B.faces, split: { ...(res.plan.split || {}), ...B.split } }; res.open = B.open; }
           } catch (e2) { console.warn('部屋の中の箱をまとめられませんでした', e2); }
+          /* 壁の線が無い境目で割れた区画をまとめる（机の列で割れた事務室など。js/openmerge.js）。元は split に覚える */
+          try { const O = mergeOpen({ faces: res.plan.faces, open: res.open || {}, segs: res.plan.segs || [], doors: res.doorList || [], fixtures: res.fixtures || [], texts: res.texts || [] });
+            if (O.merged.length) { res.plan = { ...res.plan, faces: O.faces, split: { ...(res.plan.split || {}), ...O.split } }; res.open = O.open; }
+          } catch (e2) { console.warn('線の無い境目の区画をまとめられませんでした', e2); }
           orderFacesOf(res.plan); res.plan.order = 2;
         } else res = await importDrawing(files);
         if (!res.plan || !res.plan.faces.length) { const msg = res.message || '部屋の区画が見つかりませんでした'; if (st) st.textContent = msg;
@@ -2122,6 +2128,12 @@ function stepRooms(ctx) {
             applyKeepOff();
           }
         } catch (e2) { console.warn('補足区画を区画に足すのに失敗', e2); } }
+        /* 区画の形を壁の線に沿わせる（マス目の段・間引きで落ちた角を直す。広さは変えず、形と周りの長さだけ。js/polysnap.js）。
+         * 補足区画を足した後にする（補足区画の重なりの見分けは、元の形のままで決める） */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const sg = p.drawing.plan.segs || [];
+          const S = snapFaces(p.drawing.plan.faces, sg); if (S.n) { p.drawing.plan = { ...p.drawing.plan, faces: S.faces }; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('区画の形を線に沿わせられませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
          * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、
