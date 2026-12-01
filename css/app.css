@@ -573,3 +573,17 @@ body.dwg-fs-on .errbar { z-index: 3400; }
 .wk-ex { gap: 6px; padding: 4px 0 4px 8px; border-left: 3px solid var(--line2); margin-top: 4px; }
 /* 「とても大きく読めます」の後の、単位を選んで読み直すボタン（目立たせない） */
 .unit-retry{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+/* 図面の下の一覧（シンボルの判定・確認など）の行が、長い字で横に伸びてページを広げないように（スマホで画面が縮んで見え、全画面の図面も崩れていた・2026-12-01） */
+#stepBody .card { min-width: 0; }
+#dwgEdit ~ div .row, #dwgSym .row, #dwgRoom .row { min-width: 0; }
+#dwgSym .btn, #dwgRoom .btn, #dwgEdit ~ div .btn { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
+#dwgSym [data-sym] > span:not(:first-child), #dwgEdit ~ div [data-sym] > span:not(:first-child) { min-width: 0; overflow-wrap: anywhere; }
+/* 確認のリストの行：ボタンの並びが入りきらない時は下の行に回す */
+div.row:has(> span.row > [data-rv-act]) { flex-wrap: wrap; }
+span.row:has(> [data-rv-act]) { flex: 1 1 auto !important; flex-wrap: wrap; justify-content: flex-end; }
+/* 全画面の時は、全体を見る／1つずつ見る・前の図・次の図を1行に詰める（図面を広く） */
+.dwg-fs #dwgSheets > .row:first-child { flex-wrap: nowrap !important; overflow-x: auto; margin-bottom: 4px !important; gap: 4px !important; }
+.dwg-fs #dwgSheets > .row:first-child > * { flex: none; }
+.dwg-fs #dwgSheets > .row:first-child > .row { flex: 1 1 auto !important; flex-wrap: nowrap; }
+.dwg-fs #dwgSheets .seg { padding: 2px; }
+.dwg-fs #dwgSheets .seg button, .dwg-fs #dwgSheets [data-sheetstep] { min-height: 32px !important; padding: 0 8px; font-size: 12.5px; }
