@@ -303,3 +303,20 @@ export async function oldFaceLights(faces, fixtures, { base = 2, need = () => 0 
     });
   } finally { W.__kxTmpFix = keep; W.eval('KAKU_fix=window.__kxTmpFix'); }
 }
+
+/* 読み取りの後に足した区画（補足区画を区画にした物など）の開口を、前のKAKUの開口探し（KX_openScan）で出す。
+ * 読み取りの部品に残っている今の図面（KAKU_plan・KAKU_fix）の区画だけを一時的に入れ替えて調べる。読めない時は {} */
+export async function scanFaceOpenings(faces, doorPairs = []) {
+  if (!faces || !faces.length) return {};
+  try {
+    const W = await getReader();
+    W.__kxSF = faces.map(f => ({ i: f.i, name: f.name || '', area: f.area, peri: f.peri, ch: f.ch || 0, poly: f.poly }));
+    /* 開口探しは区画の数などで結果を覚えている（同じ数だと前の結果が返る）ので、数が今の図面と同じ時は形の無い区画を1つ足して数を変える */
+    const R = W.eval(`(()=>{const keep=KAKU_plan;if(!keep||!KAKU_fix)return '{}';const q=v=>Math.round(v*1000)/1000,open={};let O={};
+      const F2=window.__kxSF.slice();if(F2.length===(keep.faces||[]).length)F2.push({i:-1,poly:null});try{KAKU_plan={...keep,faces:F2};O=(typeof KX_openScan==='function'&&KX_openScan())||{}}finally{KAKU_plan=keep;window.__kxSF=null}
+      Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))});
+      return JSON.stringify(open)})()`);
+    const O = JSON.parse(R || '{}');
+    return doorPairs && doorPairs.length ? widenDoorRuns(O, doorPairs).open : O;   // 親子ドア・両開きは全幅で（読み取りと同じ）
+  } catch (e) { console.warn('足した区画の開口を調べられませんでした', e); return {}; }
+}

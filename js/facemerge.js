@@ -1,3 +1,4 @@
+import { overlapArea } from './polygonize.js';
 /* 家具で割れた区画をまとめる（かつ「家具を図面から一旦外して、壁の線でどこまでが区画か分かるように」・2026-11-23）
  *
  * 今の読み取りは、机・椅子・棚の線も壁と見て床を細かく割る。新しい読み取り（試し）の区画探し（drawing.v2 の元）は、
@@ -257,4 +258,44 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
   }
   if (!added.length) return { faces, open, added: [] };
   return { faces: (faces || []).concat(out), open: op, added };
+}
+
+/* 補足区画（js/polygonize.js の supplementFaces）を区画として足す（kaku_generation・2026-12-01）。
+ * 三井屋の便所の通路の床は、ブースの仕切り・前板の線で閉じていて今の読み取りでは区画にならないが、補足区画では取れていた
+ * （むぎの実測 docs/from-muse-2026-12-01e.md）。補足区画は根拠（器具・ドア・部屋名）があり、今の区画とほとんど重ならない物。
+ * 足す物：広さ 1㎡ 以上・おおよその幅（広さ×2÷周り）25cm 以上（壁の2本線の間の細い帯を外す）・器具の箱で 6割以上埋まらない（キッチン台・浴槽そのものを外す）。
+ * 輪の穴（中にある今の区画の崩れた切れ端）は、その区画が輪の外まわりの中にすっぽり入り、穴の広さと合う（±10%）時だけ一緒にまとめる（split に覚えて「分ける」で戻せる）。
+ * 合わない穴がある輪・まとめない今の区画（外まわりの 2% より多く）にかぶる輪は足さない。名前の違う区画が2つ以上入る時も足さない */
+export function promoteSupp({ faces, open = {}, split: split0 = {}, polyFaces = [], fixtures = [], minArea = 1, minWidth = 0.25, fxMax = 0.6, overMax = 0.02 }) {
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
+  const rect = b => { const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]); return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; };
+  const bbOf = P => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; } return [x0, y0, x1, y1]; };
+  const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const fxR = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => { const P = rect(x.b); return { P, bb: bbOf(P) }; });
+  const FB = new Map(F.map(f => [f.i, bbOf(f.poly)]));
+  const peri = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); return s; };
+  /* 番号は、今の区画と「分ける」で戻る区画（split）の両方より大きくする（同じ番号が2つできないように） */
+  const all = [...(faces || []), ...Object.values(split0 || {}).flatMap(v => (v && v.faces) || [])];
+  let next = Math.max(-1, ...all.map(f => +f.i || 0)) + 1, no = Math.max(0, ...all.map(f => +f.no || 0)) + 1;
+  const taken = new Set(), out = [], used = [], split = {}, op = { ...open };
+  for (const pf of [...(polyFaces || [])].filter(f => f && f.poly && f.poly.length >= 3).sort((a, b) => b.area - a.area)) {
+    if (!(pf.area >= minArea) || !(pf.peri > 0) || 2 * pf.area / pf.peri < minWidth) continue;
+    const outer = polyA(pf.poly), ring = { poly: pf.poly, area: outer }, pb = bbOf(pf.poly);
+    const mem = outer > pf.area * 1.02 ? F.filter(f => !taken.has(f.i) && inside(f, ring)) : [];
+    const memA = mem.reduce((s, f) => s + (+f.area || 0), 0);
+    if (outer > pf.area * 1.02 && Math.abs(outer - pf.area - memA) > outer * 0.1) continue;
+    const memS = new Set(mem.map(f => f.i));
+    if (F.some(g => !memS.has(g.i) && !taken.has(g.i) && hit(FB.get(g.i), pb) && overlapArea(g.poly, pf.poly) > outer * overMax)) continue;
+    if (out.some(o => hit(bbOf(o.poly), pb) && overlapArea(o.poly, pf.poly) > outer * overMax)) continue;
+    if (fxR.reduce((s, R) => s + (hit(R.bb, pb) ? overlapArea(R.P, pf.poly) : 0), 0) > outer * fxMax) continue;
+    const names = new Set([pf.name, ...mem.map(f => f.name)].map(n => String(n || '').trim()).filter(Boolean));
+    if (names.size >= 2) continue;
+    const i = next++, keepOpen = {};
+    mem.forEach(f => { taken.add(f.i); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; delete op[k]; } });
+    const nf = { i, no: no++, name: [...names][0] || '', area: mem.length ? Math.min(outer, pf.area + memA) : pf.area, peri: Math.round(peri(pf.poly) * 100) / 100, ch: Math.max(+pf.ch || 0, ...mem.map(f => +f.ch || 0)), poly: pf.poly.map(q => [q[0], q[1]]), cx: pf.cx, cy: pf.cy, supp: true, filled: true };
+    if (mem.length) { nf.merged = mem.map(f => f.i); split[i] = { faces: mem, open: keepOpen }; }
+    out.push(nf); used.push(pf);
+  }
+  if (!out.length) return { faces, open, added: [], used: [], split: {} };
+  return { faces: (faces || []).filter(f => !taken.has(f.i)).concat(out), open: op, added: out.map(f => f.i), used, split };
 }

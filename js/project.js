@@ -8,14 +8,14 @@ import { groupRoles, ROLE } from './reader2/lines.js';
 import { furnitureLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
-import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, inPt as faceInPt } from './facemerge.js';
+import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
 import { sheetsOf, fixturesInUse, fixturesInRegions, wrapsMany } from './sheets.js';
 import { nonPlanAt } from './viewkind.js';
 export { sheetsOf, fixturesInUse };
-import { readWithFixtures, oldFaceLights, roomOpenRuns, FIX_NAMES, FIX_ITEMS, FIX_WORDS } from './legacy.js';
+import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NAMES, FIX_ITEMS, FIX_WORDS } from './legacy.js';
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture, baseFurn } from './furndetect.js';
@@ -2023,10 +2023,11 @@ function stepRooms(ctx) {
           ...(keepLO && ((keepLO.keys || []).length || (keepLO.segs || []).length) ? { lineOff: keepLO } : {}), ...(keepOut && keepOut.length ? { outZones: keepOut } : {}) };
         if (prevScaleUser !== null) p.drawing.scaleUser = prevScaleUser;
         /* 前に「区画ではない」にした所：その点を含む一番小さい新しい区画が、広さ 0.5〜2倍なら同じ所とみて印を付け直す */
-        if (keepOff.length && p.drawing.plan && p.drawing.plan.faces) { const off = {};
+        const applyKeepOff = () => { if (keepOff.length && p.drawing.plan && p.drawing.plan.faces) { const off = {}; delete p.drawing.faceOff;
           keepOff.forEach(o => { let best = null; for (const f of p.drawing.plan.faces) { if (!f.poly || f.poly.length < 3 || (best && f.area >= best.area)) continue; if (pip(o.pt[0], o.pt[1], f.poly)) best = f; }
             if (best && best.area >= o.area * 0.5 && best.area <= o.area * 2) off[best.i] = true; });
-          if (Object.keys(off).length) p.drawing.faceOff = off; }
+          if (Object.keys(off).length) p.drawing.faceOff = off; } };
+        applyKeepOff();
         /* 開口の検出（第2段・js/openings.js）：openScan が拾えない「壁の線の上に重ねて描いた開口」を
          * 線の形から探す。両側に区画がある内壁の重ね開口だけ drawing.open へ足し（扉の無い開口として
          * 従来どおり引く）、窓・羽根線だけのドアなど証拠の弱い物は引かずに候補として覚える
@@ -2077,6 +2078,23 @@ function stepRooms(ctx) {
           const rb = ((p.drawing.analysis && p.drawing.analysis.regions) || []).filter(r => r.type === 'table' || r.type === 'title').map(r => r.box);
           p.drawing.polyFaces = supplementFaces({ segs: res.plan.segs || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], doors: res.doorList || [], tableBoxes: [...tb, ...rb] });
         } catch (e2) { console.warn('補足区画の作成に失敗', e2); p.drawing.polyFaces = []; } }
+        /* 補足区画を区画として足す（js/facemerge.js の promoteSupp。三井屋の便所の通路の床など・2026-12-01）。
+         * 足した区画の開口は前のKAKUの開口探しで出す。読み直し前の「区画ではない」は、足した区画にも付け直す */
+        if (cad && (p.drawing.polyFaces || []).length) { try {
+          const S2 = promoteSupp({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, split: p.drawing.plan.split || {}, polyFaces: p.drawing.polyFaces, fixtures: allFixtures });
+          if (S2.added.length) {
+            const nf = S2.faces.filter(f => S2.added.includes(f.i));
+            const O2 = await scanFaceOpenings(nf, p.drawing.doorPairs || []);
+            /* ゾーン（部屋の候補の範囲）に入っていた切れ端をまとめた時は、まとめた区画をそのゾーンに入れ直す（器具の昇格などが部屋の種類を見るため） */
+            if ((p.drawing.zones || []).length) { const to = new Map(); nf.forEach(f => (f.merged || []).forEach(m => to.set(m, f.i)));
+              if (to.size) p.drawing.zones = p.drawing.zones.map(z => { const fs = z.faces || []; if (!fs.some(i => to.has(i))) return z; return { ...z, faces: [...new Set(fs.map(i => to.has(i) ? to.get(i) : i))] }; }); }
+            p.drawing.plan = { ...p.drawing.plan, faces: S2.faces, split: { ...(p.drawing.plan.split || {}), ...S2.split } };
+            p.drawing.open = { ...S2.open, ...O2 };
+            p.drawing.polyFaces = p.drawing.polyFaces.filter(pf => !S2.used.includes(pf));
+            res.plan = p.drawing.plan;
+            applyKeepOff();
+          }
+        } catch (e2) { console.warn('補足区画を区画に足すのに失敗', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
          * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、
