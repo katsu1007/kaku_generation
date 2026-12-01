@@ -227,7 +227,7 @@ export function absorbBoxes({ faces, open = {}, fixtures = [], doors = [], segs 
  * 今の区画は変えない。試しの区画のうち、中の点のほとんどが今のどの区画（ほかの区画をいくつも囲む図枠の内側は除く）にも入らない物だけ足す。
  * 輪の形（形の広さが区画の広さよりずっと大きい）・ほかの試しの区画をいくつも囲む物・小さすぎる物は足さない */
 const NOFILL_TX = /^(EV|E\.V|ELV|PS|P\.S|EPS|DS)$|エレベーター|昇降機|パイプスペース|階段|吹抜/;
-export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = [], minArea = 0.9, minShort = 0.8, minFill = 0.65, ring = 1.5, ringMax = 0.3, skipBoxes = [], why = null }) {
+export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = [], toilets = [], minArea = 0.9, minShort = 0.8, minFill = 0.65, ring = 1.5, ringMax = 0.3, skipBoxes = [], why = null }) {
   const no = (f2, r) => { if (why) why.push({ i: f2.i, area: Math.round(f2.area * 10) / 10, r }); };
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
   const wraps = (f, all) => { let n = 0, a = 0; for (const o of all) { if (o === f || !o.poly || !(o.area < f.area)) continue; const q = inPt(o.poly); if (pip(q[0], q[1], f.poly)) { n++; a += +o.area || 0; } } return n >= 4 || (n >= 2 && a >= f.area * 0.5); };
@@ -244,7 +244,9 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), st = Math.max(0.05, Math.sqrt(f2.area) / 8);
     /* 細い帯（壁の中・見出しの帯）・机の天板のような細長い物・ぎざぎざの切れ端は足さない */
     if (Math.min(x1 - x0, y1 - y0) < minShort) { no(f2, 'thin'); continue; }
-    if (f2.area < (x1 - x0) * (y1 - y0) * minFill) { no(f2, 'ragged'); continue; }
+    /* 便器・小便器が1つだけ入る 3.5㎡ までの区画はトイレのブース。ブースの前が少し付いた L字でも足す（形の決まりを 45% までゆるめる） */
+    const booth = f2.area <= 3.5 && (toilets || []).filter(c => pip(c[0], c[1], f2.poly)).length === 1;
+    if (f2.area < (x1 - x0) * (y1 - y0) * (booth ? Math.min(minFill, 0.45) : minFill)) { no(f2, 'ragged'); continue; }
     let n = 0, hit = 0;
     for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) {
       if (!pip(x, y, f2.poly) || edgeD(x, y, f2.poly) < 0.05) continue;
@@ -259,7 +261,9 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
       if (pip(x, y, f2.poly) || edgeD(x, y, f2.poly) < 0.1) continue;
       rn++; if (cur.some(f => pip(x, y, f.poly))) rh++;
     }
-    if (rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
+    /* ブース（上の booth）は、まわりが区画で埋まっていても部屋として補う
+       （日本モウルドの1階プランの左の便所のブース2つが、どの区画にも入らずタップで選べなかった・かつ・2026-12-01） */
+    if (!booth && rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
     /* エレベーター・パイプスペース・階段の文字がある所は補わない */
     if ((texts || []).some(t => t && NOFILL_TX.test(String(t.t || '').normalize('NFKC').trim()) && pip(t.x, t.y, f2.poly))) { no(f2, 'evps'); continue; }
     const i = next++;

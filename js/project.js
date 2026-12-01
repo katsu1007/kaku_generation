@@ -2016,7 +2016,7 @@ function stepRooms(ctx) {
           } catch (e2) { console.warn('家具で割れた区画をまとめられませんでした', e2); } }
           /* 今の区画が無い所を、試しの区画で補う（js/facemerge.js の fillGaps。今の区画は変えない） */
           if (res.v2 && res.v2.faces && res.v2.faces.length) { try {
-            const G = fillGaps({ faces: res.plan.faces, open: res.open || {}, v2faces: res.v2.faces, v2open: res.v2.open || {}, texts: res.texts || [], skipBoxes: res.noFill || [] });
+            const G = fillGaps({ faces: res.plan.faces, open: res.open || {}, v2faces: res.v2.faces, v2open: res.v2.open || {}, texts: res.texts || [], skipBoxes: res.noFill || [], toilets: (res.fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]) });
             if (G.added.length) { res.plan = { ...res.plan, faces: G.faces }; res.open = G.open; }
           } catch (e2) { console.warn('区画の無い所を補えませんでした', e2); } }
           /* 部屋の中の小さい箱（ロッカー・自販機・棚など）は、まわりの部屋の区画に入れる（js/facemerge.js の absorbBoxes） */
