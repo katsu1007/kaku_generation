@@ -351,15 +351,20 @@ function titleRow(p) {
   const same = (p.name || '').trim() === v;
   return `<div class="row dwg-fs-hide" style="margin-top:10px;gap:8px;flex-wrap:wrap;align-items:center"><span class="small">図面の工事名称：<b>${esc(v)}</b></span>${same ? '<span class="small muted">（案件の名前と同じです）</span>' : `<button class="btn sm" data-act="r2name" style="min-height:40px">案件の名前に入れる</button>`}</div>`;
 }
-function sheetRow(d) {
-  const S = sheetsOf(d); if (!S.length) return '';
+function sheetRow(d, cur = '') {
+  const S = sheetsOf(d); if (!S.length) return '<div id="dwgSheets"></div>';
   const kindTag = x => x.kind === 'now' ? '今の図' : x.kind === 'plan' ? '改修' : x.kind === 'table' ? '表' : '';
-  return `<div style="margin-top:8px"><div class="small dwg-fs-hide" style="margin-bottom:4px"><b>この図面の中の図</b><span class="muted">（名前を押すとその図を大きく出します。印は使う図です）</span></div>
+  const i = S.findIndex(x => x.key === cur), one = i >= 0, x0 = one ? S[i] : null;
+  /* 1つの図面に図がいくつもある時：全体を見るか、図を1つずつ見るか（かつ「図面切り分けて1つずつ見るか全体見るかのボタン欲しい」・2026-12-01）。
+     1つずつの時は、ほかの図を薄く隠し、前の図・次の図で切り替える */
+  const nav = `<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+      <div class="seg"><button data-sheetmode="all" class="${one ? '' : 'on'}">全体を見る</button><button data-sheetmode="one" class="${one ? 'on' : ''}">1つずつ見る</button></div>
+      ${one ? `<div class="row" style="gap:6px;align-items:center;flex:1 1 280px;min-width:0"><button class="btn sm" data-sheetstep="-1" style="min-height:40px;flex:none" aria-label="前の図">◀ 前の図</button><b class="small" style="flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x0.title || `図 ${x0.k + 1}`)}（${i + 1}/${S.length}）</b><button class="btn sm" data-sheetstep="1" style="min-height:40px;flex:none" aria-label="次の図">次の図 ▶</button></div>` : ''}</div>`;
+  return `<div id="dwgSheets" style="margin-top:8px">${nav}<div class="small dwg-fs-hide" style="margin-bottom:4px"><b>この図面の中の図</b><span class="muted">（名前を押すとその図だけを出します。印は使う図です）</span></div>
     <div class="row dwg-sheets" style="gap:6px;flex-wrap:wrap">
-      <button class="btn sm" data-sheetzoom="" style="min-height:40px">全体</button>
-      ${S.map(x => `<span class="row" style="gap:0;border:1px solid ${x.use ? 'var(--accent)' : 'var(--line)'};border-radius:10px;overflow:hidden;background:${x.use ? 'rgba(255,138,61,.10)' : 'transparent'}">
+      ${S.map(x => `<span class="row" style="gap:0;border:${x.key === cur ? 2 : 1}px solid ${x.use ? 'var(--accent)' : 'var(--line)'};border-radius:10px;overflow:hidden;background:${x.use ? 'rgba(255,138,61,.10)' : 'transparent'}">
         <label style="display:flex;align-items:center;padding:0 8px;min-height:40px;cursor:pointer"><input type="checkbox" data-sheet="${x.key}" ${x.use ? 'checked' : ''} style="width:20px;height:20px" aria-label="${esc(x.title || `図 ${x.k + 1}`)}を使う"></label>
-        <button data-sheetzoom="${x.key}" style="border:0;background:none;color:${x.use ? 'var(--text)' : 'var(--faint)'};padding:0 10px 0 2px;min-height:40px;font-size:13px;cursor:pointer">${esc(x.title || `図 ${x.k + 1}`)}${kindTag(x) ? `<span style="opacity:.7">（${kindTag(x)}）</span>` : ''}</button></span>`).join('')}
+        <button data-sheetzoom="${x.key}" style="border:0;background:none;color:${x.use ? 'var(--text)' : 'var(--faint)'};padding:0 10px 0 2px;min-height:40px;font-size:13px;cursor:pointer;font-weight:${x.key === cur ? 700 : 400}">${esc(x.title || `図 ${x.k + 1}`)}${kindTag(x) ? `<span style="opacity:.7">（${kindTag(x)}）</span>` : ''}</button></span>`).join('')}
     </div></div>`;
 }
 function sheetNotes(d) {
@@ -372,13 +377,20 @@ function sheetNotes(d) {
     <div class="small muted" style="margin-top:6px">※ 印を外すと、その図の中に自動で並べた照明も消えます（知らせの「照明を戻す」で戻せます）。</div></div>`;
 }
 /* 図面の上に、図の範囲の枠と名前を出す（使う図は橙の枠、使わない図は灰色の点線） */
-function sheetOverlay(d, lw, texts = []) {
+/* 図を1つずつ見ている時の幕：その図の外を背景の色で薄く隠す（線は消さない。区画の番号・図面の文字の上にも掛ける＝planview の .pv-mask） */
+function sheetMask(d, cur) {
+  const one = cur ? sheetsOf(d).find(x => x.key === cur) : null; if (!one) return '';
+  const [a, b, c, e] = one.box, R = 1e5;
+  return `<path d="M${-R},${-R}H${R}V${R}H${-R}Z M${a},${-e}V${-b}H${c}V${-e}Z" fill="var(--bg)" fill-rule="evenodd" opacity=".88"/>`;
+}
+function sheetOverlay(d, lw, texts = [], cur = '') {
   const S = sheetsOf(d); if (!S.length) return '';
+  const one = cur ? S.find(x => x.key === cur) : null;   // 図を1つずつ見ている時は、その図の枠と名前だけ出す
   /* 図の名前は、図面の文字とかぶらない所に置く（かつ「両方見えるように少しずらす」）。枠の上の辺に沿って左から、次に枠のすぐ外の上を探す。どこも空いていなければ左上 */
   const wOf = v => [...String(v)].reduce((a, c) => a + (/[\x20-\x7e\uff61-\uff9f]/.test(c) ? 0.6 : 1), 0);
   const TB = texts.map(q => [q.x, q.y - q.h * 0.25, q.x + wOf(q.s) * q.h, q.y + q.h]);
   const hit = (x0, y0, x1, y1) => TB.some(t => t[0] < x1 && t[2] > x0 && t[1] < y1 && t[3] > y0);
-  return S.map(x => { const [a, b, c, e] = x.box, col = x.use ? 'var(--accent)' : '#8a93a0', fz = Math.max(0.2, Math.min((c - a) * 0.02, (e - b) * 0.035, 1.2));
+  return S.filter(x => !one || x === one).map(x => { const [a, b, c, e] = x.box, col = x.use ? 'var(--accent)' : '#8a93a0', fz = Math.max(0.2, Math.min((c - a) * 0.02, (e - b) * 0.035, 1.2));
     const label = (x.use ? '✓ ' : '× ') + (x.title || `図 ${x.k + 1}`), w = wOf(label) * fz;
     let at = null;
     for (const base of [e - fz * 1.15, e + fz * 0.3]) {   // 文字の下の線：枠の内側の上の帯、枠のすぐ外の上
@@ -1297,6 +1309,14 @@ function stepRooms(ctx) {
   let zoneNameOnce = '';   // ゾーンから部屋を作る時、そのゾーンの名前を部屋の名前にする
   let holesOn = true, selGeoKey = '', selGeo = null;   // 選んでいる区画の中の「囲まれた所」を床に入れるか（部屋にする前に決める）
   let sheetZoom = '';   // 大きく出している図（図枠・段の位置のキー）。'' は全体
+  /* 図の切り替えの札（全体を見る／1つずつ見る・前の図・次の図）と、「全体」の印で戻る範囲を、今の sheetZoom に合わせる */
+  const syncSheetUI = () => { const el = body.querySelector('#dwgSheets'); if (el) el.outerHTML = sheetRow(p.drawing, sheetZoom);
+    const x = sheetZoom && sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.setHome) view.setHome(x ? x.box : null); };
+  /* 一覧から図面の場所へ飛ぶ時：図を1つずつ見ていて、飛ぶ先がその図の外なら、飛ぶ先を含む図に切り替える（無ければ全体に戻す） */
+  const jumpTo = b => { if (!view) return; if (sheetZoom) { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, S = sheetsOf(p.drawing), inB = x => cx >= x.box[0] && cx <= x.box[2] && cy >= x.box[1] && cy <= x.box[3], cur = S.find(x => x.key === sheetZoom);
+      if (!cur || !inB(cur)) { sheetZoom = (S.find(inB) || {}).key || ''; syncSheetUI(); paintSel(); } }
+    view.zoomTo(b); };
+  const showSheet = () => { const x = sheetZoom && sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.zoomTo) view.zoomTo(x ? x.box : null); syncSheetUI(); paintSel(); };
   const lset = state.lightSet || (state.lightSet = { room: 'all', use: '', item: 'e-dl100', lm: 800 });
   const wsel = new Set(), wpts = []; let wway = 'seg';
   let loway = 'line', loSel = -1, outA = null;   // 線を外す・工事対象外：選んだ線（plan.segs の番号）・範囲の1つ目の角
@@ -1502,7 +1522,7 @@ function stepRooms(ctx) {
     if (mode === 'room' && sel.size) { const key = [...sel].sort((a, b) => a - b).join(',') + '|' + (userCoef(p.drawing) || ''); if (key !== selGeoKey) { selGeoKey = key; selGeo = geoOf(withJoined([...sel])); }
       if (selGeo && selGeo.holes && holesOn) { const cs = selGeo.holes.cs; selHoles = `<path d="${selGeo.holes.runs.map(q => `M${q[0]} ${-(q[2] + cs)}H${q[1]}V${-q[2]}H${q[0]}Z`).join('')}" fill="var(--accent)" fill-opacity=".35" stroke="none" pointer-events="none"/>`; } }
     else { selGeoKey = ''; selGeo = null; }
-    if (view) { view.paint(); view.overlay(selHoles + sheetOverlay(p.drawing, view.lw, allTexts()) + demoOverlay() + placeOverlay() + loOverlay() + (mode === 'meas' || addAt ? measOverlay() : '')); }
+    if (view) { view.paint(); view.overlay(selHoles + sheetOverlay(p.drawing, view.lw, allTexts(), sheetZoom) + demoOverlay() + placeOverlay() + loOverlay() + (mode === 'meas' || addAt ? measOverlay() : '')); if (view.mask) view.mask(sheetMask(p.drawing, sheetZoom)); }
     const demoBox = body.querySelector('#dwgDemo'); if (demoBox) demoBox.innerHTML = demoList();
     const fxBox = body.querySelector('#dwgFix'); if (fxBox) fxBox.innerHTML = fixSummary(p.drawing);
     const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel);
@@ -1951,6 +1971,7 @@ function stepRooms(ctx) {
       });
       /* 図を大きく出していた時は、描き直しても同じ図のまま */
       if (sheetZoom) { const x = sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (!x) sheetZoom = ''; else if (!keepV && view.zoomTo) view.zoomTo(x.box); }   // 前の拡大を引き継いだ時はそちらが先
+      syncSheetUI();
       paintSel();
     }
     const fi = body.querySelector('#dwgFile');
@@ -2367,7 +2388,7 @@ function stepRooms(ctx) {
     const symb = e.target.closest('[data-sym]');
     if (symb) { const k = +symb.dataset.sym, s = symList(p.drawing).find(q => q.k === k);
       symSel = symSel === k ? -1 : k;
-      if (s && view) { view.symShow(); view.paint(); if (symSel >= 0) { const pd = 0.6; view.zoomTo([s.b[0] - pd, s.b[1] - pd, s.b[2] + pd, s.b[3] + pd]); } }
+      if (s && view) { view.symShow(); view.paint(); if (symSel >= 0) { const pd = 0.6; jumpTo([s.b[0] - pd, s.b[1] - pd, s.b[2] + pd, s.b[3] + pd]); } }
       const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); return; }
     const rvb = e.target.closest('[data-rv-act]');
     if (rvb) { const act = rvb.dataset.rvAct, kind = rvb.dataset.rvKind;
@@ -2376,7 +2397,7 @@ function stepRooms(ctx) {
       const keys = rvb.dataset.rvKeys ? rvb.dataset.rvKeys.split(',').map(s => (kind === 'face' ? s : +s)) : [kind === 'face' ? rvb.dataset.rvKey : +rvb.dataset.rvKey];
       if (act === 'zoom') { const ctx = reviewCtx(p); if (!ctx) return;
         const en = kind === 'fx' ? ctx.fixtures.find(q => q.k === keys[0]) : kind === 'furn' ? ctx.furn.find(q => q.j === keys[0]) : ctx.faces.find(q => String(q.i) === String(keys[0]));
-        if (en && en.b && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); const pd = 0.6; view.zoomTo([en.b[0] - pd, en.b[1] - pd, en.b[2] + pd, en.b[3] + pd]); } return; }
+        if (en && en.b && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); const pd = 0.6; jumpTo([en.b[0] - pd, en.b[1] - pd, en.b[2] + pd, en.b[3] + pd]); } return; }
       if (act === 'name') { openRvFaceName(keys[0]); return; }
       if (act === 'type') { openRvTypePicker(kind, keys); return; }
       if (act === 'adopt' && rvb.dataset.rvT) { rvDecide(kind, keys, 'adopt', rvb.dataset.rvT); return; }
@@ -2384,18 +2405,18 @@ function stepRooms(ctx) {
       rvDecide(kind, keys, act); return; }
     const scb = e.target.closest('[data-scalecheck]');
     if (scb) { const tg = scaleTargetFor(p.drawing);
-      if (view && tg) { window.scrollTo({ top: 0, behavior: 'smooth' }); view.zoomTo(tg); }
+      if (view && tg) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo(tg); }
       const done = () => { const dimBox = body.querySelector('#dwgDim'); if (dimBox) dimBox.innerHTML = dimSummary(p.drawing); const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); const rvBox = body.querySelector('#dwgReview'); if (rvBox) rvBox.innerHTML = reviewBlock(p); paintSel(); };
       setTimeout(() => openScaleEditor(p, done), view && tg ? 350 : 0);
       return; }
     const ocb = e.target.closest('[data-opencand]');
     if (ocb) { const c = ((p.drawing && p.drawing.openCand) || [])[+ocb.dataset.opencand];
-      if (c && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); view.zoomTo([c.cx - 1.5, c.cy - 1.5, c.cx + 1.5, c.cy + 1.5]); }
+      if (c && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo([c.cx - 1.5, c.cy - 1.5, c.cx + 1.5, c.cy + 1.5]); }
       return; }
     const elb = e.target.closest('[data-elec]');
     if (elb) { const el = (p.drawing && p.drawing.elec) || null;
       const it = elb.dataset.elec === '__unable' ? ((el && el.regions || [])[0] || null) : ((el && el.items || []).find(q => q.kind === elb.dataset.elec) || null);
-      if (it && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); view.zoomTo([it.cx - 1.5, it.cy - 1.5, it.cx + 1.5, it.cy + 1.5]); }
+      if (it && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo([it.cx - 1.5, it.cy - 1.5, it.cx + 1.5, it.cy + 1.5]); }
       return; }
     const sreg = e.target.closest('[data-symreg]');
     if (sreg) { const s = symList(p.drawing).find(q => q.k === +sreg.dataset.symreg);
@@ -2437,7 +2458,12 @@ function stepRooms(ctx) {
       if (zb.dataset.zdel != null) { d.zones = Z.filter(q => q !== z); if (zoneSel === z.id) zoneSel = ''; touch(p); zref(); paintSel(); return; }
     }
     const sz = e.target.closest('[data-sheetzoom]');
-    if (sz) { sheetZoom = sz.dataset.sheetzoom; const x = sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.zoomTo) view.zoomTo(x ? x.box : null); return; }
+    const smb = e.target.closest('[data-sheetmode]'), stp = e.target.closest('[data-sheetstep]');
+    if (sz || smb || stp) { const S = sheetsOf(p.drawing);
+      if (sz) sheetZoom = sz.dataset.sheetzoom;
+      else if (smb) sheetZoom = smb.dataset.sheetmode === 'one' ? (S.find(x => x.key === sheetZoom) || S.find(x => x.use) || S[0] || {}).key || '' : '';
+      else { const i = S.findIndex(x => x.key === sheetZoom), n = S.length; sheetZoom = n ? S[((i < 0 ? 0 : i) + (+stp.dataset.sheetstep) + n) % n].key : ''; }
+      showSheet(); return; }
     const mb = e.target.closest('[data-mode]');
     const ww = e.target.closest('[data-wway]');
     if (ww) { wway = ww.dataset.wway; wsel.clear(); wpts.length = 0; paintSel(); return; }

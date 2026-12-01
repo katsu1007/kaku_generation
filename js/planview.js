@@ -107,7 +107,8 @@ export function planView(box, plan, opt = {}) {
       <g class="rjudge" pointer-events="none" ${rjOn() ? '' : 'display="none"'}></g>
       <g class="overlay" pointer-events="none"></g>
       <g class="dtexts" pointer-events="none" fill="var(--text)" opacity=".8" ${txtOn() ? '' : 'display="none"'}></g>
-      <g class="labels" font-size="${fs}" text-anchor="middle"></g></g></svg>
+      <g class="labels" font-size="${fs}" text-anchor="middle"></g>
+      <g class="pv-mask" pointer-events="none"></g></g></svg>
     <div class="pv-note" hidden>拡大すると、区画の番号が出ます</div>
     <div class="pv-loupe" hidden><svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><use href="#${gid}"/><g class="lp-mark"></g></svg></div>
     <div class="pv-tools">${opt.extraTools || ''}${opt.bg ? `<button class="iconbtn pv-gridbtn ${bgOn() ? 'on' : ''}" data-z="bg" aria-pressed="${bgOn()}" title="下に敷いた図を出す・隠す">図</button>` : ''}${(plan.gsegs || []).length ? `<button class="iconbtn pv-gridbtn ${gridOn() ? 'on' : ''}" data-z="grid" aria-pressed="${gridOn()}" title="通り芯を出す・隠す">芯</button>` : ''}${opt.dtexts ? `<button class="iconbtn pv-gridbtn ${txtOn() ? 'on' : ''}" data-z="txt" aria-pressed="${txtOn()}" title="図面の文字を出す・隠す">字</button>` : ''}${opt.symbols ? `<button class="iconbtn pv-gridbtn ${symOn() ? 'on' : ''}" data-z="sym" aria-pressed="${symOn()}" title="シンボルの色を出す・隠す">符</button>` : ''}${opt.roomJudge ? `<button class="iconbtn pv-gridbtn ${rjOn() ? 'on' : ''}" data-z="rj" aria-pressed="${rjOn()}" title="部屋の見分けの色を出す・隠す">室</button>` : ''}${opt.zones ? `<button class="iconbtn pv-gridbtn ${znOn() ? 'on' : ''}" data-z="zone" aria-pressed="${znOn()}" title="ゾーン分けの色を出す・隠す">ゾ</button>` : ''}<button class="iconbtn" data-z="in" aria-label="拡大">＋</button><button class="iconbtn" data-z="out" aria-label="縮小">－</button><button class="iconbtn" data-z="fit" aria-label="全体を表示">⤢</button></div></div>`;
@@ -300,7 +301,9 @@ export function planView(box, plan, opt = {}) {
     if (!pick && hit.every(z => z)) { let k = 0; dist.forEach((d, i) => { if (d < dist[k]) k = i; }); pick = hit[k]; }
     return pick;
   };
-  const faceAt = (x, y) => { const f = faceAt0(x, y); if (f) return f; const g = faceAround(x, y); if (g) g._around = true; return g; };
+  /* 図を1つずつ見ている時（home がある時）は、その図の外の区画はタップで選ばない（隠れていて見えないため） */
+  const outHome = (x, y) => !!home && (x < home[0] || x > home[2] || y < home[1] || y > home[3]);
+  const faceAt = (x, y) => { if (outHome(x, y)) return null; const f = faceAt0(x, y); if (f) return f; const g = faceAround(x, y); if (g) g._around = true; return g; };
   const tapFace = f => { const ar = !!f._around; delete f._around; opt.onTap(f.i, { around: ar }); };
   const up = e => {
     const was = pts.size; pts.delete(e.pointerId); clearTimeout(longT);
@@ -348,14 +351,18 @@ export function planView(box, plan, opt = {}) {
     if (z.dataset.z === 'bg') { const on = !bgOn(); try { localStorage.setItem('kaku-bg', on ? '1' : '0'); } catch (e2) { /* 表示だけ切り替える */ }
       const g = svg.querySelector('.pv-bg'); if (g) { if (on) g.removeAttribute('display'); else g.setAttribute('display', 'none'); }
       z.classList.toggle('on', on); z.setAttribute('aria-pressed', on); return; }
-    if (z.dataset.z === 'fit') { vb = base.slice(); set(); } else zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.dataset.z === 'in' ? 1.4 : 1 / 1.4);
+    if (z.dataset.z === 'fit') { if (home) zoomTo(home); else { vb = base.slice(); set(); } } else zoomAt(r.left + r.width / 2, r.top + r.height / 2, z.dataset.z === 'in' ? 1.4 : 1 / 1.4);
   });
   /* 図面の中の1か所（図枠や段の範囲）を大きく出す。null で全体に戻す */
   const zoomTo = (b) => { if (!b) { vb = base.slice(); set(); return; } const w = b[2] - b[0], h = b[3] - b[1], pd = Math.max(w, h) * 0.03; vb = [b[0] - pd, -b[3] - pd, w + pd * 2, h + pd * 2]; set(); };
   const keep = () => ({ base: base.slice(), vb: vb.slice() });
+  /* 「全体を見る」の印（fit）で戻る範囲。図を1つずつ見ている時は、その図の範囲にする（null で図面全体） */
+  let home = null; const setHome = (b) => { home = b || null; const fb = box.querySelector('[data-z="fit"]'); if (fb) { const t = home ? 'この図の全体を表示' : '全体を表示'; fb.title = t; fb.setAttribute('aria-label', t); } };
+  /* 図を1つずつ見る時の幕（区画の番号・図面の文字の上にも掛かるように、いちばん上に置く） */
+  const mask = html => { const g = svg.querySelector('.pv-mask'); if (g) g.innerHTML = html || ''; };
   /* シンボルの色が消えている時、一覧から選ばれたら出す（飛んだ先で色が見えるように） */
   const symShow = () => { if (symOn()) return; try { localStorage.setItem('kakugen-sym', '1'); } catch (e) { /* 表示だけ切り替える */ }
     const g = svg.querySelector('.syms'); if (g) g.removeAttribute('display');
     const btn = box.querySelector('[data-z="sym"]'); if (btn) { btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true'); } };
-  return { paint, overlay, scale, lw, zoomTo, keep, symShow };
+  return { paint, overlay, scale, lw, zoomTo, keep, symShow, setHome, mask };
 }
