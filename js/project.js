@@ -8,7 +8,7 @@ import { groupRoles, ROLE } from './reader2/lines.js';
 import { furnitureLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
-import { mergeSplitFaces, splitMerged, absorbBoxes, inPt as faceInPt } from './facemerge.js';
+import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, inPt as faceInPt } from './facemerge.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -1882,6 +1882,7 @@ function stepRooms(ctx) {
           res = await readWithFixtures(cad, { step: showStep, unit: unitF, lineOff: keepLO, regroup: (out, raw) => {
             try { const A1 = analyzeFrame({ segs: out.longSegs && out.longSegs.length ? out.longSegs : out.plan.segs, faces: out.plan.faces, texts: out.texts || [], fixtures: out.fixtures || [], doors: out.doorList || [] });
               const g = groupRoles({ segs: raw.segs, groups: raw.groups, texts: out.texts || [], regions: A1.regions });
+              out.noFill = (A1.regions || []).filter(r => r.box && (r.type === 'table' || r.type === 'title')).map(r => r.box);   // 区画を補わない所（表・表題欄）
               out.roles = {}; Object.keys(g.off).forEach(i => { const r = g.off[i], o = g.stats.find(x => x.gi === +i); out.roles[r] = (out.roles[r] || 0) + (o ? o.n : 0); });
               const offG = new Set(Object.keys(g.off).map(Number));
               /* 線の役割を自動で決める（家具の線を外す。js/lineroles.js）。使っているまとまりの線だけ見る。水まわりの器具のそばは外さない */
@@ -1895,6 +1896,11 @@ function stepRooms(ctx) {
             const M = mergeSplitFaces({ faces: res.plan.faces, open: res.open || {}, v2faces: res.v2.faces, v2open: res.v2.open || {}, fixtures: res.fixtures || [], doors: res.doorList || [], segs: res.allSegs || res.plan.segs || [], texts: res.texts || [] });
             if (M.merged.length) { res.plan = { ...res.plan, faces: M.faces, split: M.split }; res.open = M.open; }
           } catch (e2) { console.warn('家具で割れた区画をまとめられませんでした', e2); } }
+          /* 今の区画が無い所を、試しの区画で補う（js/facemerge.js の fillGaps。今の区画は変えない） */
+          if (res.v2 && res.v2.faces && res.v2.faces.length) { try {
+            const G = fillGaps({ faces: res.plan.faces, open: res.open || {}, v2faces: res.v2.faces, v2open: res.v2.open || {}, texts: res.texts || [], skipBoxes: res.noFill || [] });
+            if (G.added.length) { res.plan = { ...res.plan, faces: G.faces }; res.open = G.open; }
+          } catch (e2) { console.warn('区画の無い所を補えませんでした', e2); } }
           /* 部屋の中の小さい箱（ロッカー・自販機・棚など）は、まわりの部屋の区画に入れる（js/facemerge.js の absorbBoxes） */
           try { const B = absorbBoxes({ faces: res.plan.faces, open: res.open || {}, fixtures: res.fixtures || [], doors: res.doorList || [], segs: res.plan.segs || [] });
             if (B.merged.length) { res.plan = { ...res.plan, faces: B.faces, split: { ...(res.plan.split || {}), ...B.split } }; res.open = B.open; }

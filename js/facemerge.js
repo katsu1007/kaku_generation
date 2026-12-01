@@ -208,3 +208,53 @@ export function absorbBoxes({ faces, open = {}, fixtures = [], doors = [], segs 
   });
   return { faces: (faces || []).filter(f => !taken.has(f)).concat(out), open: op, merged, split };
 }
+
+/* 今の区画が無い所を、試しの区画で補う（三井屋の便所など、今の読み取りで区画にならなかった所）。
+ * 今の区画は変えない。試しの区画のうち、中の点のほとんどが今のどの区画（ほかの区画をいくつも囲む図枠の内側は除く）にも入らない物だけ足す。
+ * 輪の形（形の広さが区画の広さよりずっと大きい）・ほかの試しの区画をいくつも囲む物・小さすぎる物は足さない */
+const NOFILL_TX = /^(EV|E\.V|ELV|PS|P\.S|EPS|DS)$|エレベーター|昇降機|パイプスペース|階段|吹抜/;
+export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = [], minArea = 0.9, minShort = 0.8, minFill = 0.65, ring = 1.5, ringMax = 0.3, skipBoxes = [], why = null }) {
+  const no = (f2, r) => { if (why) why.push({ i: f2.i, area: Math.round(f2.area * 10) / 10, r }); };
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
+  const wraps = (f, all) => { let n = 0, a = 0; for (const o of all) { if (o === f || !o.poly || !(o.area < f.area)) continue; const q = inPt(o.poly); if (pip(q[0], q[1], f.poly)) { n++; a += +o.area || 0; } } return n >= 4 || (n >= 2 && a >= f.area * 0.5); };
+  const cur = F.filter(f => !wraps(f, F));
+  const V = (v2faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
+  let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
+  const out = [], added = [], op = { ...open };
+  for (const f2 of V) {
+    if (f2.area < minArea) continue;
+    if (polyA(f2.poly) > f2.area * 1.25) { no(f2, 'ring'); continue; }
+    if (wraps(f2, V)) { no(f2, 'wraps'); continue; }
+    { const q = inPt(f2.poly); if ((skipBoxes || []).some(b => q[0] >= Math.min(b[0], b[2]) && q[0] <= Math.max(b[0], b[2]) && q[1] >= Math.min(b[1], b[3]) && q[1] <= Math.max(b[1], b[3]))) { no(f2, 'table'); continue; } }
+    const xs = f2.poly.map(p => p[0]), ys = f2.poly.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), st = Math.max(0.05, Math.sqrt(f2.area) / 8);
+    /* 細い帯（壁の中・見出しの帯）・机の天板のような細長い物・ぎざぎざの切れ端は足さない */
+    if (Math.min(x1 - x0, y1 - y0) < minShort) { no(f2, 'thin'); continue; }
+    if (f2.area < (x1 - x0) * (y1 - y0) * minFill) { no(f2, 'ragged'); continue; }
+    let n = 0, hit = 0;
+    for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) {
+      if (!pip(x, y, f2.poly) || edgeD(x, y, f2.poly) < 0.05) continue;
+      n++; if (cur.some(f => pip(x, y, f.poly))) hit++;
+    }
+    if (n < 4) { no(f2, 'few'); continue; }
+    if (hit > n * 0.1) { no(f2, 'covered ' + Math.round(hit / n * 100)); continue; }
+    /* まわり（ring m）も今の区画がほとんど無い所だけ補う（今の読み取りがまとめて取りこぼした所。三井屋の便所）。
+       まわりが今の区画で埋まっている所の穴（エレベーター・壁ぎわの細い所・机の間）は補わない */
+    let rn = 0, rh = 0; const rs = Math.max(0.15, (x1 - x0 + y1 - y0 + 4 * ring) / 40);
+    for (let x = x0 - ring; x <= x1 + ring; x += rs) for (let y = y0 - ring; y <= y1 + ring; y += rs) {
+      if (pip(x, y, f2.poly) || edgeD(x, y, f2.poly) < 0.1) continue;
+      rn++; if (cur.some(f => pip(x, y, f.poly))) rh++;
+    }
+    if (rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
+    /* エレベーター・パイプスペース・階段の文字がある所は補わない */
+    if ((texts || []).some(t => t && NOFILL_TX.test(String(t.t || '').normalize('NFKC').trim()) && pip(t.x, t.y, f2.poly))) { no(f2, 'evps'); continue; }
+    const i = next++;
+    out.push({ i, name: f2.name || '', area: f2.area, peri: f2.peri, ch: +f2.ch || 0, poly: f2.poly.map(p => [p[0], p[1]]), filled: true });
+    const r2 = (v2open || {})[String(f2.i)] || [], g = r2.filter(r => r.ty !== 'd').reduce((t, r) => t + (+r.len || 0), 0);
+    const runs = g >= (+f2.peri || 0) * 0.3 ? r2.filter(r => r.ty === 'd') : r2;
+    if (runs.length) op[String(i)] = runs;
+    added.push(i);
+  }
+  if (!added.length) return { faces, open, added: [] };
+  return { faces: (faces || []).concat(out), open: op, added };
+}
