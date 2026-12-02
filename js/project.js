@@ -5,7 +5,7 @@ import { workChecks } from './workcheck.js';
 import { makerLinks } from './makers.js';
 import { analyzeAll as analyzeFrame, VER as R2VER } from './reader2/index.js';
 import { groupRoles, ROLE } from './reader2/lines.js';
-import { furnitureLines } from './lineroles.js';
+import { furnitureLines, lockerLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
@@ -2007,6 +2007,9 @@ function stepRooms(ctx) {
               const offG = new Set(Object.keys(g.off).map(Number));
               /* 線の役割を自動で決める（家具の線を外す。js/lineroles.js）。使っているまとまりの線だけ見る。水まわりの器具のそばは外さない */
               let furn = []; try { furn = furnitureLines(raw.segs, i => { const gi = raw.segs[i][4]; return gi >= 0 && raw.groups[gi] && raw.groups[gi].on && !offG.has(gi); }, { keepBoxes: (out.fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]) }); } catch (e3) { console.warn('家具の線を見分けられませんでした', e3); }
+              /* ロッカー・棚の列（線の形で見る。js/lineroles.js の lockerLines） */
+              try { const lk = lockerLines(raw.segs, i => { const gi = raw.segs[i][4]; return gi >= 0 && raw.groups[gi] && raw.groups[gi].on && !offG.has(gi); }, { keepBoxes: (out.fixtures || []).filter(x => x && x.b && x.t !== 'other' && x.t !== 'counter').map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]) });
+                out.lockerLines = lk.length; if (lk.length) furn = [...new Set([...furn, ...lk])]; } catch (e3) { console.warn('ロッカーの列を見分けられませんでした', e3); }
               out.furnLines = furn.length;
               return { groups: [...offG], segs: furn };
             } catch (e2) { console.warn('線の役割を見分けられませんでした', e2); return []; } } });

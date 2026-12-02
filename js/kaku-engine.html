@@ -1815,12 +1815,22 @@ function rgCompute(){rgCompute0(null);
   try{const G=RG.grid;if(!G||!(+RG.gap>0)||!RG.faces)return;const M=rgM();
     const outOf=G2=>{const l0=G2.lab[G2.W+1];return l0>0?G2.root[l0]:-1};
     const lostOf=G2=>{const oL=outOf(G2);if(oL<0)return[];return(RG.texts||[]).filter(t=>{const n=norm(t.t).replace(/\s+/g,"");if(n.length>14||!ROOM_RE.test(n))return false;const l=G2.labOf(t.x*M,t.y*M);return l>0&&G2.root[l]===oL})};
-    const lost=lostOf(G);if(!lost.length)return;const oL=outOf(G);
-    const outPt=(x,y)=>{const l=G.labOf(x,y);return l>0&&G.root[l]===oL};
+    /* 外：図面の外と、図枠の内側のような大きい区画（300㎡ 超。部屋と見ない所）。外とつながった部屋の床もふさいで取り戻す（kaku_generation・2026-12-02） */
+    /* 大きい区画のうち、中に 10㎡ 以上の区画を3つ以上囲む物だけ（図枠の内側。机の区画を囲む大きい事務所などは入れない） */
+    const BIG=300,bigRoots=F2=>{const F=F2||[];if(!F.some(f=>f.area>BIG))return new Set();const g=G,cc=g.c;
+      const bb=new Map(F.map(f=>[f.lab,[Infinity,Infinity,-Infinity,-Infinity]]));
+      for(let i=0;i<g.W*g.H;i++){const l=g.lab[i];if(l<=0)continue;const b=bb.get(g.root[l]);if(!b)continue;const X=(i%g.W)*cc+g.ox,Y=((i/g.W)|0)*cc+g.oy;if(X<b[0])b[0]=X;if(Y<b[1])b[1]=Y;if(X+cc>b[2])b[2]=X+cc;if(Y+cc>b[3])b[3]=Y+cc}
+      return new Set(F.filter(f=>{if(!(f.area>BIG))return false;const b=bb.get(f.lab);let a=0;F.forEach(h=>{if(h===f||!(h.area>=10))return;const q=bb.get(h.lab);if(q[0]>=b[0]&&q[1]>=b[1]&&q[2]<=b[2]&&q[3]<=b[3])a++});return a>=3}).map(f=>f.lab))};
+    const inArea=F2=>(F2||[]).filter(f=>f.area<=BIG).reduce((t,f)=>t+f.area,0),inCnt=F2=>(F2||[]).filter(f=>f.area<=BIG).length;
+    const lost=lostOf(G),oL=outOf(G),bigs=bigRoots(RG.faces),a0=inArea(RG.faces),n0=inCnt(RG.faces);
+    const outPt=(x,y)=>{const l=G.labOf(x,y);if(!(l>0))return false;const r=G.root[l];return r===oL||bigs.has(r)};
     /* やり直しが良くならなかった時は、やり直す前の結果をそのまま戻す（前はもう一度計算していた。同じ線なので結果は同じ・速さのため・2026-12-01） */
     const snap={grid:RG.grid,faces:RG.faces,msg:RG.msg,vlines:RG.vlines,used:RG.used,nHatch:RG.nHatch,nDoor:RG.nDoor,ext:RG.ext,total:RG.total};
     rgCompute0({gap:3.6,ok:(p,q)=>outPt((p.x+q.x)/2,(p.y+q.y)/2)});
-    const G2=RG.grid;if(!G2||lostOf(G2).length>=lost.length)Object.assign(RG,snap)}catch(err){rgCompute0(null)}}
+    /* 良くなった時だけ使う：外に出た部屋名が減った、または（部屋名は変わらず）大きい区画から部屋の床が 1㎡ 以上取り戻せて、部屋の区画の数が減っていない */
+    const G2=RG.grid,ln2=G2?lostOf(G2).length:1e9;
+    const better=G2&&(ln2<lost.length||(ln2<=lost.length&&inArea(RG.faces)>=a0+1&&inCnt(RG.faces)>=n0));
+    if(!better)Object.assign(RG,snap)}catch(err){rgCompute0(null)}}
 function rgCompute0(X){
   const M=rgM(),on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key));
   const doors=RG.autoDoor?findDoors(RG.segs,RG.arcs,M):new Set();

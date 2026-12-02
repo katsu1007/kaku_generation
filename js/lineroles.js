@@ -67,3 +67,51 @@ export function furnitureLines(segs, use = () => true, opt = {}) {
   });
   return out;
 }
+
+/* ロッカー・棚の列の線（かつ「基本的にはやり替えるで拾って。やらないなら区画ではないボタン」・2026-12-02）。
+ * 壁にくっついたロッカーの列は、上の家具の見分けでは壁の一部に見えて外れず、更衣室が箱と通路の区画に細かく割れる。
+ * 線の形で見つける（レイヤーは見ない＝同じレイヤーの仕切りの壁を巻き込まない）：
+ *   前の面＝縦か横の線（1〜12m）。その線から同じ側へ直角に出る短い線（仕切り。30〜110cm・端が前の面に 3cm 以内）が
+ *   3本以上、そろった奥行（ばらつき 5cm 以内）で、間かく 28〜70cm（中央の値・ばらつき 4割以内）で並ぶ物。
+ *   外すのは前の面と仕切り。後ろの面（壁＝平行な2本線の片方）は残す。水まわりの器具の箱にかかる列（ブース・流し台）は外さない
+ * 入力 segs：[[x1,y1,x2,y2,…], …]（m）、use(i)：区画探しに使っている線か。出力：外す線の番号 */
+export function lockerLines(segs, use = () => true, opt = {}) {
+  const N = segs.length, out = new Set(), keep = opt.keepBoxes || [];
+  const H = [], V = [];
+  for (let i = 0; i < N; i++) { if (!use(i)) continue; const s = segs[i], dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]);
+    if (dy <= 0.01 && dx >= 0.05) H.push(i); else if (dx <= 0.01 && dy >= 0.05) V.push(i); }
+  /* 端の位置の表（10cm のマス） */
+  const ends = new Map(), ek = (x, y) => Math.floor(x / 0.1) * 100003 + Math.floor(y / 0.1);
+  const addEnd = (i, x, y) => { const k = ek(x, y); let a = ends.get(k); if (!a) ends.set(k, a = []); a.push([i, x, y]); };
+  for (const i of [...H, ...V]) { const s = segs[i]; addEnd(i, s[0], s[1]); addEnd(i, s[2], s[3]); }
+  const endsNear = (x, y) => { const r = []; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const a = ends.get(ek(x + dx * 0.1, y + dy * 0.1)); if (a) r.push(...a); } return r; };
+  const scan = (fronts, horiz) => {
+    for (const f of fronts) { const s = segs[f], len = horiz ? Math.abs(s[2] - s[0]) : Math.abs(s[3] - s[1]); if (len < 1 || len > 12) continue;
+      const c = horiz ? s[1] : s[0], lo = Math.min(horiz ? s[0] : s[1], horiz ? s[2] : s[3]), hi = Math.max(horiz ? s[0] : s[1], horiz ? s[2] : s[3]);
+      /* 前の面の上の点に端がある、直角の短い線（仕切り） */
+      const side = { 1: [], '-1': [] }, seen = new Set();
+      for (let t = lo; t <= hi + 1e-9; t += 0.08) { const p = horiz ? [t, c] : [c, t];
+        for (const [j, x, y] of endsNear(p[0], p[1])) { if (j === f || seen.has(j)) continue; const q = segs[j];
+          const perp = horiz ? Math.abs(q[2] - q[0]) <= 0.01 : Math.abs(q[3] - q[1]) <= 0.01; if (!perp) continue;
+          const at = horiz ? x : y, off = horiz ? y - c : x - c; if (Math.abs(off) > 0.03 || at < lo - 0.03 || at > hi + 0.03) continue;
+          const other = horiz ? (Math.abs(q[1] - y) < 1e-6 ? q[3] : q[1]) : (Math.abs(q[0] - x) < 1e-6 ? q[2] : q[0]);
+          const d = other - c, ad = Math.abs(d); if (ad < 0.3 || ad > 1.1) continue;
+          seen.add(j); side[d > 0 ? 1 : -1].push([j, at, ad]); } }
+      for (const sd of [1, -1]) { const D = side[sd]; if (D.length < 3) continue;
+        const deps = D.map(d => d[2]).sort((a, b) => a - b), md = deps[deps.length >> 1], sel = D.filter(d => Math.abs(d[2] - md) <= 0.05);
+        if (sel.length < 3) continue;
+        const pos = [...new Set(sel.map(d => Math.round(d[1] * 100)))].sort((a, b) => a - b), gaps = pos.slice(1).map((v, k) => (v - pos[k]) / 100);
+        if (gaps.length < 2) continue;
+        const gm = gaps.slice().sort((a, b) => a - b)[gaps.length >> 1];
+        if (gm < 0.28 || gm > 0.7 || gaps.filter(g => Math.abs(g - gm) <= gm * 0.4).length < gaps.length * 0.7) continue;
+        /* 列の範囲（前の面と奥行の間） */
+        const a0 = Math.min(...sel.map(d => d[1])), a1 = Math.max(...sel.map(d => d[1])), b0 = Math.min(c, c + sd * md), b1 = Math.max(c, c + sd * md);
+        const box = horiz ? [a0, b0, a1, b1] : [b0, a0, b1, a1];
+        if (keep.some(b => b[0] - 0.3 <= box[2] && b[2] + 0.3 >= box[0] && b[1] - 0.3 <= box[3] && b[3] + 0.3 >= box[1])) continue;
+        /* 前の面が壁の2本線の片方（6〜40cm 離れて平行な線が半分以上重なる）なら、それは後ろの壁なので残す */
+        const pairLine = (horiz ? H : V).some(k => { if (k === f) return false; const q = segs[k], cc = horiz ? q[1] : q[0], d = Math.abs(cc - c); if (d < 0.06 || d > 0.4) return false;
+          const l0 = Math.min(horiz ? q[0] : q[1], horiz ? q[2] : q[3]), l1 = Math.max(horiz ? q[0] : q[1], horiz ? q[2] : q[3]); return Math.min(l1, hi) - Math.max(l0, lo) >= (hi - lo) * 0.5; });
+        if (!pairLine) out.add(f); sel.forEach(d => out.add(d[0])); } } };
+  scan(H, true); scan(V, false);
+  return [...out];
+}
