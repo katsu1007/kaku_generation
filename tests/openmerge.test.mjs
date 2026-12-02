@@ -84,8 +84,24 @@ test('広い所の中に浮いた小さい切れ端（まわりに線が無い�
 
 test('まとめた区画どうしの境目の開口は外し、外まわりの開口は1つだけ残す', () => {
   const faces = [{ i: 0, area: 15.6, poly: sq(0, 0, 3.98, 4) }, { i: 1, area: 15.6, poly: sq(4.02, 0, 8, 4) }];
-  const door = { ty: 'd', len: 0.9, a: [1, 0], b: [1.9, 0] }, inner = { ty: 'd', len: 0.9, a: [4, 3], b: [4, 3.9] };
+  const door = { ty: 'd', len: 0.9, a: [1, 0], b: [1.9, 0] }, inner = { ty: 'g', len: 0.9, a: [4, 3], b: [4, 3.9] };
   const r = mergeOpen({ faces, open: { 0: [door, inner], 1: [inner] }, segs: box(-0.05, -0.05, 8.05, 4.05) });
   const f = r.faces.find(x => x.openMerged);
   assert.equal(r.open[String(f.i)].length, 1);
+});
+
+test('2つの区画の間にドアがある時はまとめない', () => {
+  const faces = [{ i: 0, area: 15.6, poly: sq(0, 0, 3.98, 4) }, { i: 1, area: 15.6, poly: sq(4.02, 0, 8, 4) }];
+  const r = mergeOpen({ faces, open: { 0: [{ ty: 'd', len: 0.9, a: [4, 3], b: [4, 3.9] }] }, segs: box(-0.05, -0.05, 8.05, 4.05) });
+  assert.equal(r.merged.length, 0);
+});
+
+test('短い開口がいくつも並ぶ境目（続いた所が 1.2m 未満）はまとめない', () => {
+  const faces = [{ i: 0, area: 15.6, poly: sq(0, 0, 3.98, 4) }, { i: 1, area: 15.6, poly: sq(4.02, 0, 8, 4) }];
+  const wall = []; for (let y = 0; y < 4; y += 1) wall.push([4, y + 0.8, 4, y + 1.0]);
+  assert.equal(mergeOpen({ faces, segs: [...box(-0.05, -0.05, 8.05, 4.05), ...wall] }).merged.length, 0);
+});
+
+test('polyUnion：角だけで接する形は1つにしない', () => {
+  assert.equal(polyUnion([sq(0, 0, 2, 2), sq(2.5, 2.5, 4, 4)], 0.1), null);
 });
