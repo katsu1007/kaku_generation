@@ -307,6 +307,24 @@ export function columnChecker(segs, f = 1) {
     return hasColumnCross(b, near, f); };
 }
 
+/* 引き出し（ワゴン）・すのこの印：箱の中に、箱の幅いっぱい（8割以上）に渡る平行な線が 5 本以上、間かく 15cm 以下で並ぶ物。
+ * 江南の受付の机の下の引き出し（かつ：器具ではない）。洗面台・流しの鉢は曲線なので当たらない */
+export function drawerChecker(segs, f = 1) {
+  if (!segs || !segs.length) return () => false;
+  const cell = 1 * f, grid = new Map(), ax = 0.005 * f;
+  segs.forEach(s => { if (!s || s.length < 4) return; const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]); if (!(dx <= ax || dy <= ax) || Math.max(dx, dy) > 3 * f) return;
+    const i = Math.floor((s[0] + s[2]) / 2 / cell), j = Math.floor((s[1] + s[3]) / 2 / cell), k = i + ',' + j; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(s); });
+  return b => { if (!b) return false; const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]), e = 0.01 * f;
+    const hz = [], vt = [];
+    for (let i = Math.floor(x0 / cell) - 1; i <= Math.floor(x1 / cell) + 1; i++) for (let j = Math.floor(y0 / cell) - 1; j <= Math.floor(y1 / cell) + 1; j++) for (const s of grid.get(i + ',' + j) || []) {
+      if (Math.min(s[0], s[2]) < x0 - e || Math.max(s[0], s[2]) > x1 + e || Math.min(s[1], s[3]) < y0 - e || Math.max(s[1], s[3]) > y1 + e) continue;
+      if (Math.abs(s[1] - s[3]) <= ax && Math.abs(s[2] - s[0]) >= (x1 - x0) * 0.8) hz.push(s[1]);
+      else if (Math.abs(s[0] - s[2]) <= ax && Math.abs(s[3] - s[1]) >= (y1 - y0) * 0.8) vt.push(s[0]); }
+    const rows = v => { const u = [...new Set(v.map(t => Math.round(t / (0.005 * f))))].sort((p, q) => p - q).map(t => t * 0.005 * f); if (u.length < 5) return false;
+      const g = u.slice(1).map((t, k) => t - u[k]).sort((p, q) => p - q); return g[Math.floor(g.length / 2)] <= 0.15 * f; };
+    return rows(hz) || rows(vt); };
+}
+
 /* 器具の箱のまわり（箱の外 5〜60cm の帯）にある「曲線のかけら」（縦横でない 15cm 以下の短い線）の数を、上下左右の4つの帯ごとに数える。
  * 机のまわりに置いた椅子は曲線で描くので、向かい合う両側に曲線がたくさん出る。壁ぎわの洗面台・流しは片側が壁。
  * ほかの器具の箱（others）の中の曲線は数えない（並んだ洗面台どうしの鉢を椅子と見ないため） */
@@ -374,6 +392,7 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
   const leafX = leafCrossings(colSegs, f);
   const drainN = drainCounter(colSegs, f);   // SK の排水口（ルール19）も colSegs を渡された時だけ       // 植木（ルール16）も colSegs を渡された時だけ
   const isTable = tableChecker(colSegs, f, F.map(o => o && o.b));
+  const isDrawer = drawerChecker(colSegs, f);   // 引き出し（ルール20）も colSegs を渡された時だけ
   const bathCtx = hasBathContext(texts, zoneNames);
   const txt = (texts || []).filter(x => x && (x.c || (isFinite(x.x) && isFinite(x.y))))
     .map(x => ({ t: x.t, c: x.c || [x.x, x.y] }));
@@ -406,6 +425,10 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     if (!a.how && TABLE_TYPES.has(a.t) && isTable(a.b, a.i)) return { shown: 'other', rule: 'table', confirm: true,
         reason: '向かい合う両側に椅子のような曲線が並んでいるため、机・テーブルとして器具ではない物として表示' };
     if (a.edited) return null;
+    /* ルール20 引き出し（ワゴン）は器具ではない：箱いっぱいに渡る平行な線が細かく並ぶ物（江南の受付の机の下・かつ：器具ではない・2026-12-06）。
+       前は「部屋の外」の決まり（ルール17）でたまたま外れていたが、家具の下の床をまとめると部屋の中になって残った */
+    if (!a.how && TABLE_TYPES.has(a.t) && isDrawer(a.b)) return { shown: 'other', rule: 'drawer', confirm: true,
+      reason: '箱いっぱいに平行な線が細かく並んでいる（引き出し・すのこの形）ため、器具ではない物として表示' };
     /* ルール16 植木は器具ではない：箱の中の斜めの線どうしの交わりが 40 か所以上（葉っぱの重なり）。提案図の図面で、
        プランターの植木と机の上の鉢植えを洗面台と数えていた（かつが確かめた・Codex の調べ・2026-11-30）。
        線の形で決めた器具（how）・手で直した器具には掛けない */

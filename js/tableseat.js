@@ -101,3 +101,14 @@ export function deskQty(x, texts = []) {
   const sum = ws.reduce((a, v) => a + v, 0);
   return sum >= x.long * 0.85 && sum <= x.long * 1.15 ? ws.length : 1;
 }
+
+/* 区画をまとめる時に使う家具（js/furnmerge.js）：天板と座面の組（机・椅子・人の座った椅子）、1人がけの椅子、
+ * 辞書（classify に classifyCluster を渡す）で椅子・ソファと確定した物、外まわりに線が乗る机（分け直したかたまりでない物）。
+ * 窓枠・ドアまわり・壁の切れ端のかたまりは入れない（建物の外とつながるため） */
+export function roomFurniture(clusters, classify = null) {
+  const C = (clusters || []).map(x => (x && x.b && !x.door && !x.sparse) ? x : null);
+  const roles = tableSeats(C, []);
+  return C.filter((x, j) => { if (!x) return false; if (roles[j] || isArmchair(x)) return true;
+    if (!classify || x.sub || x.split) return false; let v = null; try { v = classify(x); } catch (e) { return false; }
+    return !!v && v.verdict === 'hit' && (v.category === '椅子' || v.category === 'ソファ' || (v.category === '机・デスク' && (x.rim || 0) >= 0.7)); });
+}

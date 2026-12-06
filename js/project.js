@@ -10,6 +10,7 @@ import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
 import { mergeOpen } from './openmerge.js';
+import { mergeByFurniture } from './furnmerge.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces } from './outside.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
@@ -22,7 +23,7 @@ import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NA
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture, baseFurn } from './furndetect.js';
-import { tableSeats, labelRoles, deskQty, isArmchair } from './tableseat.js';
+import { tableSeats, labelRoles, deskQty, isArmchair, roomFurniture } from './tableseat.js';
 import { detectSparseCandidates } from './sparsecand.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
@@ -55,6 +56,8 @@ import { icon, esc, yen, fmt, pct, toast, modal, ask, matchItem, showError, shar
 import { STATUS } from './home.js';
 import { docsStep } from './docs.js';
 /* むぎの sw.53 の数量の出どころ（js/provenance.js）は、こちらで先に入れた calc.js の lineSource・srcPill と重なるので画面には出していない（2026-11-23） */
+// 家具の名前（受付カウンターなど）は部屋の名前にしない
+const FURN_NAME = /(カウンター|テーブル|デスク|ソファー?|ベンチ|ロッカー|キャビネット|ワゴン|チェア|机|椅子)$/;
 
 const STEPS = [
   { n: 1, t: '現場', s: 'お客様と現場', lead: 'お客様の名前と現場の住所を入れてください。見積書にそのまま載ります。' },
@@ -1360,8 +1363,8 @@ function planWithJoined(p, ids) { const J = (p.drawing && p.drawing.faceJoin) ||
 function planRoomOf(p, i) {
   const plan = p.drawing.plan, g = planWithJoined(p, [i]), F = g.map(k => plan.faces.find(f => f.i === k)).filter(Boolean); if (!F.length) return null;
   const used = new Set(p.rooms.map(r => r.color)); let color = 0; while (used.has(color) && color < 99) color++;
-  const geo = planGeo(p, g), r2n = (p.drawing.reader === 'v2' && p.drawing.analysis && p.drawing.analysis.names) || {};
-  const names = [...new Set(F.map(f => f.name || r2n[f.i] || r2n[String(f.i)]).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
+  const geo = planGeo(p, g), r2n = (p.drawing.analysis && p.drawing.analysis.names) || {};
+  const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name)).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
   const r = { id: uid('r'), name: names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim, h: chs.length ? Math.max(...chs) : (defCH || ''), qty: 1, doors: 0, winCount: 0, windows: [], faces: g, src: 'plan', color,
     openRuns: p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [], ...(geo.holes ? { holes: geo.holes } : {}), ...(geo.out ? { out: geo.out } : {}) };
   p.rooms.push(r); return r;
@@ -1852,9 +1855,9 @@ function stepRooms(ctx) {
     groups.forEach(g => {
       const F = g.map(i => plan.faces.find(f => f.i === i)).filter(Boolean);
       const geo = geoOf(g);
-      /* 新しい読み取りを選んだ図面では、名前の無い区画に「つないだ文字」からの名前の提案を使う */
-      const r2n = (p.drawing.reader === 'v2' && p.drawing.analysis && p.drawing.analysis.names) || {};
-      const names = [...new Set(F.map(f => f.name || r2n[f.i] || r2n[String(f.i)]).filter(Boolean))];
+      /* 名前の無い区画（家具の札が名前になった区画も）は、中の部屋名の文字（つないだ文字も）からの名前の提案を使う（js/reader2/index.js の names） */
+      const r2n = (p.drawing.analysis && p.drawing.analysis.names) || {};
+      const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name)).filter(Boolean))];
       const chs = F.map(f => +f.ch || 0).filter(v => v > 0);
       const runs = p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [];
       p.rooms.push({ id: uid('r'), name: zn || names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim,
@@ -2098,6 +2101,10 @@ function stepRooms(ctx) {
           try { const O = mergeOpen({ faces: res.plan.faces, open: res.open || {}, segs: res.plan.segs || [], doors: res.doorList || [], fixtures: res.fixtures || [], texts: res.texts || [] });
             if (O.merged.length) { res.plan = { ...res.plan, faces: O.faces, split: { ...(res.plan.split || {}), ...O.split } }; res.open = O.open; }
           } catch (e2) { console.warn('線の無い境目の区画をまとめられませんでした', e2); }
+          /* 家具の下でつながる区画をまとめる（ラウンジ・机の島。家具の下も床に入れる。js/furnmerge.js）。元は split に覚える */
+          try { const FM = mergeByFurniture({ faces: res.plan.faces, open: res.open || {}, segs: res.plan.segs || [], clusters: roomFurniture(detectFurniture(res.plan.segs || [], res.fixtures || [], res.doorList || []), x => classifyCluster(x, [], null, 1)), fixtures: res.fixtures || [], texts: res.texts || [] });
+            if (FM.merged.length) { res.plan = { ...res.plan, faces: FM.faces, split: { ...(res.plan.split || {}), ...FM.split } }; res.open = FM.open; }
+          } catch (e2) { console.warn('家具の下でつながる区画をまとめられませんでした', e2); }
           orderFacesOf(res.plan); res.plan.order = 2;
         } else res = await importDrawing(files);
         if (!res.plan || !res.plan.faces.length) { const msg = res.message || '部屋の区画が見つかりませんでした'; if (st) st.textContent = msg;

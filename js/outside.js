@@ -44,8 +44,11 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   F.forEach(f => { if (wrap.has(f)) return; const b = bb.get(f); for (let x = Math.floor(b[0] / 2); x <= Math.floor(b[2] / 2); x++) for (let y = Math.floor(b[1] / 2); y <= Math.floor(b[3] / 2); y++) { const k = x * 100003 + y; let a = fg.get(k); if (!a) fg.set(k, a = []); a.push(f); } });
   const inFace = (x, y, skip) => { for (const f of fg.get(Math.floor(x / 2) * 100003 + Math.floor(y / 2)) || []) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly)) return true; } return false; };
   /* 区画の外へまっすぐ進んで、区画の無い所が 3m 続く所まで、越える線が1本以下なら「外に開いている」 */
+  const inWrap = (x, y) => { for (const w of wrap) { const b = bb.get(w); if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && pip(x, y, w.poly)) return true; } return false; };
   const openOut = (x, y, nx, ny, self) => { let lines = 0, free = 0, px = x, py = y;
     for (let o = 0.05; o <= 40; o += 0.1) { const qx = x + nx * o, qy = y + ny * o; lines += crossN([px, py], [qx, qy]); px = qx; py = qy;
+      /* 図枠の内側の区画から出た（図枠の線まで、ほかの区画に入らずに来た）＝建物の外。建物と図枠の間が 3m 無い図面（日本モウルドの右の帯） */
+      if (free >= 0.5 && !inFace(qx, qy, null) && !inWrap(qx, qy)) return true;
       if (lines > 1) return false;
       if (inFace(qx, qy, null)) { if (o > 0.6 || !pip(qx, qy, self.poly)) free = 0; if (!pip(qx, qy, self.poly)) return false; } else if ((free += 0.1) >= 3) return true; }
     return false; };
