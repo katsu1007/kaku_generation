@@ -25,3 +25,10 @@ test('天板・椅子・人の形の見分け', () => {
   assert.ok(isPerson({ n: 260, long: 600 }));
   assert.ok(!isPerson({ n: 40, long: 600 }));
 });
+
+test('人が座った椅子：机までくっついた人の絵も椅子、中の机は机', async () => {
+  const { tableSeats } = await import('../js/tableseat.js');
+  const desk = { b: [0, 0, 0.74, 0.6], arcShare: 0, n: 4, short: 600, long: 740, rim: 1 };
+  const person = { b: [0, 0, 0.74, 1.03], arcShare: 0.7, n: 260, short: 740, long: 1030 };
+  assert.deepEqual(tableSeats([desk, person]), ['desk', 'person']);
+});

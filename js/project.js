@@ -563,8 +563,8 @@ export function symList(d) {
         const x = fu[j], s = byK.get(j);
         if (x.promoted && promoBox.has(bkey(x.b))) return;
         if (s && s.mine) return;   /* 自分の辞書で教えた物はそのまま */
-        if (role === 'person' || role === 'drop') { if (s) drop.add(s); return; }   /* 人の絵（人が座った椅子）は椅子に数えない。高さの書き込みがある細長い物（低い間仕切り・棚）は机に数えない */
-        const category = role === 'desk' ? '机・デスク' : role === 'locker' ? 'ロッカー' : '椅子';
+        if (role === 'drop') { if (s) drop.add(s); return; }   /* 人の絵（人が座った椅子）は椅子に数えない。高さの書き込みがある細長い物（低い間仕切り・棚）は机に数えない */
+        const category = role === 'desk' ? '机・デスク' : role === 'locker' ? 'ロッカー' : '椅子';   /* 人が座った椅子（person）も椅子 */
         const t = { verdict: 'hit', category, context: role === 'locker' ? 'label' : 'table' };
         { const why = nonPlanAt(d, (x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2); if (why) { t.verdict = 'near'; t.gate = `平面ではない図のため形の判定を保留（${why}）`; } }
         if (s) Object.assign(s, t);

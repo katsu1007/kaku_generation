@@ -111,7 +111,12 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
      家具の一覧には出さず（印 sub）、机と椅子の見分け（js/tableseat.js）だけが使う */
   const subComps = [];
   for (const idxs of comp.values()) {
-    if (idxs.length < 200 || idxs.length > 400) continue;   /* 人の絵は線が多い（200 本以上）。椅子の座面の四角を拾わないように */
+    if (idxs.length < 200 || idxs.length > 600) continue;   /* 人の絵は線が多い（200 本以上）。椅子の座面の四角を拾わないように */
+    /* 400 本を超える人の絵（机とくっついた物）は、そのままでは家具の候補にならないので、1人分の大きさならまるごと候補にする（印 person） */
+    if (idxs.length > 400) { let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (const i of idxs) { const q = S[i]; a0 = Math.min(a0, q[0], q[2]); a1 = Math.max(a1, q[0], q[2]); b0 = Math.min(b0, q[1], q[3]); b1 = Math.max(b1, q[1], q[3]); }
+      const sw = Math.min(a1 - a0, b1 - b0), lw = Math.max(a1 - a0, b1 - b0);
+      if (sw >= 0.33 && sw <= 0.9 && lw <= 1.2) subComps.push(Object.assign([...idxs], { person: true })); }
     const lg = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) >= 0.35);
     for (const a of regroup(lg)) {
       if (a.length !== 4) continue;
@@ -124,7 +129,7 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   let capped = false; /* 今までどおり、候補が 800 に達したら普通の集まりは見ない */
   for (const idxs of compList) {
     if (capped && !idxs.split) continue;
-    if (idxs.length < 3 || idxs.length > 400) continue;
+    if (idxs.length < 3 || (idxs.length > 400 && !idxs.person)) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0, shortLen = 0, paired = 0, endTotal = 0;
     const segLens = [];
     for (const i of idxs) {

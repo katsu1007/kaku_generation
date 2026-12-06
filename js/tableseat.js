@@ -22,11 +22,17 @@ export function isSeat(x) {
 export const isPerson = x => x.n >= 240 || (x.n >= 200 && x.long >= 650);
 
 /* wetBoxes：水まわりの器具（便器・洗面台など、「器具ではない」にされた物は除く）の外の四角 */
+/* 外の四角 a が b をすっぽり含む（2cm の余裕） */
+const holds = (a, b) => a[0] <= b[0] + 0.02 && a[1] <= b[1] + 0.02 && a[2] >= b[2] - 0.02 && a[3] >= b[3] - 0.02;
+/* 人が座った椅子の絵（線が多い・曲線が多い・1人分の大きさ） */
+export function isSeatedPerson(x) {
+  return !!(x && x.b && !x.door && isPerson(x) && (x.arcShare || 0) >= 0.5 && x.short >= 330 && x.short <= 900 && x.long <= 1200);
+}
 export function tableSeats(clusters, wetBoxes = []) {
   const out = new Array((clusters || []).length).fill(null);
   if (!clusters || !clusters.length) return out;
   const tops = [], seats = [];
-  clusters.forEach((x, j) => { if (isTableTop(x)) tops.push(j); else if (isSeat(x)) seats.push(j); });
+  clusters.forEach((x, j) => { if (isTableTop(x)) tops.push(j); else if (isSeat(x) || isSeatedPerson(x)) seats.push(j); });
   if (!tops.length || !seats.length) return out;
   const iou = (a, b) => { const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])), iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])), I = ix * iy;
     return I / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - I || 1); };
@@ -35,18 +41,19 @@ export function tableSeats(clusters, wetBoxes = []) {
     const T = clusters[t], P = polyOf(T);
     if (done.some(o => iou(o, T.b) > 0.8)) continue;   /* 同じ天板が2つの集まりに出た時は1つだけ */
     /* 中に椅子くらいの大きさ（40cm 以上）の物が入っている四角は天板ではない（壁の切れ端が囲んだ所・ソファの置き場） */
-    if (clusters.some((o, k) => k !== t && o && o.b && o.long >= 400 && !(iou(o.b, T.b) > 0.8) && inPoly((o.b[0] + o.b[2]) / 2, (o.b[1] + o.b[3]) / 2, P))) continue;
+    if (clusters.some((o, k) => k !== t && o && o.b && o.long >= 400 && !(iou(o.b, T.b) > 0.8) && !holds(o.b, T.b) && inPoly((o.b[0] + o.b[2]) / 2, (o.b[1] + o.b[3]) / 2, P))) continue;
     if (wetBoxes.some(w => w && boxD(T.b, w) <= 1.0)) continue;
     const mine = [];
     for (const s of seats) {
       const S = clusters[s], cx = (S.b[0] + S.b[2]) / 2, cy = (S.b[1] + S.b[3]) / 2;
       if (boxD(T.b, S.b) > 0.45) continue;
+      if (isPerson(S) && holds(S.b, T.b)) { mine.push(s); continue; }   /* 人の絵が机までくっついて1つの形になった物（人が座った椅子と机） */
       if (inPoly(cx, cy, P)) continue;   /* 天板の上に乗る物（中の小物）は座る物ではない */
       if (polyD(cx, cy, P) <= 0.45 + Math.min(S.short, S.long) / 2000) mine.push(s);
     }
     if (!mine.length) continue;
     out[t] = 'desk'; done.push(T.b);
-    for (const s of mine) if (out[s] !== 'desk') out[s] = isPerson(clusters[s]) ? 'person' : 'chair';
+    for (const s of mine) if (out[s] !== 'desk') out[s] = isPerson(clusters[s]) ? 'person' : 'chair';   /* 人が座った椅子（person）も椅子に数える（project.js） */
   }
   return out;
 }
