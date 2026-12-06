@@ -112,3 +112,23 @@ export function roomFurniture(clusters, classify = null) {
     if (!classify || x.sub || x.split) return false; let v = null; try { v = classify(x); } catch (e) { return false; }
     return !!v && v.verdict === 'hit' && (v.category === '椅子' || v.category === 'ソファ' || (v.category === '机・デスク' && (x.rim || 0) >= 0.7)); });
 }
+
+/* 名前の無い広い区画に、机が4台以上・椅子が4脚以上あれば「事務所」と見る（かつ「事務所にしといて」・2026-12-06。日本モウルドの2階の大部屋）。
+ * 名前を付ける時の最後の候補（図面の部屋名の文字・区画の名前が先）。便器・浴槽などがある区画は見ない。
+ * 戻り値：{ 区画の i: '事務所' } */
+export function officeGuess(faces, clusters, fixtures = [], texts = []) {
+  const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const C = (clusters || []).map(x => (x && x.b && !x.door && !x.sparse) ? x : null), roles = tableSeats(C, []);
+  const ctr = x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2];
+  const desks = [], seats = [];
+  C.forEach((x, j) => { if (!x) return; if (roles[j] === 'desk') { desks.push([ctr(x), deskQty(x, texts) || 1]); } else if (roles[j]) seats.push(ctr(x)); });
+  /* 椅子を便器と拾った物（机・椅子のかたまりと重なる器具）は水まわりに数えない */
+  const furnB = C.filter((x, j) => x && roles[j]).map(x => x.b), inB = (c, b) => c[0] >= b[0] - 0.05 && c[0] <= b[2] + 0.05 && c[1] >= b[1] - 0.05 && c[1] <= b[3] + 0.05;
+  const wet = (fixtures || []).filter(x => x && x.b && /^(toilet|urinal|slop|bath)$/.test(x.t)).map(ctr).filter(c => !furnB.some(b => inB(c, b)));
+  const out = {};
+  for (const f of faces || []) { if (!f || !f.poly || f.area < 20 || f.area > 300 || (String(f.name || '').trim() && !/(カウンター|テーブル|デスク|ソファー?|ベンチ|ロッカー|キャビネット|ワゴン|チェア|机|椅子)$/.test(String(f.name).trim())) || f.hand) continue;
+    if (wet.some(c => pip(c[0], c[1], f.poly))) continue;
+    const d = desks.reduce((s, [c, n]) => s + (pip(c[0], c[1], f.poly) ? n : 0), 0), ch = seats.filter(c => pip(c[0], c[1], f.poly)).length;
+    if (d >= 4 && ch >= 4) out[f.i] = '事務所'; }
+  return out;
+}

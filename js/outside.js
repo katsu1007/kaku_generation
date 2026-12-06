@@ -77,5 +77,33 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
           for (let o = 0.04; o <= 0.12; o += 0.04) { const h = faceAtP(x + nx * o, y + ny * o, f); if (!h) continue; if (out.has(h) && crossN([x - nx * 0.02, y - ny * 0.02], [x + nx * o, y + ny * o]) <= 1) adj += w; break; } } }
       if (tot && adj >= tot * 0.4) { out.add(f); grew = true; if (why) why.push({ i: f.i, area: Math.round(f.area * 100) / 100, adj: Math.round(adj / tot * 100) }); } }
     if (!grew) break; }
+  /* 外の帯にはさまれた小さいかたまり（建物の外の階段・踊り場。かつ「区画ではない」・2026-12-06）：
+   * まだ外と見ていない候補の区画を、線1本以下をはさんで接するものどうしでまとめ、まとまりの外まわりから外へ 3m まで進む。
+   * 線1本以下で外の区画・区画の無い所に出る所がまわりの半分以上、部屋（外でない区画）に当たる所が3割以下で、
+   * 合計 30㎡ 以下なら、まとまりごと外とする */
+  const rest = cand.filter(f => !out.has(f)), inRest = new Set(rest), comp = new Map();
+  const nbr = (f, x, y, nx, ny) => { for (let o = 0.04; o <= 0.12; o += 0.04) { const h = faceAtP(x + nx * o, y + ny * o, f); if (h) return crossN([x - nx * 0.02, y - ny * 0.02], [x + nx * o, y + ny * o]) <= 1 ? h : null; } return null; };
+  const edges = f => { const r = [], P = f.poly; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+      let nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (pip(mx + nx * 0.02, my + ny * 0.02, P)) { nx = -nx; ny = -ny; }
+      const k = Math.max(1, Math.round(L / 0.3)); for (let s = 0; s < k; s++) { const t = (s + 0.5) / k; r.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, nx, ny, L / k]); } } return r; };
+  rest.forEach(f => { if (comp.has(f)) return; const g = [f]; comp.set(f, g);
+    for (let q = 0; q < g.length; q++) for (const [x, y, nx, ny] of edges(g[q])) { const h = nbr(g[q], x, y, nx, ny); if (h && inRest.has(h) && !comp.has(h)) { comp.set(h, g); g.push(h); } } });
+  for (let it = 0; it < 4; it++) { let grew = false;
+  for (const g of new Set(comp.values())) {
+    if (out.has(g[0])) continue;
+    if (g.reduce((s, f) => s + f.area, 0) > 30) continue;
+    const mine = new Set(g); let tot = 0, outw = 0, inw = 0;
+    for (const f of g) for (const [x, y, nx, ny, w] of edges(f)) {
+      const h0 = nbr(f, x, y, nx, ny); if (h0 && mine.has(h0)) continue;
+      tot += w; let lines = 0, px = x, py = y, free = 0, res = null;
+      for (let o = 0.05; o <= 3; o += 0.1) { const qx = x + nx * o, qy = y + ny * o; lines += crossN([px, py], [qx, qy]); px = qx; py = qy;
+        if (lines > 2) break;
+        const h = faceAtP(qx, qy, null); if (h && (mine.has(h) || inRest.has(h))) { free = 0; continue; }
+        if (h && !wrap.has(h)) { res = out.has(h) ? 'o' : lines <= 1 ? 'i' : null; break; }
+        if ((free += 0.1) >= 1) { res = 'o'; break; } }
+      if (res === 'o') outw += w; else if (res === 'i') inw += w; }
+    if (tot && ((outw >= tot * 0.5 && inw <= tot * 0.3) || (outw >= tot * 0.4 && inw <= tot * 0.05))) { g.forEach(f => { out.add(f); inRest.delete(f); if (why) why.push({ i: f.i, area: Math.round(f.area * 100) / 100, grp: Math.round(outw / tot * 100) }); }); grew = true; }
+  }
+  if (!grew) break; }
   return [...out].map(f => f.i);
 }

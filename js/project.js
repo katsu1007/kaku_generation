@@ -23,7 +23,7 @@ import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NA
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture, baseFurn } from './furndetect.js';
-import { tableSeats, labelRoles, deskQty, isArmchair, roomFurniture } from './tableseat.js';
+import { tableSeats, labelRoles, deskQty, isArmchair, roomFurniture, officeGuess } from './tableseat.js';
 import { detectSparseCandidates } from './sparsecand.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
@@ -1364,7 +1364,7 @@ function planRoomOf(p, i) {
   const plan = p.drawing.plan, g = planWithJoined(p, [i]), F = g.map(k => plan.faces.find(f => f.i === k)).filter(Boolean); if (!F.length) return null;
   const used = new Set(p.rooms.map(r => r.color)); let color = 0; while (used.has(color) && color < 99) color++;
   const geo = planGeo(p, g), r2n = (p.drawing.analysis && p.drawing.analysis.names) || {};
-  const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name)).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
+  const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name) || f.guess).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
   const r = { id: uid('r'), name: names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim, h: chs.length ? Math.max(...chs) : (defCH || ''), qty: 1, doors: 0, winCount: 0, windows: [], faces: g, src: 'plan', color,
     openRuns: p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [], ...(geo.holes ? { holes: geo.holes } : {}), ...(geo.out ? { out: geo.out } : {}) };
   p.rooms.push(r); return r;
@@ -1857,7 +1857,7 @@ function stepRooms(ctx) {
       const geo = geoOf(g);
       /* 名前の無い区画（家具の札が名前になった区画も）は、中の部屋名の文字（つないだ文字も）からの名前の提案を使う（js/reader2/index.js の names） */
       const r2n = (p.drawing.analysis && p.drawing.analysis.names) || {};
-      const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name)).filter(Boolean))];
+      const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name) || f.guess).filter(Boolean))];
       const chs = F.map(f => +f.ch || 0).filter(v => v > 0);
       const runs = p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [];
       p.rooms.push({ id: uid('r'), name: zn || names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim,
@@ -2102,9 +2102,12 @@ function stepRooms(ctx) {
             if (O.merged.length) { res.plan = { ...res.plan, faces: O.faces, split: { ...(res.plan.split || {}), ...O.split } }; res.open = O.open; }
           } catch (e2) { console.warn('線の無い境目の区画をまとめられませんでした', e2); }
           /* 家具の下でつながる区画をまとめる（ラウンジ・机の島。家具の下も床に入れる。js/furnmerge.js）。元は split に覚える */
-          try { const FM = mergeByFurniture({ faces: res.plan.faces, open: res.open || {}, segs: res.plan.segs || [], clusters: roomFurniture(detectFurniture(res.plan.segs || [], res.fixtures || [], res.doorList || []), x => classifyCluster(x, [], null, 1)), fixtures: res.fixtures || [], texts: res.texts || [] });
+          let furnC = null; try { furnC = detectFurniture(res.plan.segs || [], res.fixtures || [], res.doorList || []); } catch (e2) { furnC = []; }
+          try { const FM = mergeByFurniture({ faces: res.plan.faces, open: res.open || {}, segs: res.plan.segs || [], clusters: roomFurniture(furnC, x => classifyCluster(x, [], null, 1)), fixtures: res.fixtures || [], texts: res.texts || [] });
             if (FM.merged.length) { res.plan = { ...res.plan, faces: FM.faces, split: { ...(res.plan.split || {}), ...FM.split } }; res.open = FM.open; }
           } catch (e2) { console.warn('家具の下でつながる区画をまとめられませんでした', e2); }
+          /* 名前の無い広い区画で、机・椅子が並ぶ所は「事務所」を名前の候補にする（部屋名の文字・区画の名前が先。js/tableseat.js） */
+          try { const G = officeGuess(res.plan.faces, furnC, res.fixtures || [], res.texts || []); res.plan.faces.forEach(f => { if (G[f.i]) f.guess = G[f.i]; }); } catch (e2) { console.warn('事務所の見分けに失敗', e2); }
           orderFacesOf(res.plan); res.plan.order = 2;
         } else res = await importDrawing(files);
         if (!res.plan || !res.plan.faces.length) { const msg = res.message || '部屋の区画が見つかりませんでした'; if (st) st.textContent = msg;
