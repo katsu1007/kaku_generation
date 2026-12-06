@@ -55,7 +55,7 @@ function lockerRow(c, segs) {
 function furnBoxes(d) {
   let S = []; try { S = symList(d) || []; } catch (e) { return []; }
   const segs = (d.plan && d.plan.segs) || [], known = new Set(S.filter(s => s.furn).map(s => s.k - 10000));
-  const lockers = ((d && d.furn) || []).filter((c, j) => !known.has(j) && !(c && c.door) && lockerRow(c, segs))
+  const lockers = ((d && d.furn) || []).filter((c, j) => !known.has(j) && !(c && (c.door || c.fxdup)) && lockerRow(c, segs))
     .map(c => ({ b: c.b, h: 1.8, col: FURN_H['ロッカー'][1], name: 'ロッカー・棚（線の並びから）' }));
   return lockers.concat(S.filter(s => s.furn && s.b && (s.verdict === 'hit' || s.verdict === 'near') && FURN_H[s.category])
     .map(s => { const w = Math.abs(s.b[2] - s.b[0]), l = Math.abs(s.b[3] - s.b[1]);

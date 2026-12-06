@@ -1,7 +1,7 @@
 /* 家具（机・椅子）の検出：線の集まりの切り出しと、辞書判定のつながりを見る */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectFurniture } from '../js/furndetect.js';
+import { detectFurniture, baseFurn } from '../js/furndetect.js';
 import { classifyCluster, classifySymbol } from '../js/symdict.js';
 
 const rect = (x, y, w, h) => [
@@ -112,9 +112,16 @@ test('通り芯の丸印（円＋中心の十字）は候補にならない', ()
   assert.equal(v.length, 0);
 });
 
-test('器具と重なる形は候補にならない（二重に出さない）', () => {
-  const v = verdicts(chairLines(0, 0), [{ b: [-0.05, -0.05, 0.55, 0.55] }]);
-  assert.equal(v.length, 0);
+test('器具と重なる形は今までの候補にならない（二重に出さない。fxdup の印で後ろに足すだけ）', () => {
+  const fu = detectFurniture(chairLines(0, 0), [{ b: [-0.05, -0.05, 0.55, 0.55] }]);
+  assert.equal(baseFurn(fu).length, 0);
+  assert.ok(fu.length >= 1 && fu.every(c => c.fxdup));
+});
+
+test('机と椅子がくっついて家具の大きさを超えた物は、長い線を外して分け直す', () => {
+  const segs = [...rect(0, 0, 2.4, 3.0), ...chairLines(2.4, 0)];   /* 机の角と椅子の角が同じ点＝1つのかたまりになり、差し渡しが家具の大きさを超える */
+  const fu = detectFurniture(segs, []);
+  assert.ok(fu.some(c => c.split && c.short >= 400 && c.short <= 700));
 });
 
 test('机と椅子が並ぶ場面で、それぞれ別に拾える', () => {

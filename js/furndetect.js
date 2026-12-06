@@ -67,11 +67,15 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   const pairOf = new Map(); /* seg -> [つながった端点数, 端点総数] */
   ends.forEach(e => { const a = pairOf.get(e.seg) || [0, 0]; a[1]++; if (e.pair) a[0]++; pairOf.set(e.seg, a); });
 
-  /* 大きすぎる集まり（400本超）は、机の継ぎ目・壁の長い線で椅子や机がつながってしまった物。前は丸ごと捨てていた。
+  /* 大きすぎる集まり（400本超、または家具の大きさを超える物）は、机の継ぎ目・壁の長い線で椅子や机がつながってしまった物。前は丸ごと捨てていた。
      1m 以上の長い線を外して、残りの線だけで端点の近さでつなぎ直し、分かれた小さい集まりを別の入れ物に足す（今までの候補は変えない） */
   const splitComps = [];
+  const tooBig = idxs => { if (idxs.length > 400) return true; if (idxs.length < 4) return false;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const i of idxs) { const s = S[i]; x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]); y0 = Math.min(y0, s[1], s[3]); y1 = Math.max(y1, s[1], s[3]); }
+    return Math.min(x1 - x0, y1 - y0) > 2.0 || Math.max(x1 - x0, y1 - y0) > 7.2; };   /* 机と椅子がくっついて家具の大きさを超えた物も分け直す（工場の図面の長机のまわりの椅子） */
   for (const idxs of comp.values()) {
-    if (idxs.length <= 400) continue;
+    if (!tooBig(idxs)) continue;
     const keep = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) < 1.0);
     if (keep.length < 3) continue;
     const sp = new Map(keep.map(i => [i, i]));
@@ -93,7 +97,7 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     for (const i of keep) { const r = sf(i); let a = sub.get(r); if (!a) { a = []; sub.set(r, a); } a.push(i); }
     for (const a of sub.values()) if (a.length >= 3 && a.length <= 400) splitComps.push(a);
   }
-  const cands = [], doorCands = [], splitCands = [];
+  const cands = [], doorCands = [], splitCands = [], dupCands = [];
   const compList = [...comp.values(), ...splitComps.map(a => Object.assign(a, { split: true }))];
   let capped = false; /* 今までどおり、候補が 800 に達したら普通の集まりは見ない */
   for (const idxs of compList) {
@@ -145,7 +149,6 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       const area = w * h, iou = (ix * iy) / (area + (fx1 - fx0) * (fy1 - fy0) - ix * iy || 1);
       if (iou > 0.35) { dup = true; break; }
     }
-    if (dup) continue;
     /* ドア（扉の線＋開く円弧）の近くは椅子などと間違えやすいので出さない。ただし、ブースの便器・SK も必ずドアのそばに
        あるので、ドアのそばでも、かたまりの線がドアの部品（開く円弧の上・吊り元から出る扉の板）でできていない物は残す
        （大天の図面で、ブースの洋便器・掃除流しを落としていた。かつが確かめた・2026-11-30） */
@@ -161,7 +164,10 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     if (doorNear) continue;
     /* ドアのそば（ドアの部品ではない）のかたまりは、前は出していなかった。今までの候補（並び・数・倍率の推定・一覧）を
        変えないよう、別の入れ物に分けて、いちばん後ろに「door」の印を付けて足す（器具への昇格だけが使う） */
-    const into = idxs.split ? splitCands : doorSide ? doorCands : cands;
+    /* 器具と重なるかたまり：前は捨てていた。器具の方が「器具ではない」に直された時（椅子を便器・洗面台と拾っていた等）に
+       家具として出せるよう、印（fxdup）を付けていちばん後ろに足す。家具の一覧には、重なる器具が「器具ではない」の時だけ出す（project.js の symList） */
+    if (dup && dupCands.length >= 200) continue;
+    const into = dup ? dupCands : idxs.split ? splitCands : doorSide ? doorCands : cands;
     into.push({
       b: [q3(x0), q3(y0), q3(x1), q3(y1)],
       short: Math.round(short * 1000), long: Math.round(long * 1000),
@@ -245,8 +251,8 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   /* ドアのそばの候補は印（door）を付けて後ろに足す。今までの候補の並び・数は変えない */
   /* 排水口の数（drain）は、器具への昇格（SK）にだけ使う。8本以上の時だけ覚える（今までの候補の中身は変えない） */
   const withDrain = c => { const n = drainOf(c); return n >= 8 ? { ...c, drain: n } : c; };
-  return [...finish(cands).slice(0, 500).map(withDrain), ...finish(splitCands).map(c => withDrain({ ...c, split: true })), ...finish(doorCands).map(c => withDrain({ ...c, door: true }))];
+  return [...finish(cands).slice(0, 500).map(withDrain), ...finish(splitCands).map(c => withDrain({ ...c, split: true })), ...finish(doorCands).map(c => withDrain({ ...c, door: true })), ...finish(dupCands).map(c => ({ ...c, fxdup: true }))];
 }
 
 /* 今までどおりの家具の候補（ドアのそばの物を除く）。器具への昇格以外は、こちらを使う */
-export const baseFurn = fu => (fu || []).filter(c => !(c && c.door));
+export const baseFurn = fu => (fu || []).filter(c => !(c && (c.door || c.fxdup)));

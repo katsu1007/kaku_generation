@@ -459,7 +459,7 @@ export function symList(d) {
   /* 抽出強化ステップ1・層Aの材料（reader2 の frame 解析）。無い図面では層Aは効かない */
   const analysis = (d && d.analysis) || null;
   const c = symCache.get(d), fsig = fx.map(x => x ? `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}` : '').join(',');
-  if (c && c.from === fx && c.fsig === fsig && c.fu === fu && c.ver === symVer && c.zsig === zsig && c.faces === faces && c.src2 === src2 && c.ss === ss && c.plan === plan && c.ana === analysis) return c.list;
+  if (c && c.from === fx && c.fsig === fsig && c.fu === fu && c.ver === symVer && c.zsig === zsig && c.faces === faces && c.src2 === src2 && c.ss === ss && c.plan === plan && c.ana === analysis && c.rv === (d.review || null)) return c.list;
   const mine = userSyms();
   /* 器具の形の特徴：読み込み時に付け足した物（x.sf）を使う。無い図面（この機能より
    * 前に保存した案件）は plan の線からその場で取り出す。器具のレイヤーがグループから
@@ -502,7 +502,8 @@ export function symList(d) {
   const bareFlags = bareClusterFlags(fu, (src2 && src2.texts) || []);
   const poolBoxes = [...fx.map(x => x && x.b), ...fu.map(x => x && x.b)].filter(Boolean);
   const exclFlags = nonObjectFlags(fu, (src2 && src2.texts) || [], poolBoxes);
-  const baseFu = fu.map((x, j) => (x && x.b) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
+  /* 器具と重なるかたまり（fxdup）は、ここでは判定しない（下で、重なる器具が「器具ではない」の時だけ出す。今までの候補の文脈は変えない） */
+  const baseFu = fu.map((x, j) => (x && x.b && !x.fxdup) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
   let ctxs = [];
   try { ctxs = buildChairContexts(fu, baseFu, { zones: d.zones || [], faces, fixtures: fx, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { ctxs = []; }
   const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && x.how === 'promote' && x.t !== 'other').map(x => bkey(x.b)));
@@ -519,7 +520,30 @@ export function symList(d) {
    * 「類似（要確認）」に落とす。照明の丸＋十字が小便器の寸法に入るなど、形だけでは分けられないため。自分の辞書で教えた物は落とさない */
   list.forEach(s => { if (!s.b || s.mine || s.verdict !== 'hit') return; const why = nonPlanAt(d, (s.b[0] + s.b[2]) / 2, (s.b[1] + s.b[3]) / 2);
     if (why) { s.verdict = 'near'; s.gate = `平面ではない図のため形の判定を保留（${why}）`; } });
-  symCache.set(d, { from: fx, fsig, fu, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, list });
+  symCache.set(d, { from: fx, fsig, fu, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, rv: d.review || null, list });
+  /* 器具と重なるかたまり（js/furndetect.js の fxdup）：重なる器具が全部「器具ではない」（種類の直し・人の却下）の時だけ、家具として出す
+     （椅子を便器・洗面台と拾っていた所。工場の図面の長机のまわりの椅子など）。種類の直しはこの一覧の器具側だけを使うので、
+     先にここまでの一覧を覚えてから呼ぶ（同じ配列に足すので、種類の直しの覚えもそのまま使える） */
+  if (fu.some(x => x && x.fxdup)) { try {
+    const TF = typeFixMap(d), R = d.review;
+    const dead = k => { const rec = fxDecision(R, k); if (rec && rec.d === 'reject') return true; if (rec && rec.d === 'adopt' && rec.t) return rec.t === 'other'; return shownFixType(TF, fx[k], k) === 'other'; };
+    const over = (b, f) => { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+      return cx >= Math.min(f[0], f[2]) - 0.06 && cx <= Math.max(f[0], f[2]) + 0.06 && cy >= Math.min(f[1], f[3]) - 0.06 && cy <= Math.max(f[1], f[3]) + 0.06; };
+    const live = fx.filter((x, k) => x && x.b && !dead(k));
+    const js = [];
+    fu.forEach((x, j) => { if (!x || !x.b || !x.fxdup || exclFlags[j]) return;
+      const hit = fx.map((f, k) => (f && f.b && over(x.b, f.b)) ? k : -1).filter(k => k >= 0);
+      if (hit.length && hit.every(dead)) js.push(j); });
+    if (js.length) {
+      const base2 = fu.map((x, j) => (x && x.b && (!x.fxdup || js.includes(j))) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
+      let c2 = []; try { c2 = buildChairContexts(fu, base2, { zones: d.zones || [], faces, fixtures: live, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { c2 = []; }
+      js.forEach(j => { const x = fu[j], r = c2[j] ? classifyCluster(x, mine, c2[j], scale, bareFlags[j]) : base2[j];
+        if (!r || r.verdict === 'unknown') return;
+        const s = { k: 10000 + j, b: x.b, t: null, furn: true, ...r, learnFeat: slimSymFeat(x) };
+        if (s.verdict === 'hit' && !s.mine) { const why = nonPlanAt(d, (s.b[0] + s.b[2]) / 2, (s.b[1] + s.b[3]) / 2); if (why) { s.verdict = 'near'; s.gate = `平面ではない図のため形の判定を保留（${why}）`; } }
+        list.push(s); });
+    }
+  } catch (e) { console.warn('器具と重なる家具の判定に失敗', e); } }
   return list;
 }
 /* 器具のタイプ補正（js/typefix.js）：保存してある器具の種類は変えず、辞書の判定と
@@ -2158,7 +2182,7 @@ function stepRooms(ctx) {
             /* 自分の辞書は使わない（端末ごとに器具の数が変わらないように。上げるかどうかは図面だけで決める） */
             const mine = [], ssP = symScaleFor(p.drawing), scP = (ssP && ssP.factor > 0) ? ssP.factor : 1;
             const bfP = bareClusterFlags(fu, (p.drawing.src2 && p.drawing.src2.texts) || []);
-            const baseP = fu.map((x, j) => (x && x.b) ? classifyCluster(x, mine, null, scP, bfP[j]) : null);
+            const baseP = fu.map((x, j) => (x && x.b && !x.fxdup) ? classifyCluster(x, mine, null, scP, bfP[j]) : null);
             const prom = promoteFixtures({ clusters: fu, verdicts: baseP, zones: p.drawing.zones || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], scale: scP });
             if (prom.length) {
               prom.forEach(pm => { fu[pm.j].promoted = true; });
