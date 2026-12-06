@@ -3,6 +3,7 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import * as undoer from './undo.js';
 import { DEFAULTS } from './calc.js';
+import { normCodes } from './hinban.js';
 import { BUILTIN_ITEMS, CATEGORIES } from './master-data.js';
 import { icon, esc, toast, showError, $ } from './ui.js';
 
@@ -14,6 +15,7 @@ export const state = {
   settings: {},
   company: {},
   priceOverrides: {},
+  codeOverrides: {},
   customItems: [],
   route: { name: 'home' }
 };
@@ -24,10 +26,17 @@ const SETTINGS0 = { theme: 'dark', ...DEFAULTS, overheadPct: 0, profitPct: 0, gr
 export const opts = () => ({ ...DEFAULTS, ...pick(state.settings, Object.keys(DEFAULTS)) });
 const pick = (o, ks) => Object.fromEntries(ks.filter(k => o[k] !== '' && o[k] != null).map(k => [k, Number(o[k])]));
 
-/* 単価マスター（最初からある品目＋自分で足した品目、単価の変更を反映） */
+/* 単価マスター（最初からある品目＋自分で足した品目、単価の変更と品番を反映） */
 export function masterItems() {
   return [
-    ...BUILTIN_ITEMS.map(i => (state.priceOverrides[i.id] != null ? { ...i, price: Number(state.priceOverrides[i.id]), changed: true } : i)),
+    ...BUILTIN_ITEMS.map(i => {
+      const o = {};
+      if (state.priceOverrides[i.id] != null) { o.price = Number(state.priceOverrides[i.id]); o.changed = true; }
+      /* 品番は複数持てる（保存は文字列＝昔の形でも配列でもよい。読む時にそろえる） */
+      const cl = normCodes(state.codeOverrides[i.id]);
+      if (cl.length) { o.codes = cl; o.code = cl[0]; }
+      return Object.keys(o).length ? { ...i, ...o } : i;
+    }),
     ...state.customItems.map(i => ({ ...i, custom: true }))
   ];
 }
@@ -123,7 +132,7 @@ export async function saveSettings() {
   catch (e) { toast(e.message, { bad: true }); }
 }
 export async function saveKV(key, val) {
-  try { await store.setKV(key, val); if (['company', 'priceOverrides', 'customItems'].includes(key)) companySoon(); }
+  try { await store.setKV(key, val); if (['company', 'priceOverrides', 'codeOverrides', 'customItems'].includes(key)) companySoon(); }
   catch (e) { toast(e.message, { bad: true }); throw e; }
 }
 
@@ -233,6 +242,7 @@ export async function reload() {
   state.settings = { ...SETTINGS0, ...(await store.getKV('settings', {})) };
   state.company = await store.getKV('company', {});
   state.priceOverrides = await store.getKV('priceOverrides', {});
+  state.codeOverrides = await store.getKV('codeOverrides', {});
   state.customItems = await store.getKV('customItems', []);
 }
 

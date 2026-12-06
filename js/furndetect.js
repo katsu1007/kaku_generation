@@ -67,8 +67,37 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   const pairOf = new Map(); /* seg -> [つながった端点数, 端点総数] */
   ends.forEach(e => { const a = pairOf.get(e.seg) || [0, 0]; a[1]++; if (e.pair) a[0]++; pairOf.set(e.seg, a); });
 
-  const cands = [], doorCands = [];
+  /* 大きすぎる集まり（400本超）は、机の継ぎ目・壁の長い線で椅子や机がつながってしまった物。前は丸ごと捨てていた。
+     1m 以上の長い線を外して、残りの線だけで端点の近さでつなぎ直し、分かれた小さい集まりを別の入れ物に足す（今までの候補は変えない） */
+  const splitComps = [];
   for (const idxs of comp.values()) {
+    if (idxs.length <= 400) continue;
+    const keep = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) < 1.0);
+    if (keep.length < 3) continue;
+    const sp = new Map(keep.map(i => [i, i]));
+    const sf = a => { while (sp.get(a) !== a) { sp.set(a, sp.get(sp.get(a))); a = sp.get(a); } return a; };
+    const g2 = new Map();
+    for (const i of keep) {
+      const s = S[i];
+      for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) {
+        const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) {
+          for (const [ox, oy, oi] of g2.get(gx + ':' + gy) || []) {
+            if ((ox - x) ** 2 + (oy - y) ** 2 <= TOL * TOL) { const a = sf(i), b = sf(oi); if (a !== b) sp.set(a, b); }
+          }
+        }
+        const k = cx + ':' + cy; let arr = g2.get(k); if (!arr) { arr = []; g2.set(k, arr); } arr.push([x, y, i]);
+      }
+    }
+    const sub = new Map();
+    for (const i of keep) { const r = sf(i); let a = sub.get(r); if (!a) { a = []; sub.set(r, a); } a.push(i); }
+    for (const a of sub.values()) if (a.length >= 3 && a.length <= 400) splitComps.push(a);
+  }
+  const cands = [], doorCands = [], splitCands = [];
+  const compList = [...comp.values(), ...splitComps.map(a => Object.assign(a, { split: true }))];
+  let capped = false; /* 今までどおり、候補が 800 に達したら普通の集まりは見ない */
+  for (const idxs of compList) {
+    if (capped && !idxs.split) continue;
     if (idxs.length < 3 || idxs.length > 400) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0, shortLen = 0, paired = 0, endTotal = 0;
     const segLens = [];
@@ -132,7 +161,7 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     if (doorNear) continue;
     /* ドアのそば（ドアの部品ではない）のかたまりは、前は出していなかった。今までの候補（並び・数・倍率の推定・一覧）を
        変えないよう、別の入れ物に分けて、いちばん後ろに「door」の印を付けて足す（器具への昇格だけが使う） */
-    const into = doorSide ? doorCands : cands;
+    const into = idxs.split ? splitCands : doorSide ? doorCands : cands;
     into.push({
       b: [q3(x0), q3(y0), q3(x1), q3(y1)],
       short: Math.round(short * 1000), long: Math.round(long * 1000),
@@ -143,7 +172,8 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       cornerArc: len > 0 ? Math.round((cornerLen / len) * 1000) / 1000 : 0,
       medRel: long > 0 ? Math.round((medLen / long) * 1000) / 1000 : 0
     });
-    if (cands.length >= 800) break;
+    if (!idxs.split && cands.length >= 800) capped = true;
+    if (splitCands.length >= 300) break;
     if (doorSide && doorCands.length >= 200) doorCands.pop();
   }
 
@@ -215,7 +245,7 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   /* ドアのそばの候補は印（door）を付けて後ろに足す。今までの候補の並び・数は変えない */
   /* 排水口の数（drain）は、器具への昇格（SK）にだけ使う。8本以上の時だけ覚える（今までの候補の中身は変えない） */
   const withDrain = c => { const n = drainOf(c); return n >= 8 ? { ...c, drain: n } : c; };
-  return [...finish(cands).slice(0, 500).map(withDrain), ...finish(doorCands).map(c => withDrain({ ...c, door: true }))];
+  return [...finish(cands).slice(0, 500).map(withDrain), ...finish(splitCands).map(c => withDrain({ ...c, split: true })), ...finish(doorCands).map(c => withDrain({ ...c, door: true }))];
 }
 
 /* 今までどおりの家具の候補（ドアのそばの物を除く）。器具への昇格以外は、こちらを使う */
