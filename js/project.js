@@ -22,6 +22,7 @@ import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NA
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture, baseFurn } from './furndetect.js';
+import { tableSeats, labelRoles, deskQty } from './tableseat.js';
 import { detectSparseCandidates } from './sparsecand.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
@@ -503,14 +504,14 @@ export function symList(d) {
   const poolBoxes = [...fx.map(x => x && x.b), ...fu.map(x => x && x.b)].filter(Boolean);
   const exclFlags = nonObjectFlags(fu, (src2 && src2.texts) || [], poolBoxes);
   /* 器具と重なるかたまり（fxdup）は、ここでは判定しない（下で、重なる器具が「器具ではない」の時だけ出す。今までの候補の文脈は変えない） */
-  const baseFu = fu.map((x, j) => (x && x.b && !x.fxdup) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
+  const baseFu = fu.map((x, j) => (x && x.b && !x.fxdup && !x.sub) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
   let ctxs = [];
   try { ctxs = buildChairContexts(fu, baseFu, { zones: d.zones || [], faces, fixtures: fx, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { ctxs = []; }
   const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && x.how === 'promote' && x.t !== 'other').map(x => bkey(x.b)));
   fu.forEach((x, j) => {
     if (!x || !x.b) return;
     if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・「器具ではない」にされた時は家具側に戻す） */
-    if (x.door) return; /* ドアのそばのかたまり（器具への昇格の材料だけ。js/furndetect.js）は家具の一覧に出さない */
+    if (x.door || x.sub) return; /* 人の絵にくっついた机の天板（sub）は机と椅子の見分けだけが使う。ドアのそばのかたまり（器具への昇格の材料だけ。js/furndetect.js）は家具の一覧に出さない */
     if (exclFlags[j]) return; /* 層B：物ではない物は一覧に出さない */
     const r = ctxs[j] ? classifyCluster(x, mine, ctxs[j], scale, bareFlags[j]) : baseFu[j];
     if (!r || r.verdict === 'unknown') return; /* 家具の候補は「不明」を並べない（線の集まりは数が多く、判定できた物だけ出す） */
@@ -531,7 +532,7 @@ export function symList(d) {
       return cx >= Math.min(f[0], f[2]) - 0.06 && cx <= Math.max(f[0], f[2]) + 0.06 && cy >= Math.min(f[1], f[3]) - 0.06 && cy <= Math.max(f[1], f[3]) + 0.06; };
     const live = fx.filter((x, k) => x && x.b && !dead(k));
     const js = [];
-    fu.forEach((x, j) => { if (!x || !x.b || !x.fxdup || exclFlags[j]) return;
+    fu.forEach((x, j) => { if (!x || !x.b || !x.fxdup || x.sub || exclFlags[j]) return;
       const hit = fx.map((f, k) => (f && f.b && over(x.b, f.b)) ? k : -1).filter(k => k >= 0);
       if (hit.length && hit.every(dead)) js.push(j); });
     if (js.length) {
@@ -544,6 +545,37 @@ export function symList(d) {
         list.push(s); });
     }
   } catch (e) { console.warn('器具と重なる家具の判定に失敗', e); } }
+  /* 机・テーブルを「まわりの椅子」で見分ける（js/tableseat.js）。線4本の天板・斜めの机・人が座った椅子 */
+  try {
+    const TF = typeFixMap(d), R = d.review;
+    const dead = k => { const rec = fxDecision(R, k); if (rec && rec.d === 'reject') return true; if (rec && rec.d === 'adopt' && rec.t) return rec.t === 'other'; return shownFixType(TF, fx[k], k) === 'other'; };
+    const wet = fx.filter((x, k) => x && x.b && !dead(k)).map(x => x.b);
+    const inFx = b => { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+      return fx.some((f, k) => f && f.b && !dead(k) && cx >= Math.min(f.b[0], f.b[2]) - 0.06 && cx <= Math.max(f.b[0], f.b[2]) + 0.06 && cy >= Math.min(f.b[1], f.b[3]) - 0.06 && cy <= Math.max(f.b[1], f.b[3]) + 0.06); };
+    const labels = labelRoles(fu, (src2 && src2.texts) || []);
+    const roles = tableSeats(fu.map((x, j) => (x && x.b && !x.door && !x.sparse && !labels[j] && !(x.fxdup && inFx(x.b))) ? x : null), wet);
+    labels.forEach((l, j) => { if (l && !fu[j].sub && !fu[j].fxdup) roles[j] = l; });
+    if (roles.some(Boolean)) {
+      const byK = new Map(list.filter(s => s.furn).map(s => [s.k - 10000, s]));
+      const drop = new Set();
+      roles.forEach((role, j) => {
+        if (!role) return;
+        const x = fu[j], s = byK.get(j);
+        if (x.promoted && promoBox.has(bkey(x.b))) return;
+        if (s && s.mine) return;   /* 自分の辞書で教えた物はそのまま */
+        if (role === 'person' || role === 'drop') { if (s) drop.add(s); return; }   /* 人の絵（人が座った椅子）は椅子に数えない。高さの書き込みがある細長い物（低い間仕切り・棚）は机に数えない */
+        const category = role === 'desk' ? '机・デスク' : role === 'locker' ? 'ロッカー' : '椅子';
+        const t = { verdict: 'hit', category, context: role === 'locker' ? 'label' : 'table' };
+        { const why = nonPlanAt(d, (x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2); if (why) { t.verdict = 'near'; t.gate = `平面ではない図のため形の判定を保留（${why}）`; } }
+        if (s) Object.assign(s, t);
+        else list.push({ k: 10000 + j, b: x.b, t: null, furn: true, rawVerdict: 'unknown', score: 0.9, short: x.short, long: x.long, ...t, learnFeat: slimSymFeat(x) });
+      });
+      if (drop.size) for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
+    }
+    /* 机の台数：つながった天板の中の品番の数（js/tableseat.js の deskQty） */
+    const tx = (src2 && src2.texts) || [];
+    if (tx.length) list.forEach(s => { if (s.furn && s.category === '机・デスク' && fu[s.k - 10000]) { const q = deskQty(fu[s.k - 10000], tx); if (q > 1) s.qty = q; else delete s.qty; } });
+  } catch (e) { console.warn('机と椅子の見分けに失敗', e); }
   return list;
 }
 /* 器具のタイプ補正（js/typefix.js）：保存してある器具の種類は変えず、辞書の判定と
@@ -627,7 +659,7 @@ function symSummary(d, selK = -1) {
   const tfSpan = s => { if (s.gate) return `<span style="color:var(--warn)">（${esc(s.gate)}）</span>`; if (s.furn) return ''; const tf = TF[s.k]; if (!tf) return '';
     if (tf.shown) return `<span style="color:var(--warn)">（タイプ補正：${esc(FIX_NAMES[tf.shown] || tf.shown)}として表示。${esc(tf.reason)}）</span>`;
     if (tf.confirm) return `<span style="color:var(--warn)">（要確認：${esc(tf.reason)}）</span>`; return ''; };
-  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? '<span class="muted">（自分の辞書）</span>' : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
+  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? '<span class="muted">（自分の辞書）</span>' : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
   const mine = userSyms();
   const mineHtml = mine.length ? `<div style="margin-top:10px"><b class="small">自分の辞書（${mine.length}件）</b><div style="display:grid;gap:6px;margin-top:6px">${mine.map(u => `<div class="row" style="gap:6px"><span class="pill" style="border:1px solid ${SYM_VERDICTS.hit.color};color:${SYM_VERDICTS.hit.color}">${esc(u.name)}</span><span class="small muted">${u.short}×${u.long}mm</span>${u.feat ? '<span class="small muted">（形つき：寸法と形が合う物だけに当たります）</span>' : ''}<span class="spacer"></span><button class="btn sm" data-symedit="${u.id}">名前を直す</button><button class="btn sm ghost danger" data-symdel="${u.id}">消す</button></div>`).join('')}</div></div>` : '';
   return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">シンボルの判定（辞書）</b>
@@ -2182,7 +2214,7 @@ function stepRooms(ctx) {
             /* 自分の辞書は使わない（端末ごとに器具の数が変わらないように。上げるかどうかは図面だけで決める） */
             const mine = [], ssP = symScaleFor(p.drawing), scP = (ssP && ssP.factor > 0) ? ssP.factor : 1;
             const bfP = bareClusterFlags(fu, (p.drawing.src2 && p.drawing.src2.texts) || []);
-            const baseP = fu.map((x, j) => (x && x.b && !x.fxdup) ? classifyCluster(x, mine, null, scP, bfP[j]) : null);
+            const baseP = fu.map((x, j) => (x && x.b && !x.fxdup && !x.sub) ? classifyCluster(x, mine, null, scP, bfP[j]) : null);
             const prom = promoteFixtures({ clusters: fu, verdicts: baseP, zones: p.drawing.zones || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], scale: scP });
             if (prom.length) {
               prom.forEach(pm => { fu[pm.j].promoted = true; });

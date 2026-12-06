@@ -69,19 +69,18 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
 
   /* 大きすぎる集まり（400本超、または家具の大きさを超える物）は、机の継ぎ目・壁の長い線で椅子や机がつながってしまった物。前は丸ごと捨てていた。
      1m 以上の長い線を外して、残りの線だけで端点の近さでつなぎ直し、分かれた小さい集まりを別の入れ物に足す（今までの候補は変えない） */
-  const splitComps = [];
+  const splitComps = [], longComps = [];   /* longComps：今までの分け直しの並びを変えないよう、後ろに足す */
   const tooBig = idxs => { if (idxs.length > 400) return true; if (idxs.length < 4) return false;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const i of idxs) { const s = S[i]; x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]); y0 = Math.min(y0, s[1], s[3]); y1 = Math.max(y1, s[1], s[3]); }
     return Math.min(x1 - x0, y1 - y0) > 2.0 || Math.max(x1 - x0, y1 - y0) > 7.2; };   /* 机と椅子がくっついて家具の大きさを超えた物も分け直す（工場の図面の長机のまわりの椅子） */
-  for (const idxs of comp.values()) {
-    if (!tooBig(idxs)) continue;
-    const keep = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) < 1.0);
-    if (keep.length < 3) continue;
-    const sp = new Map(keep.map(i => [i, i]));
+  /* 線の番号の並びを、端点の近さ（TOL）でつなぎ直してかたまりに分ける */
+  const regroup = list => {
+    if (list.length < 3) return [];
+    const sp = new Map(list.map(i => [i, i]));
     const sf = a => { while (sp.get(a) !== a) { sp.set(a, sp.get(sp.get(a))); a = sp.get(a); } return a; };
     const g2 = new Map();
-    for (const i of keep) {
+    for (const i of list) {
       const s = S[i];
       for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) {
         const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
@@ -94,11 +93,34 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       }
     }
     const sub = new Map();
-    for (const i of keep) { const r = sf(i); let a = sub.get(r); if (!a) { a = []; sub.set(r, a); } a.push(i); }
-    for (const a of sub.values()) if (a.length >= 3 && a.length <= 400) splitComps.push(a);
+    for (const i of list) { const r = sf(i); let a = sub.get(r); if (!a) { a = []; sub.set(r, a); } a.push(i); }
+    return [...sub.values()];
+  };
+  for (const idxs of comp.values()) {
+    if (!tooBig(idxs)) continue;
+    const keep = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) < 1.0);
+    for (const a of regroup(keep)) if (a.length >= 3 && a.length <= 400) splitComps.push(a);
+    /* 外した長い線だけでできる形（椅子に囲まれた長机・テーブルの天板）も候補にする。
+       壁まで入った大きい集まり（400本超）からは出さない（部屋の輪郭を机と見ないように） */
+    if (idxs.length <= 400) {
+      const longs = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) >= 1.0);
+      for (const a of regroup(longs)) if (a.length >= 3 && a.length <= 40) longComps.push(a);
+    }
+  }
+  /* 人の絵などの細かい形にくっついた四角（人が向かう机の天板）：35cm 以上の直線 4 本が端どうしでつながって閉じた物を取り出す。
+     家具の一覧には出さず（印 sub）、机と椅子の見分け（js/tableseat.js）だけが使う */
+  const subComps = [];
+  for (const idxs of comp.values()) {
+    if (idxs.length < 200 || idxs.length > 400) continue;   /* 人の絵は線が多い（200 本以上）。椅子の座面の四角を拾わないように */
+    const lg = idxs.filter(i => Math.hypot(S[i][2] - S[i][0], S[i][3] - S[i][1]) >= 0.35);
+    for (const a of regroup(lg)) {
+      if (a.length !== 4) continue;
+      const ends = a.flatMap(i => [[S[i][0], S[i][1]], [S[i][2], S[i][3]]]);
+      if (ends.every(([x, y], k) => ends.some(([u, v], m) => m !== k && Math.floor(m / 2) !== Math.floor(k / 2) && (u - x) ** 2 + (v - y) ** 2 <= TOL * TOL))) subComps.push(a);
+    }
   }
   const cands = [], doorCands = [], splitCands = [], dupCands = [];
-  const compList = [...comp.values(), ...splitComps.map(a => Object.assign(a, { split: true }))];
+  const compList = [...comp.values(), ...[...splitComps, ...longComps].map(a => Object.assign(a, { split: true })), ...subComps.map(a => Object.assign(a, { split: true, sub: true }))];
   let capped = false; /* 今までどおり、候補が 800 に達したら普通の集まりは見ない */
   for (const idxs of compList) {
     if (capped && !idxs.split) continue;
@@ -120,20 +142,55 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
      * 線の粗さ（medRel）：中央値が長辺の半分を超える形は「数本の長い直線だけ」で、
      * 曲線を多数の短い線で近似する衛生器具の記号ではあり得ない（実測：小便器 0.008 前後、
      * 誤認された通り芯印などは 0.8〜1.0）。実測の記録は work/symdict/FEATURE_HUNT_2026-11-29.md */
+    const w = x1 - x0, h = y1 - y0;
+    let short = Math.min(w, h), long = Math.max(w, h), rot = 0, of = null;
+    /* 斜めに置いた物（机・椅子）：向きをそろえてから大きさと形を測る（かつの方針「縮尺・回転を合わせて辞書と照らす」）。
+       端点を 1° ずつ回して、外の四角がいちばん小さくなる向きを取る。縦横の向きより 6% 以上小さい時だけ使う */
+    if (idxs.length <= 400 && w > 0 && h > 0 && len > 0 && shortLen / len <= 0.3) {   /* 丸みの多い形（椅子など）は回すと外の四角が小さく見えるので、直線でできた形（机・テーブル）だけ */
+      let best = w * h, bf = null;
+      for (let a = 1; a < 90; a++) {
+        const t = a * Math.PI / 180, c = Math.cos(t), sn = Math.sin(t);
+        let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+        for (const i of idxs) { const s = S[i];
+          for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) { const u = x * c + y * sn, v = -x * sn + y * c; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; } }
+        const ar = (u1 - u0) * (v1 - v0);
+        if (ar < best) { best = ar; bf = { a, c, sn, u0, u1, v0, v1 }; }
+      }
+      /* 回した向きに沿う線（±3°）が長さの 8 割以上ある時だけ（斜めの壁と縦横の線が混ざった集まりを机と見ないように） */
+      if (bf && best < w * h * 0.94) { let al = 0;
+        for (const i of idxs) { const s = S[i], L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (!L) continue;
+          const d = ((Math.atan2(s[3] - s[1], s[2] - s[0]) * 180 / Math.PI - bf.a) % 90 + 90) % 90; if (d <= 3 || d >= 87) al += L; }
+        if (al < len * 0.8) bf = null; }
+      /* 回すと極端に細長くなる物（斜めの壁の2本線）は回さない（縦横の大きさのまま＝家具の大きさに入らない） */
+      if (bf && best < w * h * 0.94) { const s2 = Math.min(bf.u1 - bf.u0, bf.v1 - bf.v0), l2 = Math.max(bf.u1 - bf.u0, bf.v1 - bf.v0);
+        if (l2 <= s2 * 6) { of = bf; rot = bf.a; short = s2; long = l2; } }
+    }
+    /* 測る向きの座標（斜めの時は回した座標、縦横の時はそのまま）。0〜1 に直す */
+    const toUV = of ? (x, y) => [((x * of.c + y * of.sn) - of.u0) / (of.u1 - of.u0), ((-x * of.sn + y * of.c) - of.v0) / (of.v1 - of.v0)]
+                    : (x, y) => [(x - x0) / w, (y - y0) / h];
+    /* 外まわりの線（rim）：外の四角の4辺の上（2cm 以内・平行）に乗る線の長さ ÷ 周り。四角の天板なら 1 前後（島の机のように中に仕切りがあっても） */
+    let rimLen = 0;
+    {
+      const sw = of ? (of.u1 - of.u0) : w, sh = of ? (of.v1 - of.v0) : h;
+      for (const i of idxs) { const s = S[i];
+        const [ua, va] = toUV(s[0], s[1]), [ub, vb] = toUV(s[2], s[3]);
+        const eu = 0.02 / (sw || 1), ev = 0.02 / (sh || 1);
+        const onV = (Math.abs(ua) <= eu && Math.abs(ub) <= eu) || (Math.abs(ua - 1) <= eu && Math.abs(ub - 1) <= eu);
+        const onH = (Math.abs(va) <= ev && Math.abs(vb) <= ev) || (Math.abs(va - 1) <= ev && Math.abs(vb - 1) <= ev);
+        if (onV) rimLen += Math.abs(vb - va) * sh; else if (onH) rimLen += Math.abs(ub - ua) * sw; }
+    }
     let cornerLen = 0;
     {
-      const bw = x1 - x0, bh = y1 - y0;
       let k = 0;
       for (const i of idxs) {
         const s = S[i], L = segLens[k++];
-        if (L >= SHORT_SEG || !(bw > 0) || !(bh > 0)) continue;
-        const u = ((s[0] + s[2]) / 2 - x0) / bw, v = ((s[1] + s[3]) / 2 - y0) / bh;
+        if (L >= SHORT_SEG || !(w > 0) || !(h > 0)) continue;
+        const [u, v] = toUV((s[0] + s[2]) / 2, (s[1] + s[3]) / 2);
         if ((u < 0.25 || u > 0.75) && (v < 0.25 || v > 0.75)) cornerLen += L;
       }
     }
     segLens.sort((a, b) => a - b);
     const medLen = segLens.length ? segLens[Math.floor(segLens.length / 2)] : 0;
-    const w = x1 - x0, h = y1 - y0, short = Math.min(w, h), long = Math.max(w, h);
     if (short < 0.28 || short > 2.0 || long < 0.28 || long > 7.2) continue;
     const pairRatio = endTotal ? paired / endTotal : 0;
     if (pairRatio < 0.5) continue; /* 端点が半分もつながっていない形は、ばらけた線の集まりと見る */
@@ -174,9 +231,11 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       arcShare: len > 0 ? Math.round(Math.min(1, shortLen / len) * 100) / 100 : 0,
       closed: pairRatio >= 0.75,
       pairRatio: Math.round(pairRatio * 100) / 100,
-      dividers: 0, inner: 0, cross: false, n: idxs.length, members: new Set(idxs),
+      dividers: 0, inner: 0, cross: false, n: idxs.length, members: new Set(idxs), rot, of, sub: !!idxs.sub,
       cornerArc: len > 0 ? Math.round((cornerLen / len) * 1000) / 1000 : 0,
-      medRel: long > 0 ? Math.round((medLen / long) * 1000) / 1000 : 0
+      medRel: long > 0 ? Math.round((medLen / long) * 1000) / 1000 : 0,
+      fill: Math.round(len / (2 * (short + long)) * 100) / 100,   /* 線の長さの合計 ÷ 外の四角の周り（四角の天板なら 1 前後） */
+      rim: Math.round(Math.min(1, rimLen / (2 * (short + long))) * 100) / 100
     });
     if (!idxs.split && cands.length >= 800) capped = true;
     if (splitCands.length >= 300) break;
@@ -199,6 +258,8 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
     }
     return n;
   };
+  /* 斜めの物の外の四角の4つの角（図面の座標・m） */
+  const obox = o => [[o.u0, o.v0], [o.u1, o.v0], [o.u1, o.v1], [o.u0, o.v1]].map(([u, v]) => [q3(u * o.c - v * o.sn), q3(u * o.sn + v * o.c)]);
   const finish = cands => {
   if (cands.length) {
     const inset = 0.02;
@@ -207,6 +268,12 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
       for (const c of cands) {
         if (mx < c.b[0] || mx > c.b[2] || my < c.b[1] || my > c.b[3]) continue;
+        if (c.of) { /* 斜めの物：回した座標で、外の四角の中にすっぽり入る線を数える（十字の印は縦横の物だけで見る） */
+          const o = c.of, ins = (x, y) => { const u = x * o.c + y * o.sn, v = -x * o.sn + y * o.c; return u > o.u0 + inset && u < o.u1 - inset && v > o.v0 + inset && v < o.v1 - inset; };
+          if (!(ins(s[0], s[1]) && ins(s[2], s[3]))) continue;
+          if (c.members.has(i)) c.inner++; else c.dividers++;
+          continue;
+        }
         const inside = s[0] > c.b[0] + inset && s[0] < c.b[2] - inset && s[2] > c.b[0] + inset && s[2] < c.b[2] - inset &&
                        s[1] > c.b[1] + inset && s[1] < c.b[3] - inset && s[3] > c.b[1] + inset && s[3] < c.b[3] - inset;
         if (!inside) continue;
@@ -232,12 +299,14 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
       const tinyMax = (c.short / 1000) * 0.02;
       const ccx = (c.b[0] + c.b[2]) / 2, ccy = (c.b[1] + c.b[3]) / 2;
       const hw = (c.b[2] - c.b[0]) * 0.25, hh = (c.b[3] - c.b[1]) * 0.25;
+      const o = c.of;
       let ct = 0;
       for (const i of c.members) {
         const s = S[i];
         if (Math.hypot(s[2] - s[0], s[3] - s[1]) > tinyMax) continue;
         const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
-        if (Math.abs(mx - ccx) <= hw && Math.abs(my - ccy) <= hh) ct++;
+        if (o) { const u = ((mx * o.c + my * o.sn) - o.u0) / (o.u1 - o.u0), v = ((-mx * o.sn + my * o.c) - o.v0) / (o.v1 - o.v0); if (Math.abs(u - 0.5) <= 0.25 && Math.abs(v - 0.5) <= 0.25) ct++; }
+        else if (Math.abs(mx - ccx) <= hw && Math.abs(my - ccy) <= hh) ct++;
       }
       c.coreTiny = ct;
       delete c.members;
@@ -246,7 +315,7 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
 
   /* 円だけの形（通り芯の丸印・丸い記号）は、内側に自分の線が無い・中心に十字がある場合は家具と見ない */
   return cands.filter(c => !(c.arcShare >= 0.85 && c.inner === 0) && !(c.cross && c.arcShare >= 0.6))
-    .map(c => ({ b: c.b, short: c.short, long: c.long, arcShare: c.arcShare, closed: c.closed, dividers: c.dividers, n: c.n, coreTiny: c.coreTiny || 0, cornerArc: c.cornerArc || 0, medRel: c.medRel || 0 }));
+    .map(c => ({ b: c.b, short: c.short, long: c.long, arcShare: c.arcShare, closed: c.closed, dividers: c.dividers, n: c.n, coreTiny: c.coreTiny || 0, cornerArc: c.cornerArc || 0, medRel: c.medRel || 0, fill: c.fill, rim: c.rim, ...(c.sub ? { sub: true } : {}), ...(c.of ? { rot: c.rot, ob: obox(c.of) } : {}) }));
   };
   /* ドアのそばの候補は印（door）を付けて後ろに足す。今までの候補の並び・数は変えない */
   /* 排水口の数（drain）は、器具への昇格（SK）にだけ使う。8本以上の時だけ覚える（今までの候補の中身は変えない） */
@@ -255,4 +324,4 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
 }
 
 /* 今までどおりの家具の候補（ドアのそばの物を除く）。器具への昇格以外は、こちらを使う */
-export const baseFurn = fu => (fu || []).filter(c => !(c && (c.door || c.fxdup)));
+export const baseFurn = fu => (fu || []).filter(c => !(c && (c.door || c.fxdup || c.sub)));
