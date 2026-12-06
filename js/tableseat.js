@@ -28,6 +28,11 @@ const holds = (a, b) => a[0] <= b[0] + 0.02 && a[1] <= b[1] + 0.02 && a[2] >= b[
 export function isSeatedPerson(x) {
   return !!(x && x.b && !x.door && isPerson(x) && (x.arcShare || 0) >= 0.5 && x.short >= 330 && x.short <= 900 && x.long <= 1200);
 }
+/* 1人がけのソファ・ラウンジチェア：ほぼ正方形 75〜100cm・曲線が半分くらい・線が多い・外の四角に線が少ない（四角い物ではない） */
+export function isArmchair(x) {
+  return !!(x && x.b && !x.door && x.closed && x.short >= 750 && x.short <= 1000 && x.long <= x.short * 1.2
+    && (x.arcShare || 0) >= 0.45 && (x.arcShare || 0) <= 0.8 && x.n >= 80 && (x.rim == null || x.rim <= 0.3));
+}
 export function tableSeats(clusters, wetBoxes = []) {
   const out = new Array((clusters || []).length).fill(null);
   if (!clusters || !clusters.length) return out;

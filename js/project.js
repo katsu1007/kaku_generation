@@ -22,7 +22,7 @@ import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NA
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture, baseFurn } from './furndetect.js';
-import { tableSeats, labelRoles, deskQty } from './tableseat.js';
+import { tableSeats, labelRoles, deskQty, isArmchair } from './tableseat.js';
 import { detectSparseCandidates } from './sparsecand.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
@@ -552,9 +552,12 @@ export function symList(d) {
     const wet = fx.filter((x, k) => x && x.b && !dead(k)).map(x => x.b);
     const inFx = b => { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
       return fx.some((f, k) => f && f.b && !dead(k) && cx >= Math.min(f.b[0], f.b[2]) - 0.06 && cx <= Math.max(f.b[0], f.b[2]) + 0.06 && cy >= Math.min(f.b[1], f.b[3]) - 0.06 && cy <= Math.max(f.b[1], f.b[3]) + 0.06); };
+    const boxGap = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3]));
     const labels = labelRoles(fu, (src2 && src2.texts) || []);
     const roles = tableSeats(fu.map((x, j) => (x && x.b && !x.door && !x.sparse && !labels[j] && !(x.fxdup && inFx(x.b))) ? x : null), wet);
     labels.forEach((l, j) => { if (l && !fu[j].sub && !fu[j].fxdup) roles[j] = l; });
+    /* 1人がけの椅子（机の無いラウンジ）：役が付かず、水まわりの器具から 1m 以上離れている物 */
+    fu.forEach((x, j) => { if (!roles[j] && !labels[j] && x && !x.sub && !x.fxdup && !x.sparse && isArmchair(x) && !wet.some(w => boxGap(x.b, w) <= 1.0)) roles[j] = 'chair'; });
     if (roles.some(Boolean)) {
       const byK = new Map(list.filter(s => s.furn).map(s => [s.k - 10000, s]));
       const drop = new Set();
@@ -570,6 +573,9 @@ export function symList(d) {
         if (s) Object.assign(s, t);
         else list.push({ k: 10000 + j, b: x.b, t: null, furn: true, rawVerdict: 'unknown', score: 0.9, short: x.short, long: x.long, ...t, learnFeat: slimSymFeat(x) });
       });
+      /* 1人がけの椅子の中に別の候補（座面だけ）が出ている時は、外の形の1つだけにする */
+      roles.forEach((role, j) => { if (role !== 'chair' || !isArmchair(fu[j])) return; const B = fu[j].b;
+        list.forEach(o => { if (o.furn && o.k !== 10000 + j && !roles[o.k - 10000] && o.b[0] >= B[0] - 0.02 && o.b[1] >= B[1] - 0.02 && o.b[2] <= B[2] + 0.02 && o.b[3] <= B[3] + 0.02) drop.add(o); }); });
       if (drop.size) for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
     }
     /* 机の台数：つながった天板の中の品番の数（js/tableseat.js の deskQty） */
