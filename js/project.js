@@ -11,6 +11,7 @@ import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
 import { mergeOpen } from './openmerge.js';
 import { snapFaces } from './polysnap.js';
+import { outsideFaces } from './outside.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2137,6 +2138,13 @@ function stepRooms(ctx) {
           const sg = p.drawing.plan.segs || [];
           const S = snapFaces(p.drawing.plan.faces, sg); if (S.n) { p.drawing.plan = { ...p.drawing.plan, faces: S.faces }; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('区画の形を線に沿わせられませんでした', e2); } }
+        /* 建物の外の区画（図枠の内側の大きい区画・外壁の外の帯）を「区画ではない」にする（js/outside.js。かつ「外も区画になってるのやめたい」）。
+         * 名前・器具・ドアのある区画はしない。人が「元に戻す」で戻せる */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const s2 = p.drawing.src2 || {};
+          const O = outsideFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], fixtures: p.drawing.fixtures || [], doors: s2.doors || [] });
+          if (O.length) { const off = { ...(p.drawing.faceOff || {}) }; O.forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
+        } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
          * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、
