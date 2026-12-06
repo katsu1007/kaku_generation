@@ -79,6 +79,10 @@ with sync_playwright() as p:
   xy=pg.evaluate("""(b)=>{const s=document.querySelector('.wk-view svg.pv');const pt=s.createSVGPoint();pt.x=b[0];pt.y=-b[1];const m=s.querySelector('g').getScreenCTM();const r=pt.matrixTransform(m);return [r.x,r.y]}""",seg)
   pg.mouse.click(xy[0],xy[1]);pg.wait_for_timeout(300)
   ok(pg.locator('.wk-panel [data-wk=wadd]').count()==1,'壁の線をタップして選べる')
+  # 何部屋かにまたがる長い線（ブースの裏の壁など）は、どの部屋か決めずに空にしてある。その時は人が選ぶ
+  if pg.input_value('.wk-panel [data-wf=room]')=='':
+    rid=pg.evaluate("async()=>{const a=await import('./js/app.js');return a.state.projects.find(x=>x.id==='%s').rooms[0].id}"%pid)
+    pg.select_option('.wk-panel [data-wf=room]',value=rid);pg.wait_for_timeout(200)
   pg.select_option('.wk-panel [data-wf=fin]',index=2);pg.click('.wk-panel [data-wk=wadd]');pg.wait_for_timeout(400)
   st=pg.evaluate("async()=>{const a=await import('./js/app.js');const p=a.state.projects.find(x=>x.id==='%s');return {w:(p.drawing.walls||[]).length,off:p.rooms.filter(r=>r.wallOff&&r.wallOff.fin>0).length,l:p.lines.filter(l=>l.fromDemo).length}}"%pid)
   ok(st['w']==1 and st['off']==1 and st['l']>=1,f'壁1面の仕上げが入り、部屋の壁から引かれる（{st}）')

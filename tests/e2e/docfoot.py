@@ -5,7 +5,7 @@ import os
 os.makedirs('tests/e2e/shots', exist_ok=True)
 U='http://localhost:8765/'
 with sync_playwright() as p:
-    b=p.chromium.launch()
+    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
     pg=b.new_page(viewport={'width':390,'height':844},device_scale_factor=2,is_mobile=True,has_touch=True,accept_downloads=True)
     errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
     pg.goto(U);pg.wait_for_timeout(800)

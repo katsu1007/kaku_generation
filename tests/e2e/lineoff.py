@@ -45,8 +45,9 @@ with sync_playwright() as p:
   def tap(x,y):
     q=pg.evaluate(f"()=>{{const svg=document.querySelector('svg.pv');const pt=svg.createSVGPoint();pt.x={x};pt.y={-y};const g=svg.querySelector('g')||svg;const m=g.getScreenCTM();const r=pt.matrixTransform(m);return [r.x,r.y]}}")
     pg.mouse.click(q[0],q[1]);pg.wait_for_timeout(250)
+  pg.evaluate("()=>document.querySelector('svg.pv').scrollIntoView({block:'center'})");pg.wait_for_timeout(300)
   tap(cx-1,cy-1);tap(cx+1,cy+1)
   room1=pg.evaluate("async()=>{const a=await import('./js/app.js');const p=a.state.projects[0],r=p.rooms[0];return r&&{a:r.area,p:r.perim,out:r.out,z:(p.drawing.outZones||[]).length}}")
   print('部屋',room0,'→',room1)
-  ok(room0 and room1 and room1['z']==1 and room1['out'] and abs(room0['a']-room1['a']-room1['out']['area'])<0.05 and 3.5<room1['out']['area']<=4.01,'工事対象外の範囲の広さ（約4㎡）が部屋の床から引かれる')
+  ok(room0 and room1 and room1['z']==1 and room1['out'] and abs(room0['a']-room1['a']-room1['out']['area'])<0.05 and 1<room1['out']['area']<=4.01,'工事対象外の範囲の広さ（角は線に吸い付くので 4㎡ 以下）が部屋の床から引かれる')
   print(errs or 'no errors');b.close()
