@@ -29,7 +29,7 @@ import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
 import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
 import { createShapeIndex } from './fixshape.js';
-import { planPropagation, outlinePoints } from './fixpropagate.js';
+import { planPropagation, outlinePoints, outlineSized, outlineDistance, signatureOf, signatureDistance, PROP_DIST_MAX } from './fixpropagate.js';
 import { judgeRooms, ROOM_JUDGE } from './roomjudge.js';
 import { computeZones, splitFacesByLine, detectTableAreas } from './zones.js';
 import { supplementFaces, polygonizeFaces } from './polygonize.js';
@@ -417,17 +417,73 @@ function r2row(d) {
 }
 
 /* 自分の辞書：拾ったシンボルの寸法と「これは何か」を覚える（この端末の中だけ。寸法と名前と、
- * 測れた時は形の署名（円弧の割合などの特徴量）だけを持ち、図形そのものは持たない） */
+ * 測れた時は形の署名（円弧の割合などの特徴量）と、向きを合わせて照らすための輪郭の点（64点・大きさで割った物）を持つ） */
 const USER_SYM_KEY = 'kakugen-symdict-user';
 let symVer = 0;
 function userSyms() { try { return JSON.parse(localStorage.getItem(USER_SYM_KEY) || '[]').filter(u => u && u.id && u.name && u.short > 0 && u.long > 0).map(u => { if (!u.feat) return u; const f = slimSymFeat(u.feat); return f ? { ...u, feat: f } : { ...u, feat: undefined }; }); } catch (e) { return []; } }
 function saveUserSyms(list) { try { localStorage.setItem(USER_SYM_KEY, JSON.stringify(list)); } catch (e) { /* 保存できなくても続ける */ } symVer++; }
+/* 自分の辞書の形（2026-12-07・かつ「1つ教えたら、向きを変えた写しも全部そろう」）：
+ * 教えたシンボルの輪郭を、重心を原点・大きさで割った点（64点）と元の大きさ（RMS半径・m）で覚える。
+ * 次からは、寸法（外の四角）が合わなくても、輪郭が回転・裏返しを合わせて同じ形（型の伝播と同じ距離 0.03 以下）で、
+ * 大きさが ±15% 以内のシンボルにも当てる（斜めに置いた椅子・机は外の四角が変わるため）。持つのはこの端末の中だけ */
+const shapeIdx = new WeakMap();
+export function symShapeOf(d, b) {
+  const plan = d && d.plan; if (!plan || !b) return null;
+  let idx = shapeIdx.get(plan);
+  if (!idx) { idx = createShapeIndex([...(plan.segs || []), ...(plan.dsegs || [])]); shapeIdx.set(plan, idx); }
+  let o = null;
+  let fit = false;
+  try { const segs = idx.outlineFor(b); o = segs ? outlineSized(segs) : null;
+    /* 選んだ線が、その四角の物そのものか（重なった別の物の線を拾っていないか）：線の外の四角が箱とほぼ同じ大きさ */
+    if (o) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; segs.forEach(q => { x0 = Math.min(x0, q[0], q[2]); x1 = Math.max(x1, q[0], q[2]); y0 = Math.min(y0, q[1], q[3]); y1 = Math.max(y1, q[1], q[3]); });
+      const w = Math.abs(b[2] - b[0]), h = Math.abs(b[3] - b[1]);
+      fit = Math.abs((x1 - x0) - w) <= Math.max(0.05, w * 0.15) && Math.abs((y1 - y0) - h) <= Math.max(0.05, h * 0.15); }
+  } catch (e) { o = null; }
+  if (!o || !fit) return null;
+  /* 向きをそろえた大きさ（いちばん小さい四角・1°ずつ）。回しても変わらない寸法として比べる */
+  let best = null;
+  for (let a = 0; a < 90; a++) { const t = a * Math.PI / 180, c = Math.cos(t), sn = Math.sin(t); let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    o.pts.forEach(q => { const u = q[0] * c + q[1] * sn, v = -q[0] * sn + q[1] * c; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; });
+    const A = (u1 - u0) * (v1 - v0); if (!best || A < best.A) best = { A, w: u1 - u0, h: v1 - v0 }; }
+  const oshort = Math.round(Math.min(best.w, best.h) * o.rms * 1000), olong = Math.round(Math.max(best.w, best.h) * o.rms * 1000);
+  const step = Math.max(1, Math.floor(o.pts.length / 64));
+  const pts = o.pts.filter((q, i) => i % step === 0).slice(0, 64).map(q => [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000]);
+  return pts.length >= 12 ? { shape: pts, rms: Math.round(o.rms * 10000) / 10000, oshort, olong } : null;
+}
+/* 自分の辞書の形で、まだ当たっていないシンボルに当てる（symList の最後。表示と種類の直しの入力だけ） */
+function applyUserShapes(d, list, mine, scale) {
+  const us = mine.filter(u => Array.isArray(u.shape) && u.shape.length >= 12 && u.rms > 0 && u.oshort > 0 && u.olong > 0);
+  if (!us.length) return;
+  const sigs = us.map(u => signatureOf(u.shape));
+  const sc = scale > 0 ? scale : 1;
+  list.forEach(s => {
+    if (!s || !s.b || s.mine) return;
+    const w = Math.abs(s.b[2] - s.b[0]), h = Math.abs(s.b[3] - s.b[1]);
+    if (w > 4 || h > 4) return;
+    let o = null, sig = null, best = null;
+    us.forEach((u, i) => {
+      /* 外の四角の対角で先に絞る（回しても対角の長さは RMS 半径の 2〜3.5 倍くらい） */
+      const diag = Math.hypot(w, h) * sc; if (diag < u.rms * 1.6 || diag > u.rms * 4.5) return;
+      if (o === null) { o = symShapeOf(d, s.b) || false; if (o) sig = signatureOf(o.shape); }
+      if (!o) return;
+      const r = (o.rms * sc) / u.rms; if (r < 0.85 || r > 1.15) return;
+      /* 向きをそろえた寸法も合う物だけ（同じ形で大きさの違う物・重なった別の物の線を拾った箱には当てない） */
+      const near = (a, b) => Math.abs(a - b) <= Math.max(18, b * 0.06);
+      if (!near(o.oshort * sc, u.oshort) || !near(o.olong * sc, u.olong)) return;
+      if (signatureDistance(sig, sigs[i]) > 0.3) return;
+      const dist = outlineDistance(o.shape, u.shape);
+      if (dist <= PROP_DIST_MAX && (!best || dist < best.dist)) best = { u, dist };
+    });
+    if (best) Object.assign(s, { verdict: 'hit', rawVerdict: 'hit', category: best.u.name, score: 1, mine: true, mineShape: best.u.id, gate: undefined });
+  });
+}
+
 /* 「これは何ですか」の編集画面。entry = { id?, name, short, long, feat? }。同じ寸法の登録があれば入れ替える。
  * feat（形の署名）が取れたシンボルでは、寸法と一緒に形も覚え、次からは
  * 「寸法＋形がほぼ同じ」シンボルにだけ当てる（寸法だけだと別の物にも当たるため） */
 function openSymEditor(entry, onDone) {
   const m = modal({ title: 'これは何ですか', body: `
-    <p class="small muted" style="margin-top:0">拾ったシンボルの寸法 <b>${entry.short}×${entry.long}mm</b> と、この名前を自分の辞書に覚えます。次からは、同じ寸法のシンボルがこの名前で「検出」になります。${entry.feat ? 'このシンボルは形（円弧の割合・閉じた輪郭など）も測れたので、形も一緒に覚えます。寸法が同じでも形の違うシンボルには当たりません。' : ''}</p>
+    <p class="small muted" style="margin-top:0">拾ったシンボルの寸法 <b>${entry.short}×${entry.long}mm</b> と、この名前を自分の辞書に覚えます。次からは、同じ寸法のシンボルがこの名前で「検出」になります。${entry.feat ? 'このシンボルは形（円弧の割合・閉じた輪郭など）も測れたので、形も一緒に覚えます。寸法が同じでも形の違うシンボルには当たりません。' : ''}${entry.shape ? '向きを変えた・裏返した同じ形のシンボルにも当てます。' : ''}</p>
     <label class="f">名前<input class="in" id="symName" type="text" value="${esc(entry.name || '')}" placeholder="例：大便器"></label>
     <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">${SYM_DICT.map(e => `<button class="btn sm" data-cat="${esc(e.category)}">${esc(e.category)}</button>`).join('')}</div>`,
     foot: `<button class="btn" data-close>やめる</button><button class="btn primary" data-save>覚える</button>` });
@@ -436,7 +492,7 @@ function openSymEditor(entry, onDone) {
   m.el.querySelector('[data-save]').onclick = () => {
     const name = input.value.trim(); if (!name) { toast('名前を入れてください', { bad: true }); return; }
     const list = userSyms().filter(u => u.id !== entry.id && !(Math.abs(u.short - entry.short) <= Math.max(18, entry.short * 0.05) && Math.abs(u.long - entry.long) <= Math.max(18, entry.long * 0.05)));
-    list.push({ id: entry.id || ('u' + Date.now().toString(36)), name, short: entry.short, long: entry.long, at: Date.now(), ...(entry.feat ? { feat: entry.feat } : {}) });
+    list.push({ id: entry.id || ('u' + Date.now().toString(36)), name, short: entry.short, long: entry.long, at: Date.now(), ...(entry.feat ? { feat: entry.feat } : {}), ...(entry.shape ? { shape: entry.shape, rms: entry.rms, oshort: entry.oshort, olong: entry.olong } : {}) });
     saveUserSyms(list); m.close(); toast(`「${name}」として自分の辞書に覚えました`); onDone && onDone();
   };
   setTimeout(() => { try { input.focus(); } catch (e) { /* そのまま */ } }, 60);
@@ -585,6 +641,7 @@ export function symList(d) {
     const tx = (src2 && src2.texts) || [];
     if (tx.length) list.forEach(s => { if (s.furn && s.category === '机・デスク' && fu[s.k - 10000]) { const q = deskQty(fu[s.k - 10000], tx); if (q > 1) s.qty = q; else delete s.qty; } });
   } catch (e) { console.warn('机と椅子の見分けに失敗', e); }
+  try { applyUserShapes(d, list, mine, scale); } catch (e) { console.warn('自分の辞書の形の照合に失敗', e); }
   return list;
 }
 /* 器具のタイプ補正（js/typefix.js）：保存してある器具の種類は変えず、辞書の判定と
@@ -668,7 +725,7 @@ function symSummary(d, selK = -1) {
   const tfSpan = s => { if (s.gate) return `<span style="color:var(--warn)">（${esc(s.gate)}）</span>`; if (s.furn) return ''; const tf = TF[s.k]; if (!tf) return '';
     if (tf.shown) return `<span style="color:var(--warn)">（タイプ補正：${esc(FIX_NAMES[tf.shown] || tf.shown)}として表示。${esc(tf.reason)}）</span>`;
     if (tf.confirm) return `<span style="color:var(--warn)">（要確認：${esc(tf.reason)}）</span>`; return ''; };
-  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? '<span class="muted">（自分の辞書）</span>' : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
+  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? `<span class="muted">（自分の辞書${s.mineShape ? '・向きを合わせて照合' : ''}）</span>` : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
   const mine = userSyms();
   const mineHtml = mine.length ? `<div style="margin-top:10px"><b class="small">自分の辞書（${mine.length}件）</b><div style="display:grid;gap:6px;margin-top:6px">${mine.map(u => `<div class="row" style="gap:6px"><span class="pill" style="border:1px solid ${SYM_VERDICTS.hit.color};color:${SYM_VERDICTS.hit.color}">${esc(u.name)}</span><span class="small muted">${u.short}×${u.long}mm</span>${u.feat ? '<span class="small muted">（形つき：寸法と形が合う物だけに当たります）</span>' : ''}<span class="spacer"></span><button class="btn sm" data-symedit="${u.id}">名前を直す</button><button class="btn sm ghost danger" data-symdel="${u.id}">消す</button></div>`).join('')}</div></div>` : '';
   return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">シンボルの判定（辞書）</b>
@@ -2563,7 +2620,10 @@ function stepRooms(ctx) {
       return; }
     const sreg = e.target.closest('[data-symreg]');
     if (sreg) { const s = symList(p.drawing).find(q => q.k === +sreg.dataset.symreg);
-      if (s) openSymEditor({ name: s.mine ? s.category : '', short: Math.round(s.short), long: Math.round(s.long), feat: s.learnFeat || null }, () => { symSel = s.k; paintSel(); }); return; }
+      const mu = s && s.mineShape ? userSyms().find(u => u.id === s.mineShape) : null;
+      if (mu) { openSymEditor(mu, () => { symSel = s.k; paintSel(); }); return; }   /* 向きを合わせて当たった物を直す時は、当たった登録そのものを直す（重ねて登録しない） */
+      if (s) { const sh = symShapeOf(p.drawing, s.b); const ss0 = symScaleFor(p.drawing); const k0 = (ss0 && ss0.factor > 0) ? ss0.factor : 1;
+        openSymEditor({ name: s.mine ? s.category : '', short: Math.round(s.short), long: Math.round(s.long), feat: s.learnFeat || null, ...(sh ? { shape: sh.shape, rms: Math.round(sh.rms * k0 * 10000) / 10000, oshort: Math.round(sh.oshort * k0), olong: Math.round(sh.olong * k0) } : {}) }, () => { symSel = s.k; paintSel(); }); } return; }
     const sed = e.target.closest('[data-symedit]');
     if (sed) { const u = userSyms().find(q => q.id === sed.dataset.symedit); if (u) openSymEditor(u, () => paintSel()); return; }
     const sdel = e.target.closest('[data-symdel]');

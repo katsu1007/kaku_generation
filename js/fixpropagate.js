@@ -39,6 +39,13 @@ const REFINE_GATE = 0.055; /* 粗い距離がこれ以下なら細かく測り�
 /* 線の集まり → 正規化した点群 [[x,y], ...]（重心を原点に、RMS半径で割る。
  * 縦横比は保存する＝スパイクと同じ）。測れなければ null */
 export function outlinePoints(segs) {
+  const r = outlineSized(segs);
+  return r ? r.pts : null;
+}
+
+/* outlinePoints と同じ正規化に、元の大きさ（RMS半径・m）も付けて返す。
+ * 自分の辞書で「同じ形・同じ大きさ」を見る時に使う（大きさは正規化で消えるため） */
+export function outlineSized(segs) {
   if (!segs || !segs.length) return null;
   let pts = [];
   for (const s of segs) {
@@ -61,8 +68,11 @@ export function outlinePoints(segs) {
   ms /= pts.length;
   if (!(ms > 0)) return null;
   const rms = Math.sqrt(ms);
-  return q.map(p => [p[0] / rms, p[1] / rms]);
+  return { pts: q.map(p => [p[0] / rms, p[1] / rms]), rms };
 }
+
+/* 署名どうしの距離（候補の絞り込み用） */
+export function signatureDistance(a, b) { return sigDist(a, b); }
 
 /* 回転不変の署名（候補の絞り込み専用。判定には使わない）：
  * 半径のヒストグラム（16区間・重み1.5）＋主軸まわりの角度ヒストグラム
