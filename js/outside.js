@@ -12,7 +12,7 @@ const cross = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p
 
 const perOf = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); return s || 1e9; };
 
-export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [], doors = [], why = null } = {}) {
+export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [], doors = [], regions = [], sheets = [], why = null } = {}) {
   const F = faces.filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
   if (F.length < 3) return [];
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
@@ -20,7 +20,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   /* ① 図枠の内側 */
   const wrap = new Set(F.filter(f => f.area > 300 && F.filter(h => h !== f && h.area >= 10 && inBox(bb.get(h), bb.get(f))).length >= 3));
   const out = new Set();
-  if (!wrap.size) return [];
+  if (!wrap.size) return hullOutside(F, bb, fixtures, doors, regions, sheets, why);
   /* 線の索引（1m のマス・線が通るマスだけ） */
   const g = new Map(), add = (x, y, k) => { const key = x * 100003 + y; let a = g.get(key); if (!a) g.set(key, a = []); if (a[a.length - 1] !== k) a.push(k); };
   segs.forEach((q, k) => { if (!q) return; const L = Math.hypot(q[2] - q[0], q[3] - q[1]), n = Math.max(1, Math.ceil(L / 0.1));
@@ -106,4 +106,49 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   }
   if (!grew) break; }
   return [...out].map(f => f.i);
+}
+
+/* 図枠の内側の大きい区画が無い図面（三井屋：図面の外の帯・見出しの帯・図と図の間が区画になる。かつ「図面外も区画になってるよ」・2026-12-07）。
+ * 器具・ドアの入っている区画を「建物の中の印」にして、互いに 1m 以内でつながる印の区画ごとに、その点を全部囲む凸の形（建物の外形のめやす）を作る。
+ * 器具もドアも入っていない区画で、細い（幅 1.2m 以下）か小さい（2㎡ 以下）物のうち、中の点の7割以上がどの外形にも入らず、2割5分以上が図（シート）の中の外形を全部囲む四角からはみ出す物を外とする（表・表題欄の中の器具は印にしない。名前のある区画は幅 0.5m 以下の見出しの帯だけ）。
+ * 印の区画が3つ未満の図面ではしない */
+function hullOutside(F, bb, fixtures, doors, regions, sheets, why) {
+  const inR = (x, y) => (regions || []).some(r => r && r.box && (r.type === 'table' || r.type === 'title') && x >= r.box[0] && x <= r.box[2] && y >= r.box[1] && y <= r.box[3]);
+  const pts = [];
+  (fixtures || []).forEach(x => { if (x && x.b && x.t !== 'other') { const c = [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]; if (!inR(c[0], c[1])) pts.push(c); } });
+  (doors || []).forEach(d => { if (d && d.c && !inR(d.c[0], d.c[1])) pts.push(d.m ? [(d.c[0] + d.m[0]) / 2, (d.c[1] + d.m[1]) / 2] : d.c); });
+  const smallest = (x, y) => { let best = null; for (const f of F) { const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
+  const mark = new Set(); pts.forEach(c => { const f = smallest(c[0], c[1]); if (f && f.area <= 200) mark.add(f); });
+  if (mark.size < 3) return [];
+  /* 印の区画を 1m 以内でつなぐ */
+  const M = [...mark], grp = new Map(), near = (a, b) => { const p = bb.get(a), q = bb.get(b); return p[0] - 1 <= q[2] && q[0] - 1 <= p[2] && p[1] - 1 <= q[3] && q[1] - 1 <= p[3]; };
+  M.forEach(f => { if (grp.has(f)) return; const g = [f]; grp.set(f, g); for (let k = 0; k < g.length; k++) for (const h of M) if (!grp.has(h) && near(g[k], h)) { grp.set(h, g); g.push(h); } });
+  const hull = P => { const Q = [...P].sort((a, b) => a[0] - b[0] || a[1] - b[1]); if (Q.length < 3) return null; const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = []; for (const p of Q) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = Q.length - 1; i >= 0; i--) { const p = Q[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    return lo.slice(0, -1).concat(up.slice(0, -1)); };
+  const H = [...new Set(grp.values())].map(g => hull(g.flatMap(f => f.poly))).filter(Boolean);
+  const inH = (x, y) => H.some(h => pip(x, y, h));
+  /* 図（シート）ごとの、建物の外形を全部囲む四角。外の帯はこの四角からはみ出す（建物と建物の間の廊下・階段は四角の中なので外にしない） */
+  const SB = (sheets || []).filter(t => t && t.box && t.kind !== 'table').map(t => t.box);
+  const hb = h => { let a = [1e9, 1e9, -1e9, -1e9]; h.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return a; };
+  const HB = H.map(hb), sheetOf = (x, y) => SB.findIndex(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
+  const boxOf = new Map(), outerBox = k => { if (boxOf.has(k)) return boxOf.get(k); let a = null;
+    HB.forEach(b => { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2; if (sheetOf(cx, cy) !== k) return; a = a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b.slice(); });
+    boxOf.set(k, a); return a; };
+  const out = [];
+  for (const f of F) {
+    if (mark.has(f) || f.hand || f.area > 200) continue;
+    if (pts.some(c => pip(c[0], c[1], f.poly))) continue;
+    /* 外の帯は細い（おおよその幅 1.2m 以下）か小さい（2㎡ 以下）。名前のある区画は細い帯（見出しの帯・幅 0.5m 以下）だけ */
+    const w = 2 * f.area / perOf(f.poly);
+    if (w > 1.2 && f.area > 2) continue;
+    if (String(f.name || '').trim() && w > 0.5) continue;
+    const b = bb.get(f), st = Math.max(0.05, Math.sqrt((b[2] - b[0]) * (b[3] - b[1]) / 400));
+    let n = 0, o = 0, beyond = 0;
+    for (let x = b[0] + st / 2; x < b[2]; x += st) for (let y = b[1] + st / 2; y < b[3]; y += st) { if (!pip(x, y, f.poly)) continue; n++; if (!inH(x, y)) o++;
+      const ob = outerBox(sheetOf(x, y)); if (!ob || x < ob[0] || x > ob[2] || y < ob[1] || y > ob[3]) beyond++; }
+    if (n && o >= n * 0.7 && beyond >= n * 0.25) { out.push(f.i); if (why) why.push({ i: f.i, area: Math.round(f.area * 100) / 100, hull: Math.round(o / n * 100) }); }
+  }
+  return out;
 }

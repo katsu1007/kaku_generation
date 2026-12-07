@@ -2249,7 +2249,7 @@ function stepRooms(ctx) {
          * 名前・器具・ドアのある区画はしない。人が「元に戻す」で戻せる */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const s2 = p.drawing.src2 || {};
-          const O = outsideFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], fixtures: p.drawing.fixtures || [], doors: s2.doors || [] });
+          const O = outsideFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], fixtures: p.drawing.fixtures || [], doors: s2.doors || [], regions: (p.drawing.analysis || {}).regions || [], sheets: (p.drawing.analysis || {}).sheets || [] });
           if (O.length) { const off = { ...(p.drawing.faceOff || {}) }; O.forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
         } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
