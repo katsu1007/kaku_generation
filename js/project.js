@@ -9,7 +9,7 @@ import { furnitureLines, lockerLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
-import { mergeOpen, doorSectors, doorRooms } from './openmerge.js';
+import { mergeOpen, doorSectors, doorRooms, fillPockets } from './openmerge.js';
 import { mergeByFurniture } from './furnmerge.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces } from './outside.js';
@@ -2235,6 +2235,12 @@ function stepRooms(ctx) {
             }
           }
         } catch (e2) { console.warn('扉の開く範囲を区画に足せませんでした', e2); } }
+        /* 区画のすぐ横の、線で仕切られていないのにどの区画にも入っていない所を、その区画に足す（js/openmerge.js の fillPockets） */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const PF = p.drawing.plan.faces, wr = new Set(PF.filter(f => wrapsMany(f, PF)));
+          const FP = fillPockets({ faces: PF, segs: p.drawing.plan.segs || [], wraps: wr });
+          if (FP.n) { p.drawing.plan = { ...p.drawing.plan, faces: FP.faces }; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('区画の横の空いた所を足せませんでした', e2); } }
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const sg = p.drawing.plan.segs || [];
           const S = snapFaces(p.drawing.plan.faces, sg); if (S.n) { p.drawing.plan = { ...p.drawing.plan, faces: S.faces }; res.plan = p.drawing.plan; }

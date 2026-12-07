@@ -270,3 +270,57 @@ export function doorRooms({ faces, rings = [], doors = [] }) {
   }
   return { faces: add.length ? (faces || []).concat(add.map(a => a.face)) : faces, add, used };
 }
+
+/* 区画のすぐ横の、線で仕切られていないのにどの区画にも入っていない所（くぼみ）を、その区画に足す（かつ：三井屋の小便器の前・2026-12-07）。
+ * 図面全体をマスに分け、線のマス・区画のマスで塗り、残りの空いたマスのつながりを1つずつ見る。
+ * 足す物：図面の外まわり（マスの端）に出ない・4㎡ 以下・線をはさまずに区画のマスと 30cm 以上接する・12cm より太い所がある（壁ぎわの細い残りは足さない）。
+ * 接する長さがいちばん長い区画に足す。図枠の内側（wraps）・200㎡ を超える区画には足さない。 */
+export function fillPockets({ faces, segs = [], wraps = null, maxA = 4, minTouch = 0.3, minCore = 0.12 }) {
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
+  if (!F.length) return { faces, n: 0 };
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  F.forEach(f => f.poly.forEach(p => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }));
+  const cs = Math.max(0.04, Math.sqrt((x1 - x0) * (y1 - y0) / 4e6));
+  x0 -= cs * 3; y0 -= cs * 3; x1 += cs * 3; y1 += cs * 3;
+  const W = Math.ceil((x1 - x0) / cs), H = Math.ceil((y1 - y0) / cs), N = W * H;
+  const lab = new Int32Array(N).fill(-1); /* -1 空き・-2 線・0〜 区画の並びの番号 */
+  F.forEach((f, k) => { let fy0 = 1e9, fy1 = -1e9; f.poly.forEach(p => { fy0 = Math.min(fy0, p[1]); fy1 = Math.max(fy1, p[1]); });
+    const P = f.poly, j0 = Math.max(0, Math.floor((fy0 - y0) / cs)), j1 = Math.min(H - 1, Math.ceil((fy1 - y0) / cs));
+    for (let j = j0; j <= j1; j++) { const y = y0 + (j + 0.5) * cs, xs = [];
+      for (let i = 0, m = P.length - 1; i < P.length; m = i++) { const a = P[i], b = P[m]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
+      xs.sort((a, b) => a - b);
+      for (let t = 0; t + 1 < xs.length; t += 2) { const i0 = Math.max(0, Math.ceil((xs[t] - x0) / cs - 0.5)), i1 = Math.min(W - 1, Math.floor((xs[t + 1] - x0) / cs - 0.5)); for (let i = i0; i <= i1; i++) if (lab[j * W + i] === -1) lab[j * W + i] = k; } } });
+  /* 線は上から塗る（斜めに進む所は角のマスも塗って、すき間を作らない） */
+  for (const s of segs) { if (!s) continue; const L = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(L / (cs * 0.5)));
+    let pi = -1, pj = -1;
+    for (let t = 0; t <= n; t++) { const i = Math.floor((s[0] + (s[2] - s[0]) * t / n - x0) / cs), j = Math.floor((s[1] + (s[3] - s[1]) * t / n - y0) / cs);
+      if (i < 0 || j < 0 || i >= W || j >= H) { pi = -1; continue; }
+      lab[j * W + i] = -2; if (pi >= 0 && pi !== i && pj !== j) lab[pj * W + i] = -2; pi = i; pj = j; } }
+  const seen = new Uint8Array(N), maxC = Math.ceil(maxA / (cs * cs)), R = Math.max(1, Math.round(minCore / cs)), add = new Map();
+  const nb = [1, -1, W, -W];
+  for (let s0 = 0; s0 < N; s0++) { if (lab[s0] !== -1 || seen[s0]) continue;
+    const comp = [s0]; seen[s0] = 1; let edge = false, big = false; const touch = new Map();
+    for (let q = 0; q < comp.length; q++) { const c = comp[q], ci = c % W, cj = (c - ci) / W;
+      if (ci === 0 || cj === 0 || ci === W - 1 || cj === H - 1) { edge = true; continue; }
+      for (const d of nb) { const e = c + d, v = lab[e]; if (v >= 0) touch.set(v, (touch.get(v) || 0) + 1); else if (v === -1 && !seen[e]) { seen[e] = 1; comp.push(e); } }
+      if (comp.length > maxC) big = true; }
+    if (edge || big || !touch.size) continue;
+    let best = -1, bt = 0; touch.forEach((t, k) => { const f = F[k]; if ((wraps && wraps.has(f)) || !(+f.area < 200)) return; if (t > bt) { bt = t; best = k; } });
+    if (best < 0 || bt * cs < minTouch) continue;
+    /* 太さ：まわり R マスが全部このつながりのマスなら芯 */
+    const inC = new Set(comp); let core = 0;
+    for (const c of comp) { const ci = c % W, cj = (c - ci) / W; let ok = true;
+      for (let dj = -R; dj <= R && ok; dj++) for (let di = -R; di <= R; di++) if (!inC.has((cj + dj) * W + ci + di)) { ok = false; break; }
+      if (ok) core++; }
+    /* 細い帯（建物のまわり・壁ぎわ）は足さない：芯が15%以上・外の四角の4割以上が埋まる所だけ */
+    let bi0 = W, bj0 = H, bi1 = 0, bj1 = 0; for (const c of comp) { const ci = c % W, cj = (c - ci) / W; if (ci < bi0) bi0 = ci; if (ci > bi1) bi1 = ci; if (cj < bj0) bj0 = cj; if (cj > bj1) bj1 = cj; }
+    if (core < comp.length * 0.15 || comp.length < (bi1 - bi0 + 1) * (bj1 - bj0 + 1) * 0.4) continue;
+    if (!add.has(best)) add.set(best, []); add.get(best).push(inC); }
+  if (!add.size) return { faces, n: 0 };
+  let n = 0; const map = new Map();
+  add.forEach((list, k) => { const f = F[k]; let P = f.poly, A = +f.area || 0;
+    for (const inC of list) { const Q = traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && inC.has(j * W + i), W, H, x0, y0, cs); if (!Q) continue;
+      const U = polyUnion([P, Q], 0.05); if (!U) continue; P = U; A += polyA(Q); n++; }
+    if (P !== f.poly) map.set(f, { ...f, poly: P, area: Math.round(A * 100) / 100, pocket: true }); });
+  return { faces: (faces || []).map(f => map.get(f) || f), n };
+}
