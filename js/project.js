@@ -2204,6 +2204,17 @@ function stepRooms(ctx) {
             p.drawing.open = { ...S2.open, ...O2 };
             p.drawing.polyFaces = p.drawing.polyFaces.filter(pf => !S2.used.includes(pf));
             res.plan = p.drawing.plan;
+            /* 足した区画は、線の無い境目でまとめる段（mergeOpen）より後にできるので、もう一度まとめる
+             * （三井屋の便所の床が、足した区画と崩れた切れ端に割れていた・2026-12-07）。足した区画が入る組だけ */
+            try { const sup = new Set(S2.added);
+              const O3 = mergeOpen({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, segs: p.drawing.plan.segs || [], doors: res.doorList || [], fixtures: allFixtures, texts: res.texts || [], only: sup });
+              if (O3.merged.length) {
+                if ((p.drawing.zones || []).length) { const to = new Map(); O3.merged.forEach(m => (m.from || []).forEach(k => to.set(k, m.i)));
+                  p.drawing.zones = p.drawing.zones.map(z => { const fs = z.faces || []; if (!fs.some(i => to.has(i))) return z; return { ...z, faces: [...new Set(fs.map(i => to.has(i) ? to.get(i) : i))] }; }); }
+                p.drawing.plan = { ...p.drawing.plan, faces: O3.faces, split: { ...(p.drawing.plan.split || {}), ...O3.split } };
+                p.drawing.open = O3.open; res.plan = p.drawing.plan;
+              }
+            } catch (e3) { console.warn('足した区画をまとめられませんでした', e3); }
             applyKeepOff();
           }
         } catch (e2) { console.warn('補足区画を区画に足すのに失敗', e2); } }

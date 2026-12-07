@@ -86,7 +86,7 @@ export function polyUnion(polys, gap = 0.3) {
   return Q.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
 }
 
-export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null }) {
+export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null }) {
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
@@ -124,13 +124,25 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   /* 2つの区画の間にドア（開口の一覧の扉）がある時は、部屋と部屋の出入口なのでまとめない */
   const edgeDist = (x, y, P) => { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], LL = dx * dx + dy * dy; let t = LL ? ((x - a[0]) * dx + (y - a[1]) * dy) / LL : 0; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } return m; };
   const doorBetween = (f, g) => [[f, g], [g, f]].some(([p, q]) => (open[String(p.i)] || []).some(r => r && r.ty === 'd' && Array.isArray(r.a) && Array.isArray(r.b) && edgeDist((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, q.poly) <= 0.35));
+  /* 扉の真ん中から両側へ 30cm の点が、片側は f・反対側は g に入る時だけ「間の扉」と見る（足した区画をまとめ直す時。
+   * ブースの扉・入口の扉が2つの区画の角の近くにあるだけで止めない） */
+  const doorAcross = (f, g) => [f, g].some(p => (open[String(p.i)] || []).some(r => {
+    if (!r || r.ty !== 'd' || !Array.isArray(r.a) || !Array.isArray(r.b)) return false;
+    const mx = (r.a[0] + r.b[0]) / 2, my = (r.a[1] + r.b[1]) / 2, dx = r.b[0] - r.a[0], dy = r.b[1] - r.a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    const s1 = [mx + nx * 0.3, my + ny * 0.3], s2 = [mx - nx * 0.3, my - ny * 0.3];
+    return (pip(s1[0], s1[1], f.poly) && pip(s2[0], s2[1], g.poly)) || (pip(s1[0], s1[1], g.poly) && pip(s2[0], s2[1], f.poly));
+  }));
   for (const e of cand) {
+    /* only：この番号の区画が入る組だけを見る（後から足した区画をまとめ直す時） */
+    if (only && !only.has(e.a.i) && !only.has(e.b.i)) continue;
     const r = Math.round(e.op * 10) / 10, rr = e.sh ? Math.round(e.op / e.sh * 100) : 0;
     /* 広い所の中に浮いた小さい切れ端（3㎡ 以下）は、まわりの6割以上が線の無い境目ならまとめる */
     const sm = e.a.area <= e.b.area ? e.a : e.b, smPeri = +sm.peri || sm.poly.reduce((t, q, k, P) => t + Math.hypot(q[0] - P[(k + 1) % P.length][0], q[1] - P[(k + 1) % P.length][1]), 0);
     const island = sm.area <= 3 && smPeri > 0 && e.op >= smPeri * 0.6;
-    if (!island && (e.op < minOpen || e.op < e.sh * minShare || e.cont < minRun)) { if (why && e.op >= 0.5) why.push({ a: e.a.i, b: e.b.i, r: 'short ' + r + 'm ' + rr + '%' }); continue; }
-    if (doorBetween(e.a, e.b)) { if (why) why.push({ a: e.a.i, b: e.b.i, r: 'door' }); continue; }
+    /* 足した区画と、5㎡ 以下の切れ端（崩れて境目がうまく測れない）の組は、線の無い境目 1m 以上・境目の3割以上でまとめる */
+    const loose = only && e.op >= 1.0 && e.op >= e.sh * 0.3 && [e.a, e.b].some(f => !only.has(f.i) && f.area <= 5);
+    if (!island && !loose && (e.op < minOpen || e.op < e.sh * minShare || e.cont < minRun)) { if (why && e.op >= 0.5) why.push({ a: e.a.i, b: e.b.i, r: 'short ' + r + 'm ' + rr + '%' }); continue; }
+    if (only ? doorAcross(e.a, e.b) : doorBetween(e.a, e.b)) { if (why) why.push({ a: e.a.i, b: e.b.i, r: 'door' }); continue; }
     const A = find(e.a), B = find(e.b); if (A === B) continue;
     const ga = groupInfo.get(A), gb = groupInfo.get(B);
     const names = new Set([...ga.names, ...gb.names]);
