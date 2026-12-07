@@ -9,7 +9,7 @@ import { furnitureLines, lockerLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
-import { mergeOpen, doorSectors } from './openmerge.js';
+import { mergeOpen, doorSectors, doorRooms } from './openmerge.js';
 import { mergeByFurniture } from './furnmerge.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces } from './outside.js';
@@ -2225,6 +2225,15 @@ function stepRooms(ctx) {
           const PF = p.drawing.plan.faces, wr = new Set(PF.filter(f => wrapsMany(f, PF)));
           const DS = doorSectors({ faces: PF, doors: res.doorList || [], wraps: wr });
           if (DS.n) { p.drawing.plan = { ...p.drawing.plan, faces: DS.faces }; res.plan = p.drawing.plan; }
+          /* 扉の向こうの小部屋（SK・収納）：線から作った輪のうち、区画に入っていない所を区画にする（doorRooms） */
+          if (DS.n && (p.drawing.polyFaces || []).length) {
+            const DR = doorRooms({ faces: p.drawing.plan.faces, rings: p.drawing.polyFaces, doors: DS.doors });
+            if (DR.add.length) {
+              const op = { ...(p.drawing.open || {}) }; DR.add.forEach(a => { op[String(a.face.i)] = a.open; });
+              p.drawing.plan = { ...p.drawing.plan, faces: DR.faces }; p.drawing.open = op; res.plan = p.drawing.plan;
+              p.drawing.polyFaces = p.drawing.polyFaces.filter(pf => !DR.used.includes(pf));
+            }
+          }
         } catch (e2) { console.warn('扉の開く範囲を区画に足せませんでした', e2); } }
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const sg = p.drawing.plan.segs || [];

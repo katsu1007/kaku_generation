@@ -52,6 +52,11 @@ export function polyUnion(polys, gap = 0.3) {
     for (let t = 1; t <= R && j + t < H; t++) if (lab[(j + t) * W + i] >= 0) { d = lab[(j + t) * W + i]; dd = t; break; }
     if ((l >= 0 && r >= 0 && l !== r && dl + dr <= R + 1) || (u >= 0 && d >= 0 && u !== d && du + dd <= R + 1)) fill[j * W + i] = 1; }
   const on = (i, j) => i >= 0 && j >= 0 && i < W && j < H && (lab[j * W + i] >= 0 || fill[j * W + i]);
+  return traceCells(on, W, H, x0, y0, cs);
+}
+
+/* マス（on(i,j) が真のマス）の外まわりをなぞって形にする（外まわりの輪が2つ以上なら null） */
+function traceCells(on, W, H, x0, y0, cs) {
   /* ふちの辺を集めて輪にする（左手に中） */
   const nxt = new Map(), key = (i, j) => i * 65536 + j;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { if (!on(i, j)) continue;
@@ -214,12 +219,54 @@ export function doorSectors({ faces, doors = [], wraps = null }) {
     acc.push({ c: d.c, r, a0 });
     if (!add.has(g)) add.set(g, []); add.get(g).push({ poly, area: Math.PI * r * r / 4 * out / n });
   }
-  if (!add.size) return { faces, n: 0 };
+  if (!add.size) return { faces, n: 0, doors: [] };
   let n = 0;
   const outF = (faces || []).map(f => { const s = add.get(f); if (!s) return f;
     const poly = polyUnion([f.poly, ...s.map(o => o.poly)], 0.05); if (!poly) return f;
     let peri = 0; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) peri += Math.hypot(poly[a][0] - poly[b][0], poly[a][1] - poly[b][1]);
     n += s.length;
     return { ...f, area: Math.round((f.area + s.reduce((t, o) => t + o.area, 0)) * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, doorSwing: s.length }; });
-  return { faces: outF, n };
+  return { faces: outF, n, doors: acc };
+}
+
+/* 扉の向こうの小部屋（SK・収納など）を区画にする（kaku_generation・2026-12-07。三井屋の SK・収納）。
+ * 壁も扉も1つのレイヤーの図面では、扉の開く範囲と扉の向こうの小部屋が、線から作った輪（補足区画）で1つにつながっている。
+ * doorSectors で開く範囲を手前の区画に入れた後、その輪から区画に入っている所を除いた残りが、
+ * 開く範囲を足した扉の敷居のすぐ向こう（20cm）を含み、0.3〜4㎡・短い辺 50cm 以上・外の四角の6割以上を埋める形なら区画にする */
+export function doorRooms({ faces, rings = [], doors = [] }) {
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
+  const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
+  const inFace = (x, y) => F.some(f => { const b = bb.get(f); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && pip(x, y, f.poly); });
+  /* 敷居の向こうの点：扉の弧の両端それぞれについて、開く範囲と反対側へ 20cm */
+  const probes = []; (doors || []).forEach(o => { [-1, 1].forEach(s => { const a = o.a0 + s * Math.PI / 4, e = [o.c[0] + o.r * Math.cos(a), o.c[1] + o.r * Math.sin(a)];
+    const mx = (o.c[0] + e[0]) / 2, my = (o.c[1] + e[1]) / 2, ux = (e[0] - o.c[0]) / o.r, uy = (e[1] - o.c[1]) / o.r; let nx = -uy, ny = ux;
+    const tm = [o.c[0] + o.r * Math.cos(o.a0), o.c[1] + o.r * Math.sin(o.a0)]; if ((tm[0] - mx) * nx + (tm[1] - my) * ny > 0) { nx = -nx; ny = -ny; }
+    probes.push({ q: [mx + nx * 0.2, my + ny * 0.2], c: o.c, e, n: [nx, ny] }); }); });
+  if (!probes.length) return { faces, add: [], used: [] };
+  let next = Math.max(-1, ...F.map(f => +f.i || 0)) + 1; const add = [], used = [];
+  for (const R of rings || []) {
+    const P = R && R.poly; if (!P || P.length < 3) continue;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; P.forEach(p => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); });
+    const hit = probes.filter(o => o.q[0] > x0 && o.q[0] < x1 && o.q[1] > y0 && o.q[1] < y1 && pip(o.q[0], o.q[1], P) && !inFace(o.q[0], o.q[1]));
+    if (!hit.length || (x1 - x0) * (y1 - y0) > 12) continue;
+    /* 敷居の線より向こう側のマスだけ（開く範囲の弧のまわりの細い残りを入れない） */
+    const o0 = hit[0], mx0 = (o0.c[0] + o0.e[0]) / 2, my0 = (o0.c[1] + o0.e[1]) / 2, far = (x, y) => (x - mx0) * o0.n[0] + (y - my0) * o0.n[1] > 0.01;
+    const cs = 0.02; x0 -= cs * 2; y0 -= cs * 2; const W = Math.ceil((x1 - x0) / cs) + 3, H = Math.ceil((y1 - y0) / cs) + 3;
+    const cell = new Uint8Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = x0 + (i + 0.5) * cs, y = y0 + (j + 0.5) * cs; if (far(x, y) && pip(x, y, P) && !inFace(x, y)) cell[j * W + i] = 1; }
+    /* 敷居の向こうの点からつながるマスだけ */
+    const q = hit[0].q, si = Math.floor((q[0] - x0) / cs), sj = Math.floor((q[1] - y0) / cs); if (!cell[sj * W + si]) continue;
+    const keep = new Uint8Array(W * H), st = [sj * W + si]; keep[st[0]] = 1; let n = 0, ia = W, ib = 0, ja = H, jb = 0;
+    while (st.length) { const k = st.pop(), i = k % W, j = (k - i) / W; n++; ia = Math.min(ia, i); ib = Math.max(ib, i); ja = Math.min(ja, j); jb = Math.max(jb, j);
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([di, dj]) => { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= W || b >= H) return; const kk = b * W + a; if (cell[kk] && !keep[kk]) { keep[kk] = 1; st.push(kk); } }); }
+    const area = n * cs * cs, bw = (ib - ia + 1) * cs, bh = (jb - ja + 1) * cs;
+    if (area < 0.3 || area > 4 || Math.min(bw, bh) < 0.5 || area < bw * bh * 0.6) continue;
+    const poly = traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && keep[j * W + i] === 1, W, H, x0, y0, cs); if (!poly) continue;
+    let peri = 0; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) peri += Math.hypot(poly[a][0] - poly[b][0], poly[a][1] - poly[b][1]);
+    const o = hit[0], len = Math.hypot(o.e[0] - o.c[0], o.e[1] - o.c[1]);
+    add.push({ face: { i: next++, name: '', area: Math.round(area * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, filled: true, doorRoom: true },
+      open: [{ ty: 'd', len: Math.round(len * 100) / 100, a: o.c.map(v => Math.round(v * 1000) / 1000), b: o.e.map(v => Math.round(v * 1000) / 1000), n: o.n.map(v => -Math.round(v * 1000) / 1000) }] });
+    used.push(R); F.push(add[add.length - 1].face); bb.set(add[add.length - 1].face, [x0, y0, x1, y1]);
+  }
+  return { faces: add.length ? (faces || []).concat(add.map(a => a.face)) : faces, add, used };
 }
