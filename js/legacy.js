@@ -59,11 +59,11 @@ export async function readWithFixtures(file, opt = {}) {
     /* かつが「線を外す」で外した線（opt.lineOff：keys＝同じ種類の線〈レイヤー｜色｜線種〉、segs＝その線だけ〈図面の座標〉）。
      * 外してから区画を探し直し、前のKAKUの図面（KAKU_plan）もそれに入れ替える。後の新しい読み取り（試し）の探し直しにも効く */
     const LO = opt.lineOff || null;
-    if (LO && ((LO.keys || []).length || (LO.segs || []).length)) { try {
+    if (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length)) { try {
       await step('外した線を除いて、区画を探し直しています');
-      const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: LO.keys || [], segs: LO.segs || [] };
+      const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: LO.keys || [], segs: LO.segs || [], use: LO.use || [] };
       E.eval(`(()=>{const U=window.__kxUO,M=rgM(),q=v=>Math.round(v*1000)/1000,K=new Set(U.keys),k2=(a,b)=>{const x=q(a[0])+','+q(a[1]),y=q(b[0])+','+q(b[1]);return x<y?x+';'+y:y+';'+x};
-        RG.groups.forEach(g=>{if(K.has(g.key))g.on=false});const want=new Set(U.segs.map(s=>k2([s[0],s[1]],[s[2],s[3]]))),so=new Set();
+        const ON=new Set(U.use||[]);RG.groups.forEach(g=>{if(K.has(g.key))g.on=false;else if(ON.has(g.key))g.on=true});const want=new Set(U.segs.map(s=>k2([s[0],s[1]],[s[2],s[3]]))),so=new Set();
         if(want.size)RG.segs.forEach((s,i)=>{if(want.has(k2(KAKU_rerot([s[1]*M,s[2]*M],M),KAKU_rerot([s[3]*M,s[4]*M],M))))so.add(i)});
         RG.userOff=so;rgCompute()})()`);
       const eng = await W.eval('waitEngine()'); const P = eng.plan && eng.plan(); if (P && P.faces) W.KAKU_preparePlan(P);
@@ -87,12 +87,16 @@ export async function readWithFixtures(file, opt = {}) {
         return JSON.stringify(o)})()`));
       if (Array.isArray(all) && all.length > out.plan.segs.length) { out.plan.segsThin = out.plan.segs.length; out.plan.segs = all; }
       /* 線ごとの種類（レイヤー｜色｜線種。「線を外す」で同じ種類の線をまとめて外すのに使う）と、外した線（薄く出す） */
-      const GK = JSON.parse(E.eval(`(()=>{const M=rgM(),on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key)),q=v=>Math.round(v*1000)/1000,k=[],ix=new Map(),sg=[],off=[],U=window.__kxUO&&new Set(window.__kxUO.keys||[]);
+      const GK = JSON.parse(E.eval(`(()=>{const M=rgM(),on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key)),q=v=>Math.round(v*1000)/1000,k=[],ix=new Map(),sg=[],off=[],ign=[],U=window.__kxUO&&new Set(window.__kxUO.keys||[]);
         RG.segs.forEach((s,i)=>{const g=gkey(s);if(RG.autoHatch&&RG.hatch&&RG.hatch.has(i))return;const user=(RG.userOff&&RG.userOff.has(i))||(U&&U.has(g));
-          if(!on.has(g)&&!user)return;const a=KAKU_rerot([s[1]*M,s[2]*M],M),b=KAKU_rerot([s[3]*M,s[4]*M],M);if(user){if(off.length<20000)off.push([q(a[0]),q(a[1]),q(b[0]),q(b[1])]);return}
-          if(!ix.has(g)){ix.set(g,k.length);k.push(g)}sg.push(ix.get(g))});return JSON.stringify({k,sg,off})})()`));
+          if(!ix.has(g)){ix.set(g,k.length);k.push(g)}const a=KAKU_rerot([s[1]*M,s[2]*M],M),b=KAKU_rerot([s[3]*M,s[4]*M],M);
+          if(!on.has(g)&&!user){if(ign.length<20000)ign.push([q(a[0]),q(a[1]),q(b[0]),q(b[1]),ix.get(g)]);return}
+          if(user){if(off.length<20000)off.push([q(a[0]),q(a[1]),q(b[0]),q(b[1])]);return}
+          sg.push(ix.get(g))});return JSON.stringify({k,sg,off,ign})})()`));
       if (GK && Array.isArray(GK.sg) && GK.sg.length === out.plan.segs.length) { out.plan.gk = GK.k; out.plan.sg = GK.sg; }
       if (GK && GK.off && GK.off.length) out.plan.offSegs = GK.off;
+      /* 読み取りが使わなかった線（寸法・図枠・家具などと見て外したレイヤーの線）。「線を外す・対象外」で薄く出し、種類ごとに使うに戻せる */
+      if (GK && GK.ign && GK.ign.length && out.plan.gk) out.plan.ignSegs = GK.ign;
       try { E.eval('delete window.__kxUO'); } catch (e2) { /* 次の読み込みに持ち越さない */ }
     } catch (e) { console.warn('図面の線を全部もらえませんでした（間引いた線で続けます）', e); }
     /* 図面の文字（新しい読み取り js/reader2 が使う）。読み取りの部品の中身を「読むだけ」で、今の読み取りの結果は変えない。取れなくても読み込みは続ける */
@@ -211,7 +215,8 @@ export async function readWithFixtures(file, opt = {}) {
           return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,on:!!g.on})),segs:RG.segs.map(s=>{const a=KAKU_rerot([s[1]*M,s[2]*M],M),b=KAKU_rerot([s[3]*M,s[4]*M],M),i=ix.get(gkey(s));return [q(a[0]),q(a[1]),q(b[0]),q(b[1]),i==null?-1:i]})})})()`));
         const rg = opt.regroup(out, raw) || [];
         /* 返す物：外すまとまりの番号の配列、または { groups：外すまとまり, segs：外す線の番号（家具と見た線・js/lineroles.js） } */
-        const off = (Array.isArray(rg) ? rg : (rg.groups || [])).filter(i => raw.groups[i] && raw.groups[i].on);
+        const useK = new Set((opt.lineOff && opt.lineOff.use) || []), keyOf = JSON.parse(E.eval('JSON.stringify(RG.groups.map(g=>g.key))'));
+        const off = (Array.isArray(rg) ? rg : (rg.groups || [])).filter(i => raw.groups[i] && raw.groups[i].on && !useK.has(keyOf[i]));   // 人が「使う」に戻した種類は外さない
         E.__kxFurn = Array.isArray(rg) ? [] : (rg.segs || []);
         /* 壁らしくない1本線（机・椅子・テーブル・器具など）も外す（rgSingleLines。2本線の壁の図面だけ）。外した本数は out.single に */
         E.__kxOff = off;

@@ -43,6 +43,39 @@ import { countElectrical, ELEC_KIND_LABEL } from './eleccount.js';
 /* iPhone・iPad では、選べるファイルの種類を絞ると .jww・.jwc・.dxf が灰色になって選べない（iPhone がこの拡張子を知らないため）。
    なので iPhone・iPad では絞らない。何を選んでも、読み込む時に拡張子で見分けるので困らない */
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+/* PDF の線を読んで、縮尺で実寸にした DXF の File にする。線がほとんど無い（スキャン）時は null。縮尺は図面の「1/100」などから、無ければ聞く */
+async function pdfAsDxf(file) {
+  let v = await pdfVectors(file);
+  /* 何ページもある PDF は、どのページを読むか聞く（1ページ目が表紙・表題の事がある） */
+  if (v.pages > 1) {
+    const pg = await new Promise(res => {
+      const m = modal({ title: '読むページを選んでください', body: `<p class="small" style="margin:0 0 8px">この PDF は ${v.pages} ページあります。平面図のページを選んでください。</p>
+        <div class="row" style="flex-wrap:wrap;gap:6px">${Array.from({ length: Math.min(v.pages, 30) }, (_, i) => `<button class="btn" data-pg="${i + 1}">${i + 1}ページ</button>`).join('')}</div>`,
+        foot: '<button class="btn" data-trace>下に敷いてなぞる</button>', onClose: () => res('cancel') });
+      m.el.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { res(+b.dataset.pg); m.close(); });
+      m.el.querySelector('[data-trace]').onclick = () => { res(null); m.close(); };
+    });
+    if (pg === 'cancel') return 'cancel';
+    if (!pg) return null;
+    if (pg !== 1) v = await pdfVectors(file, pg);
+  }
+  if (!isVectorPdf(v)) return null;
+  let N = pdfScale(v.texts);
+  if (!N) {
+    N = await new Promise(res => {
+      const m = modal({ title: '図面の縮尺を選んでください', body: `<p class="small" style="margin:0 0 8px">PDF の中に線があるので、線のまま読み取ります。図面に縮尺（1/100 など）が見つかりませんでした。</p>
+        <div class="row" style="flex-wrap:wrap;gap:6px">${[50, 100, 200].map(n => `<button class="btn" data-sc="${n}">1/${n}</button>`).join('')}
+        <select id="scOther" class="btn">${PDF_SCALES.map(n => `<option value="${n}" ${n === 100 ? 'selected' : ''}>1/${n}</option>`).join('')}</select><button class="btn" data-sc="other">この縮尺</button></div>
+        <p class="small muted" style="margin:8px 0 0">分からない時は、図面を下に敷いて手でなぞることもできます。</p>`,
+        foot: '<button class="btn" data-trace>下に敷いてなぞる</button>', onClose: () => res('cancel') });
+      m.el.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { res(b.dataset.sc === 'other' ? +m.el.querySelector('#scOther').value : +b.dataset.sc); m.close(); });
+      m.el.querySelector('[data-trace]').onclick = () => { res(null); m.close(); };
+    });
+    if (N === 'cancel') return 'cancel';
+    if (!N) return null;
+  }
+  return new File([vectorsToDxf(v, N)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
+}
 const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
 import { uid } from './store.js';
 import { openElec, elecLines } from './elec.js';
@@ -50,6 +83,7 @@ import { groupsOf, LABOR, COLORS, areaPts, linePts, placePts, placeCounts, symTe
 import { open3D, applyWin3d } from './view3d.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
+import { pdfVectors, pdfScale, vectorsToDxf, isVectorPdf, PDF_SCALES } from './pdfvec.js';
 import { toPlan as sketchPlan, geomOf } from './sketch.js';
 import { jww as jwwBytes, dxf as dxfBytes } from './cad.js';
 import { icon, esc, yen, fmt, pct, toast, modal, ask, matchItem, showError, share, $, $$ } from './ui.js';
@@ -1244,6 +1278,7 @@ function fixLinesDialog(p, after) {
 }
 
 /* 一番近い線（壁の解体で線をタップした時） */
+const segDist = (s, x, y) => { const dx = s[2] - s[0], dy = s[3] - s[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / L2)); return Math.hypot(s[0] + t * dx - x, s[1] + t * dy - y); };
 function nearestSeg(plan, x, y, tol) {
   let best = -1, bd = tol;
   plan.segs.forEach((s, i) => {
@@ -1447,7 +1482,7 @@ function stepRooms(ctx) {
   const showSheet = () => { const x = sheetZoom && sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.zoomTo) view.zoomTo(x ? x.box : null); syncSheetUI(); paintSel(); };
   const lset = state.lightSet || (state.lightSet = { room: 'all', use: '', item: 'e-dl100', lm: 800 });
   const wsel = new Set(), wpts = []; let wway = 'seg';
-  let loway = 'line', loSel = -1, outA = null;   // 線を外す・工事対象外：選んだ線（plan.segs の番号）・範囲の1つ目の角
+  let loway = 'line', loSel = -1, loIgn = -1, outA = null;   // 線を外す・工事対象外：選んだ線（plan.segs の番号）・選んだ使わなかった線（plan.ignSegs の番号）・範囲の1つ目の角
   const pset = state.placeSet || (state.placeSet = { item: 'e-hwh', where: 'pt', how: 'grid', cols: 2, rows: 2, gap: 1800, edge: '', n: 2 });
   const pfaces = new Set(), psegs = new Set(); let psel = null;
   const placeColor = id => { const ids = [...new Set((p.drawing.places || []).map(x => x.item))]; const k = ids.indexOf(id); return COLORS[(k < 0 ? ids.length : k) % COLORS.length]; };
@@ -1569,6 +1604,10 @@ function stepRooms(ctx) {
     let h = '';
     if (mode === 'lineoff') {
       (d.plan.offSegs || []).forEach(q => { h += ln(q, '#9aa0a6', 1.5, true); });
+      /* 読み取りが使わなかった線（薄い青の点線）。選んだ種類は青で */
+      const IG = d.plan.ignSegs || [], useK = new Set((d.lineOff && d.lineOff.use) || []), ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1;
+      IG.forEach((q, i) => { if (i !== loIgn) h += ln(q, q[4] === ik ? '#1a73e8' : useK.has(d.plan.gk[q[4]]) ? '#188038' : '#8ab4f8', q[4] === ik ? 2.5 : 1.2, true); });
+      if (ik >= 0) h += ln(IG[loIgn], '#1a73e8', 5);
       const LO = d.lineOff || {}, K = new Set(LO.keys || []);
       if (K.size && d.plan.gk && d.plan.sg) d.plan.segs.forEach((q, i) => { if (K.has(d.plan.gk[d.plan.sg[i]])) h += ln(q, '#d93025', 2.5, true); });
       (LO.segs || []).forEach(q => { h += ln(q, '#d93025', 3, true); });
@@ -1736,13 +1775,19 @@ function stepRooms(ctx) {
         return;
       }
       if (mode === 'lineoff') {
-        const d = p.drawing, LO = d.lineOff || { keys: [], segs: [] }, nOff = (LO.keys || []).length + (LO.segs || []).length, Z = d.outZones || [];
+        const d = p.drawing, LO = d.lineOff || { keys: [], segs: [] }, nOff = (LO.keys || []).length + (LO.segs || []).length + (LO.use || []).length, Z = d.outZones || [];
         const tabs = `<div class="seg" style="width:100%">${[['line', '線を外す'], ['out', '工事対象外の範囲']].map(t => `<button data-loway="${t[0]}" class="${loway === t[0] ? 'on' : ''}">${t[1]}</button>`).join('')}</div>`;
         if (loway === 'line') {
           const plan = d.plan, k = loSel >= 0 && plan.sg ? plan.sg[loSel] : -1, same = k >= 0 ? plan.sg.filter(v => v === k).length : 0;
-          bar.innerHTML = tabs + `<div class="small" style="width:100%">${loSel >= 0 ? `<b>選んだ線</b>：長さ ${segLen(plan.segs[loSel]).toFixed(2)}m${same ? `・同じ種類（同じレイヤー・色・線種）の線 ${same}本を橙で出しています` : ''}` : '寸法線・ビニールカーテンなど、部屋の区切りではない線をタップしてください。'}</div>
+          const IG = plan.ignSegs || [], ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1, ikey = ik >= 0 && plan.gk ? plan.gk[ik] : '', isUse = !!ikey && (LO.use || []).includes(ikey);
+          if (ik >= 0) { const n = IG.filter(q => q[4] === ik).length;
+            bar.innerHTML = tabs + `<div class="small" style="width:100%"><b>読み取りで使わなかった線</b>：長さ ${segLen(IG[loIgn]).toFixed(2)}m・同じ種類 ${n}本を青で出しています。寸法・図枠・家具などと見て、部屋の区切りに使っていません。壁なのに使われていない時は、区切りに使うようにできます。</div>
+              <button class="btn" data-act="${isUse ? 'loUnuse' : 'loUse'}">${isUse ? 'この種類を使うのをやめる' : `この種類の線を部屋の区切りに使う（${n}本）`}</button><button class="btn sm ghost" data-act="loCancel">選ぶのをやめる</button>
+              ${nOff ? `<div class="small" style="width:100%">変えた線：外す種類 ${(LO.keys || []).length}・外す1本 ${(LO.segs || []).length}・使う種類 ${(LO.use || []).length}${d.lineOffDirty ? '（まだ区画に効いていません）' : ''}</div><button class="btn primary" data-act="loApply" ${d.lineOffDirty ? '' : 'disabled'}>変えた線で区画を作り直す</button>` : ''}`;
+            return; }
+          bar.innerHTML = tabs + `<div class="small" style="width:100%">${loSel >= 0 ? `<b>選んだ線</b>：長さ ${segLen(plan.segs[loSel]).toFixed(2)}m${same ? `・同じ種類（同じレイヤー・色・線種）の線 ${same}本を橙で出しています` : ''}` : `寸法線・ビニールカーテンなど、部屋の区切りではない線をタップしてください。${(plan.ignSegs || []).length ? '薄い青の点線は、読み取りで使わなかった線です（タップすると、部屋の区切りに使うようにできます）。' : ''}`}</div>
             ${loSel >= 0 ? `<button class="btn" data-act="loOne">この線だけ外す</button>${same > 1 ? `<button class="btn" data-act="loKind">同じ種類を全部外す（${same}本）</button>` : ''}<button class="btn sm ghost" data-act="loCancel">選ぶのをやめる</button>` : ''}
-            ${nOff ? `<div class="small" style="width:100%">外す線：種類 ${(LO.keys || []).length}・1本ずつ ${(LO.segs || []).length}${d.lineOffDirty ? '（まだ区画に効いていません）' : ''}</div><button class="btn primary" data-act="loApply" ${d.lineOffDirty ? '' : 'disabled'}>外した線で区画を作り直す</button><button class="btn sm ghost" data-act="loClear">外した線を全部戻す</button>` : ''}`;
+            ${nOff ? `<div class="small" style="width:100%">外す線：種類 ${(LO.keys || []).length}・1本ずつ ${(LO.segs || []).length}${(LO.use || []).length ? `・使う種類 ${LO.use.length}` : ''}${d.lineOffDirty ? '（まだ区画に効いていません）' : ''}</div><button class="btn primary" data-act="loApply" ${d.lineOffDirty ? '' : 'disabled'}>外した線で区画を作り直す</button><button class="btn sm ghost" data-act="loClear">外した線を全部戻す</button>` : ''}`;
         } else {
           bar.innerHTML = tabs + `<div class="small" style="width:100%">${outA ? 'もう1つの角をタップしてください。' : '工事しない範囲（ビニールカーテンの中など）の、四角の角を2か所タップしてください。部屋の床・天井からその広さを、壁・巾木から範囲の中の壁の長さを引きます。'}</div>
             ${outA ? '<button class="btn sm ghost" data-act="outCancel">やめる</button>' : ''}${Z.length ? `<div class="small" style="width:100%">工事対象外の範囲 ${Z.length}か所</div>${Z.map((z, i) => `<button class="btn sm" data-outdel="${z.id}">範囲${i + 1}を消す</button>`).join('')}` : ''}`;
@@ -2062,7 +2107,9 @@ function stepRooms(ctx) {
           }
           if (mode === 'lineoff') {
             const d = p.drawing;
-            if (loway === 'line') { const i = nearestSeg(d.plan, x, y, sc * 18); loSel = i >= 0 && i !== loSel ? i : -1; paintSel(); return; }
+            if (loway === 'line') { let i = nearestSeg(d.plan, x, y, sc * 18), j = d.plan.ignSegs ? nearestSeg({ segs: d.plan.ignSegs }, x, y, sc * 18) : -1;
+              if (i >= 0 && j >= 0) { if (segDist(d.plan.ignSegs[j], x, y) < segDist(d.plan.segs[i], x, y)) i = -1; else j = -1; }   // 近い方（使っている線・使わなかった線）を選ぶ
+              loSel = i >= 0 && i !== loSel ? i : -1; loIgn = j >= 0 && j !== loIgn ? j : -1; paintSel(); return; }
             const q = snapAt(sc * 44);
             if (!outA) { outA = q; paintSel(); return; }
             const R = [Math.min(outA[0], q[0]), Math.min(outA[1], q[1]), Math.max(outA[0], q[0]), Math.max(outA[1], q[1])].map(r3); outA = null;
@@ -2104,7 +2151,10 @@ function stepRooms(ctx) {
     }
     const fi = body.querySelector('#dwgFile');
     if (fi) fi.onchange = async e => {
-      const files = [...e.target.files]; if (!files.length) return;
+      let files = [...e.target.files]; if (!files.length) return;
+      /* CAD から出した PDF（中に線と文字がある物）は、線のまま読んで DXF と同じ読み取りに渡す。スキャン・写真の PDF は今まで通り下に敷く */
+      const pdf0 = files.length === 1 && (/\.pdf$/i.test(files[0].name) || files[0].type === 'application/pdf') ? files[0] : null;
+      if (pdf0) { try { const cv = await pdfAsDxf(pdf0); if (cv === 'cancel') { e.target.value = ''; return; } if (cv) files = [cv]; } catch (e2) { console.warn('PDF の線を読めませんでした', e2); } }
       const cad0 = files.find(f => /\.(jww|jwc|dxf)$/i.test(f.name)); if (cad0) cadFiles.set(p.id, files);
       /* 同じ図面を読み直す時は、外した線・工事対象外の範囲を引き継ぐ */
       const sameFile = !!(cad0 && p.drawing && p.drawing.fileName === cad0.name), keepLO = sameFile ? (p.drawing.lineOff || null) : null, keepOut = sameFile ? (p.drawing.outZones || null) : null;
@@ -2189,7 +2239,7 @@ function stepRooms(ctx) {
         let prevFurnV = [];
         if (prevReview) { try { prevFurnV = symList(p.drawing).filter(s => s.furn && (s.verdict === 'near' || s.verdict === 'hit') && FURN_CAND_CATS.has(s.category)).map(s => ({ j: s.k - 10000, b: s.b, category: s.category })); } catch (e2) { prevFurnV = []; } }
         p.drawing = { fileName: (cad ? [cad] : files).map(f => f.name).join('、'), at: Date.now(), plan: res.plan, fixtures: cad ? res.fixtures : null, open: cad ? res.open : null, doors: cad ? (res.doorList || []) : [], doorPairs: cad ? (res.doorPairs || []) : [], fixG: cad ? res.fixG : '', fixGd: cad ? res.fixGd : '', dims, dimCheck, unitEst,
-          ...(keepLO && ((keepLO.keys || []).length || (keepLO.segs || []).length) ? { lineOff: keepLO } : {}), ...(keepOut && keepOut.length ? { outZones: keepOut } : {}) };
+          ...(keepLO && ((keepLO.keys || []).length || (keepLO.segs || []).length || (keepLO.use || []).length) ? { lineOff: keepLO } : {}), ...(keepOut && keepOut.length ? { outZones: keepOut } : {}) };
         if (prevScaleUser !== null) p.drawing.scaleUser = prevScaleUser;
         /* 前に「区画ではない」にした所：その点を含む一番小さい新しい区画が、広さ 0.5〜2倍なら同じ所とみて印を付け直す */
         const applyKeepOff = () => { if (keepOff.length && p.drawing.plan && p.drawing.plan.faces) { const off = {}; delete p.drawing.faceOff;
@@ -2671,14 +2721,14 @@ function stepRooms(ctx) {
     const ww = e.target.closest('[data-wway]');
     if (ww) { wway = ww.dataset.wway; wsel.clear(); wpts.length = 0; paintSel(); return; }
     const lw2 = e.target.closest('[data-loway]');
-    if (lw2) { loway = lw2.dataset.loway; loSel = -1; outA = null; paintSel(); return; }
+    if (lw2) { loway = lw2.dataset.loway; loSel = -1; loIgn = -1; outA = null; paintSel(); return; }
     const od = e.target.closest('[data-outdel]');
     if (od) { const d = p.drawing, was = d.outZones || []; d.outZones = was.filter(z => z.id !== od.dataset.outdel); outRegeo(); touch(p); paintSel(); toast('範囲を消しました', { action: '元に戻す', onAction: () => { d.outZones = was; outRegeo(); touch(p); paintSel(); } }); return; }
     const lt = e.target.closest('[data-ltool]');
     if (lt) { ltool = lt.dataset.ltool; linkSel = null; paintSel(); return; }
     const pw = e.target.closest('[data-pwhere]');
     if (pw) { pset.where = pw.dataset.pwhere; pfaces.clear(); psegs.clear(); psel = null; paintSel(); return; }
-    if (mb) { mode = mb.dataset.mode; loSel = -1; outA = null; psel = null; pfaces.clear(); psegs.clear(); fsel = -1; addAt = null; cutA = null; linkSel = null; zsplit = null; wsel.clear(); wpts.length = 0; if (mode !== 'meas') { meas.pts = []; meas.redo = []; } paintSel(); return; }
+    if (mb) { mode = mb.dataset.mode; loSel = -1; loIgn = -1; outA = null; psel = null; pfaces.clear(); psegs.clear(); fsel = -1; addAt = null; cutA = null; linkSel = null; zsplit = null; wsel.clear(); wpts.length = 0; if (mode !== 'meas') { meas.pts = []; meas.redo = []; } paintSel(); return; }
     const fb = e.target.closest('[data-face]');
     if (fb) { const i = +fb.dataset.face; if (sel.has(i)) sel.delete(i); else sel.add(i); paintSel(); return; }
     const da = e.target.closest('[data-act]');
@@ -2777,7 +2827,12 @@ function stepRooms(ctx) {
       }
       if (a === 'cutCancel') { cutA = null; paintSel(); return; }
       if (a === 'outCancel') { outA = null; paintSel(); return; }
-      if (a === 'loCancel') { loSel = -1; paintSel(); return; }
+      if (a === 'loCancel') { loSel = -1; loIgn = -1; paintSel(); return; }
+      if (a === 'loUse' || a === 'loUnuse') {
+        const d = p.drawing, plan = d.plan, q = (plan.ignSegs || [])[loIgn], key = q && plan.gk ? plan.gk[q[4]] : '';
+        if (key) { const LO = d.lineOff = d.lineOff || { keys: [], segs: [] }; LO.use = (LO.use || []).filter(k => k !== key); if (a === 'loUse') LO.use.push(key); d.lineOffDirty = true; touch(p); }
+        loIgn = -1; paintSel(); return;
+      }
       if (a === 'loOne' || a === 'loKind') {
         const d = p.drawing, plan = d.plan, LO = d.lineOff = d.lineOff || { keys: [], segs: [] };
         if (a === 'loKind' && plan.gk && plan.sg) { const key = plan.gk[plan.sg[loSel]]; if (key && !LO.keys.includes(key)) LO.keys.push(key); }
