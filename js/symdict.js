@@ -69,7 +69,8 @@ export const SYM_DICT = [
      "divider_min": null,
      "straight_back": true
     },
-    "notes": "便器＋タンクを一体で囲った外形。タンク側が直線的"
+    "notes": "便器＋タンクを一体で囲った外形。タンク側が直線的",
+    "catalog": [{"maker": "TOTO", "model": "ピュアレストQR（手洗いなし）", "w": 418, "d": 771, "ref": "https://www.rerise-inc.co.jp/menu/toilet-017/", "asOf": "2026-12-07"}, {"maker": "Panasonic", "model": "アラウーノS160（CH1601WSK）", "w": 383, "d": 700, "ref": "https://search.kakaku.com/XCH1601WS/", "note": "販売店の表記 383×700×539（並びは幅・奥行・高さと見た）", "asOf": "2026-12-07"}]
    },
    {
     "origin": "measured",
@@ -203,6 +204,7 @@ export const SYM_DICT = [
      "straight_back": null
     },
     "notes": "メーカーCAD平面の集計実測（2026-12-01、JWW一括資料の主流31件・本体輪郭のみ）に基づく一般化。便座・鉢の輪郭は描かれるが内側閉形にならない記号系統。短辺375〜410・長辺640〜820",
+    "catalog": [{"maker": "LIXIL", "model": "サティスSタイプ", "w": 400, "d": 635, "ref": "https://www.lixil.co.jp/support/manual/toiletroom/satis_s/safety/pdf/04_01.pdf", "note": "奥行は製品全体。記号の本体輪郭の帯（640〜）より5mm短いが、タンク式の帯には入る", "asOf": "2026-12-07"}, {"maker": "LIXIL", "model": "サティスXタイプ", "w": 400, "d": 775, "ref": "https://lixil.co.jp/support/manual/toiletroom/satis_x1/safety/pdf/04_01.pdf", "asOf": "2026-12-07"}],
     "needs_features": [
      "innerClosed"
     ]
@@ -280,7 +282,8 @@ export const SYM_DICT = [
      "divider_min": null,
      "straight_back": true
     },
-    "notes": "涙滴形〜半楕円。壁側が直線、前方が丸い"
+    "notes": "涙滴形〜半楕円。壁側が直線、前方が丸い",
+    "catalog": [{"maker": "TOTO", "model": "UFH570（壁掛小便器）", "w": 380, "d": 340, "ref": "https://search.kakaku.com/UFH570/", "asOf": "2026-12-07"}, {"maker": "TOTO", "model": "UFH507CR（床置小便器）", "w": 380, "d": 400, "ref": "https://www.sunrefre.jp/wc/toto/UFH507CR_TEA62ADS/", "asOf": "2026-12-07"}]
    },
    {
     "origin": "measured",
@@ -447,7 +450,8 @@ export const SYM_DICT = [
      "divider_min": null,
      "straight_back": true
     },
-    "notes": "角丸矩形が典型。トイレ内の手洗い用"
+    "notes": "角丸矩形が典型。トイレ内の手洗い用",
+    "catalog": [{"maker": "TOTO", "model": "L30D（壁掛手洗器）", "w": 410, "d": 320, "ref": "https://search.kakaku.com/l30dm%20toto/", "asOf": "2026-12-07"}]
    },
    {
     "origin": "measured",
