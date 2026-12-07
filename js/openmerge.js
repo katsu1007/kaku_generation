@@ -187,3 +187,39 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   if (!merged.length) return { faces, open, merged: [], split: {} };
   return { faces: (faces || []).filter(f => !taken.has(f)).concat(out), open: op, merged, split };
 }
+
+/* 扉の開く範囲を、扉が開く側の区画に入れる（kaku_generation・2026-12-07。三井屋の SK・収納の扉）。
+ * 壁も扉も1つのレイヤーの図面では、扉の弧と板が壁の線として使われ、開く範囲（4分の1の円）がどの区画にも入らない。
+ * 扉ごとに、開く範囲の中の点の7割以上がどの区画にも入らず、弧の外（開く向きの先 15cm）が1つの区画の中なら、
+ * 開く範囲をその区画に足す（広さは入っていなかった分だけ。形は2つを合わせた外まわり）。
+ * 図枠の内側・建物の外まわりのような区画（wraps）は数えない・足し先にしない */
+export function doorSectors({ faces, doors = [], wraps = null }) {
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0 && !(wraps && wraps.has(f)));
+  const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
+  const inAny = (x, y) => F.some(f => { const b = bb.get(f); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && pip(x, y, f.poly); });
+  const faceAt = (x, y) => { let best = null; for (const f of F) { const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
+  const add = new Map(), acc = [];
+  /* もう足した開く範囲の中の点は「入っている」と見る（両開き・向かい合う扉で、重なる所を二重に足さない） */
+  const inAcc = (x, y) => acc.some(o => { const ex = x - o.c[0], ey = y - o.c[1], dd = Math.hypot(ex, ey); if (dd > o.r) return false; let da = Math.atan2(ey, ex) - o.a0; da = Math.atan2(Math.sin(da), Math.cos(da)); return Math.abs(da) <= Math.PI / 4 + 1e-6; });
+  for (const d of doors || []) {
+    if (!d || !Array.isArray(d.c) || !Array.isArray(d.m)) continue;
+    const r = +d.r || 0, dx = d.m[0] - d.c[0], dy = d.m[1] - d.c[1], L = Math.hypot(dx, dy);
+    if (!(r >= 0.45 && r <= 1.3) || L < r * 0.5) continue;
+    const a0 = Math.atan2(dy, dx), pt = (rr, a) => [d.c[0] + rr * Math.cos(a), d.c[1] + rr * Math.sin(a)];
+    let n = 0, out = 0;
+    for (let i = 1; i <= 6; i++) for (let j = -3; j <= 3; j++) { const q = pt(r * (i / 7), a0 + j * Math.PI / 16); n++; if (!inAny(q[0], q[1]) && !inAcc(q[0], q[1])) out++; }
+    if (out < n * 0.7) continue;
+    const beyond = pt(r + 0.15, a0), g = faceAt(beyond[0], beyond[1]); if (!g) continue;
+    const poly = [d.c]; for (let k = 0; k <= 12; k++) poly.push(pt(r, a0 - Math.PI / 4 + k * Math.PI / 24));
+    acc.push({ c: d.c, r, a0 });
+    if (!add.has(g)) add.set(g, []); add.get(g).push({ poly, area: Math.PI * r * r / 4 * out / n });
+  }
+  if (!add.size) return { faces, n: 0 };
+  let n = 0;
+  const outF = (faces || []).map(f => { const s = add.get(f); if (!s) return f;
+    const poly = polyUnion([f.poly, ...s.map(o => o.poly)], 0.05); if (!poly) return f;
+    let peri = 0; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) peri += Math.hypot(poly[a][0] - poly[b][0], poly[a][1] - poly[b][1]);
+    n += s.length;
+    return { ...f, area: Math.round((f.area + s.reduce((t, o) => t + o.area, 0)) * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, doorSwing: s.length }; });
+  return { faces: outF, n };
+}

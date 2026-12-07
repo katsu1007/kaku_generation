@@ -9,7 +9,7 @@ import { furnitureLines, lockerLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
-import { mergeOpen } from './openmerge.js';
+import { mergeOpen, doorSectors } from './openmerge.js';
 import { mergeByFurniture } from './furnmerge.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces } from './outside.js';
@@ -2220,6 +2220,12 @@ function stepRooms(ctx) {
         } catch (e2) { console.warn('補足区画を区画に足すのに失敗', e2); } }
         /* 区画の形を壁の線に沿わせる（マス目の段・間引きで落ちた角を直す。広さは変えず、形と周りの長さだけ。js/polysnap.js）。
          * 補足区画を足した後にする（補足区画の重なりの見分けは、元の形のままで決める） */
+        /* 扉の開く範囲（壁も扉も1つのレイヤーの図面で、どの区画にも入らない所）を、扉が開く側の区画に足す（js/openmerge.js の doorSectors） */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const PF = p.drawing.plan.faces, wr = new Set(PF.filter(f => wrapsMany(f, PF)));
+          const DS = doorSectors({ faces: PF, doors: res.doorList || [], wraps: wr });
+          if (DS.n) { p.drawing.plan = { ...p.drawing.plan, faces: DS.faces }; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('扉の開く範囲を区画に足せませんでした', e2); } }
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const sg = p.drawing.plan.segs || [];
           const S = snapFaces(p.drawing.plan.faces, sg); if (S.n) { p.drawing.plan = { ...p.drawing.plan, faces: S.faces }; res.plan = p.drawing.plan; }
