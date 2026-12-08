@@ -12,7 +12,7 @@ import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt 
 import { mergeOpen, doorSectors, doorRooms, fillPockets } from './openmerge.js';
 import { mergeByFurniture } from './furnmerge.js';
 import { snapFaces } from './polysnap.js';
-import { outsideFaces } from './outside.js';
+import { outsideFaces, dimFaces } from './outside.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2358,7 +2358,9 @@ function stepRooms(ctx) {
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const s2 = p.drawing.src2 || {};
           const O = outsideFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], fixtures: p.drawing.fixtures || [], doors: s2.doors || [], regions: (p.drawing.analysis || {}).regions || [], sheets: (p.drawing.analysis || {}).sheets || [] });
-          if (O.length) { const off = { ...(p.drawing.faceOff || {}) }; O.forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
+          /* 寸法線でふたをされた区画（図面の描かれていない所を寸法線が閉じた所）も外す（Codex の検証・2026-12-08） */
+          const D = dimFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [] }).filter(i => !O.includes(i));
+          if (O.length || D.length) { const off = { ...(p.drawing.faceOff || {}) }; O.concat(D).forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
         } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。

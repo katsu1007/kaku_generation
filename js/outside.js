@@ -152,3 +152,48 @@ function hullOutside(F, bb, fixtures, doors, regions, sheets, why) {
   }
   return out;
 }
+
+/* 寸法線でふたをされた区画（Codex の検証・2026-12-08。江南の別館：図面の上が描かれておらず、寸法線が区画を閉じていた）。
+ * 区画の辺（1.5m 以上）が、図面の線と重なり（3cm 以内・8割以上）、その線の外側 0.5m 以内（外側 5〜40cm に平行な線が3割以上ある＝壁の2本線は除く）に、辺の上に寸法の数字（2〜7桁）が
+ * 2つ以上並び、数字の合計が辺の長さの ±12% に入る時、その区画は寸法線で閉じた所とみる（部屋の壁は寸法の数字の鎖には乗らない）。
+ * 200㎡ を超える区画・手で囲んだ区画はしない。返す物：区画の i の配列 */
+export function dimFaces({ faces = [], segs = [], texts = [] } = {}) {
+  const DIM = /^\d{1,3}(,\d{3})*$|^\d{2,5}$/;
+  const T = texts.map(t => ({ v: +String(t.t || '').trim().replace(/,/g, ''), s: String(t.t || '').trim(), x: +t.x, y: +t.y }))
+    .filter(t => DIM.test(t.s) && t.v >= 50 && t.v <= 99999 && isFinite(t.x) && isFinite(t.y));
+  if (T.length < 2) return [];
+  const out = [];
+  for (const f of faces) {
+    if (!f || !Number.isInteger(f.i) || !f.poly || f.poly.length < 3 || f.hand || !(f.area > 0) || f.area > 200) continue;
+    const P = f.poly; let cx = 0, cy = 0; P.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= P.length; cy /= P.length;
+    let hit = false;
+    for (let k = 0; k < P.length && !hit; k++) {
+      const a = P[k], b = P[(k + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.5) continue;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+      /* 外向き（区画のまん中と反対側） */
+      let nx = -uy, ny = ux; if ((cx - a[0]) * nx + (cy - a[1]) * ny > 0) { nx = -nx; ny = -ny; }
+      /* 外側 0.5m 以内（先に安い方から見る）・辺の上に並ぶ寸法の数字 */
+      const on = T.filter(t => { const d = (t.x - a[0]) * nx + (t.y - a[1]) * ny, u = (t.x - a[0]) * ux + (t.y - a[1]) * uy; return d > 0 && d <= 0.5 && u >= -0.2 && u <= L + 0.2; });
+      if (on.length < 2) continue;
+      const sum = on.reduce((s, t) => s + t.v, 0) / 1000;
+      if (Math.abs(sum - L) > L * 0.12) continue;
+      /* 辺に重なる線（平行・3cm 以内）の重なりの長さ */
+      let cov = 0;
+      for (const s of segs) { if (!s) continue; const d1 = (s[0] - a[0]) * nx + (s[1] - a[1]) * ny, d2 = (s[2] - a[0]) * nx + (s[3] - a[1]) * ny;
+        if (Math.abs(d1) > 0.03 || Math.abs(d2) > 0.03) continue;
+        const t1 = (s[0] - a[0]) * ux + (s[1] - a[1]) * uy, t2 = (s[2] - a[0]) * ux + (s[3] - a[1]) * uy;
+        cov += Math.max(0, Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2))); }
+      if (cov < L * 0.8) continue;
+      /* 外側 5〜40cm に平行な線が辺の3割以上ある＝壁の2本線（寸法線ではない） */
+      let wall = 0;
+      for (const s of segs) { if (!s) continue; const d1 = (s[0] - a[0]) * nx + (s[1] - a[1]) * ny, d2 = (s[2] - a[0]) * nx + (s[3] - a[1]) * ny;
+        if (Math.abs(d1 - d2) > 0.02 || d1 < 0.05 || d1 > 0.4) continue;
+        const t1 = (s[0] - a[0]) * ux + (s[1] - a[1]) * uy, t2 = (s[2] - a[0]) * ux + (s[3] - a[1]) * uy;
+        wall += Math.max(0, Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2))); }
+      if (wall >= L * 0.3) continue;
+      hit = true;
+    }
+    if (hit) out.push(f.i);
+  }
+  return out;
+}
