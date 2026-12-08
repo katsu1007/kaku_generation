@@ -91,6 +91,7 @@ import { STATUS } from './home.js';
 import { docsStep } from './docs.js';
 /* むぎの sw.53 の数量の出どころ（js/provenance.js）は、こちらで先に入れた calc.js の lineSource・srcPill と重なるので画面には出していない（2026-11-23） */
 // 家具の名前（受付カウンターなど）は部屋の名前にしない
+/* 半角カナの札（受付ｶｳﾝﾀｰ）も読むように、使う所で NFKC にそろえてから当てる */
 const FURN_NAME = /(カウンター|テーブル|デスク|ソファー?|ベンチ|ロッカー|キャビネット|ワゴン|チェア|机|椅子|スツール|サイドボード|食器棚|下駄箱)$/;
 
 const STEPS = [
@@ -1456,7 +1457,7 @@ function planRoomOf(p, i) {
   const plan = p.drawing.plan, g = planWithJoined(p, [i]), F = g.map(k => plan.faces.find(f => f.i === k)).filter(Boolean); if (!F.length) return null;
   const used = new Set(p.rooms.map(r => r.color)); let color = 0; while (used.has(color) && color < 99) color++;
   const geo = planGeo(p, g), r2n = (p.drawing.analysis && p.drawing.analysis.names) || {};
-  const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name) || f.guess).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
+  const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '').normalize('NFKC')) ? '' : f.name) || f.guess).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
   const r = { id: uid('r'), name: names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim, h: chs.length ? Math.max(...chs) : (defCH || ''), qty: 1, doors: 0, winCount: 0, windows: [], faces: g, src: 'plan', color,
     openRuns: p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [], ...(geo.holes ? { holes: geo.holes } : {}), ...(geo.out ? { out: geo.out } : {}) };
   p.rooms.push(r); return r;
@@ -1959,7 +1960,7 @@ function stepRooms(ctx) {
       const geo = geoOf(g);
       /* 名前の無い区画（家具の札が名前になった区画も）は、中の部屋名の文字（つないだ文字も）からの名前の提案を使う（js/reader2/index.js の names） */
       const r2n = (p.drawing.analysis && p.drawing.analysis.names) || {};
-      const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '')) ? '' : f.name) || f.guess).filter(Boolean))];
+      const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '').normalize('NFKC')) ? '' : f.name) || f.guess).filter(Boolean))];
       const chs = F.map(f => +f.ch || 0).filter(v => v > 0);
       const runs = p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [];
       p.rooms.push({ id: uid('r'), name: zn || names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim,
