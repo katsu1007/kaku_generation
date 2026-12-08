@@ -151,7 +151,7 @@ registerView('project', async (el, route) => {
   const next = step < 5 ? `<a class="btn primary big" href="#/p/${encodeURIComponent(p.id)}/${step + 1}">次へ：${STEPS[step].t}${icon('next')}</a>` : '';
   nb.innerHTML = `${prev}<span class="spacer"></span>${next}`;
   /* ③で図面がある時は、下の「次へ」を図面の上に浮かせない（図面を触っている時に押してしまい、確認に飛んでいた。かつ「毎回次へって確認に飛ぶとめんどくさい」）。ページのいちばん下に置く */
-  nb.classList.toggle('nb-static', step === 3 && !!(p.drawing && p.drawing.plan));
+  nb.classList.toggle('nb-static', (step === 3 || step === 2) && !!(p.drawing && p.drawing.plan));   /* ②も図面の上に「次へ」が重なって、図面の下の方が押せなかった */
   refresh(p, step);
   if (lastFocus.id) {
     const t = document.querySelector(`[data-line="${lastFocus.id}"],[data-room="${lastFocus.id}"]`);
@@ -334,13 +334,13 @@ function drawingCard(p) {
       <div class="small muted" style="margin-top:6px">図面ファイルが無い時は「寸法・なぞって間取りを作る」：四角の寸法・向きと長さ・PDFや写真の角をなぞって、間取りを作れます。</div>
       <div class="small muted" id="dwgStatus" style="margin-top:8px"></div>${elecRow(p)}</div>`;
   return `<div class="card" style="margin-bottom:14px">
-    <div class="row" style="margin-bottom:10px"><div style="flex:1;min-width:200px"><h2>${icon('layers').replace('<svg', '<svg style="width:18px;height:18px;vertical-align:-3px"')} ${esc(d.fileName || '図面')}</h2>
-      <div class="sub" style="margin:0">区画 ${d.plan.faces.length} 個${planCH(d.plan) ? `・図面の天井高 ${planCH(d.plan)}m` : ''}。区画をタップして選び、下のボタンで部屋にしてください。</div></div>
-      ${d.fixtures ? `<button class="btn sm primary" data-act="open3d">${icon('cube')}3Dで見る</button>` : ''}
+    <div style="margin-bottom:12px"><h2 style="overflow-wrap:anywhere">${icon('layers').replace('<svg', '<svg style="width:18px;height:18px;vertical-align:-3px"')} ${esc(d.fileName || '図面')}</h2>
+      <div class="sub" style="margin:0 0 10px">区画 ${d.plan.faces.length} 個${planCH(d.plan) ? `・図面の天井高 ${planCH(d.plan)}m` : ''}。区画をタップして選び、下のボタンで部屋にしてください。</div>
+      <div class="dwg-acts">${d.fixtures ? `<button class="btn sm primary" data-act="open3d">${icon('cube')}3Dで見る</button>` : ''}
       ${d.sketch ? `<button class="btn sm" data-act="sketch">${icon('grid')}間取りを直す</button>` : ''}
       <button class="btn sm" data-act="cadOut">${icon('down')}JWW・DXF</button>
       <label class="btn sm" style="cursor:pointer">${icon('up')}読み直す<input type="file" id="dwgFile" accept="${DWG_ACCEPT}" hidden></label>
-      <button class="btn sm ghost danger" data-act="dwgClear">${icon('trash')}図面を消す</button></div>
+      <button class="btn sm ghost danger" data-act="dwgClear">${icon('trash')}図面を消す</button></div></div>
     <div id="dwgEdit" class="${dwgFs ? 'dwg-fs' : ''}"><div class="dwg-fs-head"><b class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name || '図面')}</b><button class="btn sm" data-act="dwgFs">${icon('shrink')}全画面をやめる</button></div>
     ${dwgFs ? '' : `<button class="btn fs-open" data-act="dwgFs">${icon('full')}図面を画面いっぱいにして編集する</button>`}
     <div class="seg" id="dwgMode" style="margin-bottom:8px">${dwgFs ? `<button class="fs-exit" data-act="dwgFs" title="全画面をやめる">${icon('shrink')}戻る</button>` : ''}<button data-mode="room">部屋を作る</button><button data-mode="fix">器具を直す</button><button data-mode="wall">壁の解体・仕上げ</button><button data-mode="cut">カッター</button><button data-mode="light">照明・配線</button><button data-mode="place">器具を置く</button><button data-mode="meas">測る</button><button data-mode="lineoff">線を外す・対象外</button></div>
@@ -765,10 +765,10 @@ function symSummary(d, selK = -1) {
   const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? `<span class="muted">（自分の辞書${s.mineShape ? '・向きを合わせて照合' : ''}）</span>` : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
   const mine = userSyms();
   const mineHtml = mine.length ? `<div style="margin-top:10px"><b class="small">自分の辞書（${mine.length}件）</b><div style="display:grid;gap:6px;margin-top:6px">${mine.map(u => `<div class="row" style="gap:6px"><span class="pill" style="border:1px solid ${SYM_VERDICTS.hit.color};color:${SYM_VERDICTS.hit.color}">${esc(u.name)}</span><span class="small muted">${u.short}×${u.long}mm</span>${u.feat ? '<span class="small muted">（形つき：寸法と形が合う物だけに当たります）</span>' : ''}<span class="spacer"></span><button class="btn sm" data-symedit="${u.id}">名前を直す</button><button class="btn sm ghost danger" data-symdel="${u.id}">消す</button></div>`).join('')}</div></div>` : '';
-  return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">シンボルの判定（辞書）</b>
-    ${['hit', 'near', 'unknown'].map(v => `<span class="pill" style="border:1px solid ${SYM_VERDICTS[v].color};color:${SYM_VERDICTS[v].color}">${SYM_VERDICTS[v].name} ${cnt[v]}</span>`).join('')}
-    <span class="small muted">器具は寸法だけの判定では「類似」までにしています（寸法だけの確定は実測で正解率が低いため）。器具の輪郭の形が読み取れて、机・椅子と決着した物と、タンク帯の裏付けが取れた便器だけ「検出」にしています。机・椅子などの家具は線の形から判定しています。行を押すと図面のその場所へ飛びます。色は図面の「符」ボタンで消せます</span></div>
-    <div style="margin-top:8px;display:grid;gap:6px;max-height:320px;overflow:auto">${rows}${S.length > 150 ? `<div class="small muted">ほか ${S.length - 150} 件（先頭150件だけ出しています）</div>` : ''}</div>${mineHtml}`;
+  return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="dsec"><div class="dsec-h"><b>シンボルの判定（辞書）</b>
+    ${['hit', 'near', 'unknown'].map(v => `<span class="pill" style="border:1px solid ${SYM_VERDICTS[v].color};color:${SYM_VERDICTS[v].color}">${SYM_VERDICTS[v].name} ${cnt[v]}</span>`).join('')}</div>
+    <details class="hint"><summary>説明</summary><div>器具は寸法だけの判定では「類似」までにしています（寸法だけの確定は実測で正解率が低いため）。器具の輪郭の形が読み取れて、机・椅子と決着した物と、タンク帯の裏付けが取れた便器だけ「検出」にしています。机・椅子などの家具は線の形から判定しています。行を押すと図面のその場所へ飛びます。色は図面の「符」ボタンで消せます</div></details>
+    <div class="dsec-list" style="max-height:360px;overflow:auto">${rows}${S.length > 150 ? `<div class="small muted">ほか ${S.length - 150} 件（先頭150件だけ出しています）</div>` : ''}</div>${mineHtml}</div>`;
 }
 
 /* 部屋の見分け（現段階）：今の読み取り・解析が持っている根拠で区画を色分けする（表示だけ。部屋・見積は変えない） */
@@ -800,9 +800,9 @@ function roomJudgeEntries(d, waitFaces = null) {
 function roomSummary(d) {
   const r = roomJudge(d); if (!r || !r.counts.total) return '';
   const c = r.counts;
-  return `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">部屋の見分け（現段階）</b>
-    ${['room', 'hold', 'out', 'unknown'].map(k => `<span class="pill" style="border:1px solid ${ROOM_JUDGE[k].color};color:${ROOM_JUDGE[k].color}">${ROOM_JUDGE[k].name} ${c[k]}</span>`).join('')}
-    <span class="small muted">全 ${c.total} 区画。緑は名前・器具・ドア・ゾーンの根拠がある区画です。${d.reader !== 'v2' && (d.polyFaces || []).length ? `うち ${(d.polyFaces || []).length} 件は、区画として拾えなかった床を線から作った補足区画です。` : ''}色は図面の「室」ボタンで消せます。部屋・見積には影響しません</span></div>`;
+  return `<div class="dsec"><div class="dsec-h"><b>部屋の見分け（現段階）</b>
+    ${['room', 'hold', 'out', 'unknown'].map(k => `<span class="pill" style="border:1px solid ${ROOM_JUDGE[k].color};color:${ROOM_JUDGE[k].color}">${ROOM_JUDGE[k].name} ${c[k]}</span>`).join('')}</div>
+    <details class="hint"><summary>説明</summary><div>全 ${c.total} 区画。緑は名前・器具・ドア・ゾーンの根拠がある区画です。${d.reader !== 'v2' && (d.polyFaces || []).length ? `うち ${(d.polyFaces || []).length} 件は、区画として拾えなかった床を線から作った補足区画です。` : ''}色は図面の「室」ボタンで消せます。部屋・見積には影響しません</div></details></div>`;
 }
 
 function fixSummary(d) {
@@ -811,10 +811,10 @@ function fixSummary(d) {
   const TF = typeFixMap(d);
   const c = {}; let nCorr = 0, nMark = 0, nOff = 0; const use = fixturesInUse(d);
   fx.forEach((x, k) => { if (!use[k]) { nOff++; return; } const t = shownFixType(TF, x, k); c[t] = (c[t] || 0) + 1; const tf = TF[k]; if (tf) { if (tf.shown) nCorr++; else if (tf.confirm) nMark++; } });
-  const note = (nCorr || nMark) ? `<div class="small muted" style="flex-basis:100%">辞書と寸法の照合による${[nCorr ? `表示の補正 ${nCorr} 件` : '', nMark ? `要確認 ${nMark} 件` : ''].filter(Boolean).join('・')}があります（保存してある判定そのものは変えていません。理由は下のシンボル判定の一覧で見られます）</div>` : '';
-  return `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">図面の器具</b>
-    ${Object.entries(c).map(([t, n]) => `<span class="pill ${t === 'unknown' ? 'warn' : t === 'other' ? '' : 'info'}">${esc(FIX_NAMES[t] || t)} ${n}</span>`).join('')}
-    <span class="spacer"></span><button class="btn sm primary" data-act="fixLines">${icon('list')}器具を明細に入れる</button>${note}${nOff ? `<div class="small muted" style="flex-basis:100%">使わない図・表・表題欄の中の器具 ${nOff} 個は数えていません（図の印で変えられます）</div>` : ''}</div>`;
+  const note = (nCorr || nMark) ? `<div class="small muted" style="margin-top:6px">辞書と寸法の照合による${[nCorr ? `表示の補正 ${nCorr} 件` : '', nMark ? `要確認 ${nMark} 件` : ''].filter(Boolean).join('・')}があります（保存してある判定そのものは変えていません。理由は下のシンボル判定の一覧で見られます）</div>` : '';
+  return `<div class="dsec"><div class="dsec-h"><b>図面の器具</b>
+    ${Object.entries(c).map(([t, n]) => `<span class="pill ${t === 'unknown' ? 'warn' : t === 'other' ? '' : 'info'}">${esc(FIX_NAMES[t] || t)} ${n}</span>`).join('')}</div>
+    <div class="row" style="margin-top:10px"><button class="btn sm primary" data-act="fixLines">${icon('list')}器具を明細に入れる</button></div>${note}${nOff ? `<div class="small muted" style="margin-top:6px">使わない図・表・表題欄の中の器具 ${nOff} 個は数えていません（図の印で変えられます）</div>` : ''}</div>`;
 }
 
 /* ゾーン分け（部屋の候補）：色はゾーンの並び順で決める */
@@ -1100,6 +1100,8 @@ export function reviewSummaryOf(p) {
 /* 束ねの開閉（画面だけの状態。保存しない） */
 const rvOpenSigs = new Set();
 
+/* 長い説明は「説明」を押した時だけ出す（スマホで図面の下が説明だらけになっていた） */
+const hintHtml = (t, label = '説明') => t ? `<details class="hint"><summary>${label}</summary><div>${t}</div></details>` : '';
 function reviewBlock(p) {
   const d = p.drawing; if (!d || !d.plan) return '';
   const q = reviewQueueOf(p); if (!q) return '';
@@ -1114,21 +1116,21 @@ function reviewBlock(p) {
     ? `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="face" data-rv-key="${it.key}">部屋にする</button><button class="btn sm" data-rv-act="name" data-rv-kind="face" data-rv-key="${it.key}">名前を付ける</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="face" data-rv-key="${it.key}">区画ではない</button>`
     : it.ask ? `${it.ask.map(([t, nm]) => `<button class="btn sm primary" data-rv-act="adopt" data-rv-t="${t}" data-rv-kind="${it.kind}" data-rv-key="${it.key}">${esc(nm)}</button>`).join('')}<button class="btn sm" data-rv-act="type" data-rv-kind="${it.kind}" data-rv-key="${it.key}">ほかの種類</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${it.kind}" data-rv-key="${it.key}">却下</button>`
     : `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="${it.kind}" data-rv-key="${it.key}">採用</button><button class="btn sm" data-rv-act="type" data-rv-kind="${it.kind}" data-rv-key="${it.key}">種類を変える</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${it.kind}" data-rv-key="${it.key}">却下</button>`;
-  const rowHtml = it => `<div class="row" style="gap:6px;align-items:flex-start;margin-top:6px">
-      <button class="btn sm" data-rv-act="zoom" data-rv-kind="${it.kind}" data-rv-key="${it.key}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left">${pill(it.state)}<span style="flex:1"><b>${esc(it.title)}</b><br><span class="muted">${esc(it.reason)}</span>${it.counter ? `<br><span style="color:var(--warn)">${esc(it.counter)}</span>` : ''}</span></button>
-      <span class="row" style="gap:4px;flex:none">${acts(it)}</span></div>`;
+  const rowHtml = it => `<div class="rvrow">
+      <button class="rvmain" data-rv-act="zoom" data-rv-kind="${it.kind}" data-rv-key="${it.key}">${pill(it.state)}<span class="rvtx"><b>${esc(it.title)}</b><span class="muted">${esc(it.reason)}</span>${it.counter ? `<span class="cw">${esc(it.counter)}</span>` : ''}</span></button>
+      <div class="rvacts">${acts(it)}</div></div>`;
   const rowStr = rw => {
     if (rw.type === 'item') return rowHtml(rw.item);
     const keys = rw.items.map(i => i.key).join(',');
     const open = rvOpenSigs.has(rw.sig);
-    const warnCls = rw.items.some(i => typeof i.counter === 'string' && i.counter) && rw.items[0] && rw.counter && /接戦/.test(rw.counter) ? ' style="border:1px solid var(--warn);border-radius:8px;padding:6px"' : '';
-    return `<div${warnCls}><div class="row" style="gap:6px;align-items:flex-start;margin-top:6px">
-      <button class="btn sm" data-rv-act="zoom" data-rv-kind="${rw.kind}" data-rv-key="${rw.items[0].key}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left">${pill(rw.state)}<span style="flex:1"><b>${esc(rw.title)} ほか（${rw.items.length}件）</b><br><span class="muted">${esc(rw.reason)}</span>${rw.counter ? `<br><span style="color:var(--warn)">${esc(rw.counter)}</span>` : ''}</span></button>
-      <span class="row" style="gap:4px;flex:none"><button class="btn sm" data-rv-act="expand" data-rv-sig="${esc(rw.sig)}">${open ? '閉じる' : '1件ずつ見る'}</button>${rw.kind === 'face'
+    const warnCls = rw.items.some(i => typeof i.counter === 'string' && i.counter) && rw.items[0] && rw.counter && /接戦/.test(rw.counter) ? ' hot' : '';
+    return `<div class="rvrow${warnCls}">
+      <button class="rvmain" data-rv-act="zoom" data-rv-kind="${rw.kind}" data-rv-key="${rw.items[0].key}">${pill(rw.state)}<span class="rvtx"><b>${esc(rw.title)} ほか（${rw.items.length}件）</b><span class="muted">${esc(rw.reason)}</span>${rw.counter ? `<span class="cw">${esc(rw.counter)}</span>` : ''}</span></button>
+      <div class="rvacts"><button class="btn sm" data-rv-act="expand" data-rv-sig="${esc(rw.sig)}">${open ? '閉じる' : '1件ずつ見る'}</button>${rw.kind === 'face'
         ? `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="face" data-rv-keys="${keys}">まとめて部屋にする</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="face" data-rv-keys="${keys}">まとめて却下</button>`
         : rw.items[0].ask ? `${rw.items[0].ask.map(([t, nm]) => `<button class="btn sm primary" data-rv-act="adopt" data-rv-t="${t}" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて${esc(nm)}</button>`).join('')}<button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて却下</button>`
-        : `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて採用</button><button class="btn sm" data-rv-act="type" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">種類を変える</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて却下</button>`}</span></div>
-      ${open ? rw.items.map(rowHtml).join('') : ''}</div>`;
+        : `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて採用</button><button class="btn sm" data-rv-act="type" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">種類を変える</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${rw.kind}" data-rv-keys="${keys}">まとめて却下</button>`}</div></div>
+      ${open ? `<div class="rvsub">${rw.items.map(rowHtml).join('')}</div>` : ''}</div>`;
   };
   /* 金額に直結する物（器具・家具側の候補）を先に、区画（部屋にしない限り見積が
    * 動かない物）を後ろに分けて出す。並びそのものはキュー側で元々この順なので、
@@ -1136,12 +1138,13 @@ function reviewBlock(p) {
   const kindOf = rw => rw.type === 'group' ? rw.kind : rw.item.kind;
   const moneyRows = q.rows.filter(rw => kindOf(rw) !== 'face');
   const faceRows = q.rows.filter(rw => kindOf(rw) === 'face');
-  const moneyHtml = moneyRows.length ? `<div class="small" style="margin-top:10px"><b>金額に直結する確認</b> <span class="muted">採用・却下で見積の数が動きます</span></div>${moneyRows.map(rowStr).join('')}` : '';
-  const faceHtml = faceRows.length ? `<div class="small" style="margin-top:10px"><b>区画の確認</b> <span class="muted">部屋にしない限り見積は動きません。後回しにできます</span></div>${faceRows.map(rowStr).join('')}` : '';
+  const moneyHtml = moneyRows.length ? `<div class="rvhead"><b>金額に直結する確認</b><span>採用・却下で見積の数が動きます</span></div>${moneyRows.map(rowStr).join('')}` : '';
+  const faceHtml = faceRows.length ? `<div class="rvhead"><b>区画の確認</b><span>部屋にしない限り見積は動きません。後回しにできます</span></div>${faceRows.map(rowStr).join('')}` : '';
   const moneyN = (q.tiers ? q.tiers.money : 0) + (scalePending ? 1 : 0);
   const doneHtml = q.done.length ? `<div style="margin-top:8px">${q.done.map(dn => `<div class="row small muted" style="gap:6px;margin-top:4px"><span>${dn.decision.d === 'adopt' ? '採用' : '却下'}：${esc(dn.title)}</span>${dn.decision.auto ? `<span class="pill info">${dn.decision.auto === 'template' ? '型の伝播で自動' : '過去の判定で自動'}</span>` : ''}<span class="spacer"></span><button class="btn sm ghost" data-rv-act="undo" data-rv-kind="${dn.kind}" data-rv-key="${dn.key}">取り消す</button></div>`).join('')}</div>` : '';
-  return `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><div class="row"><b class="small">確認</b>
-    ${remaining ? `<span class="pill warn">残り ${remaining} 件</span>${moneyN > 0 && moneyN < remaining ? `<span class="pill">金額に直結 ${moneyN} 件</span>` : ''}<span class="small muted">判定が確かでない物です。行を押すと図面の場所へ飛びます。採用すると見積の数に反映されます</span>` : '<span class="pill ok">確認は全部終わりました</span>'}</div>
+  return `<div class="dsec"><div class="dsec-h"><b>確認</b>
+    ${remaining ? `<span class="pill warn">残り ${remaining} 件</span>${moneyN > 0 && moneyN < remaining ? `<span class="pill">金額に直結 ${moneyN} 件</span>` : ''}` : '<span class="pill ok">確認は全部終わりました</span>'}</div>
+    ${remaining ? hintHtml('判定が確かでない物です。行を押すと図面の場所へ飛びます。採用すると見積の数に反映されます') : ''}
     ${scaleRow}${hangRows}${openRows}${elecRows}${moneyHtml}${faceHtml}${doneHtml}</div>`;
 }
 
@@ -1168,10 +1171,9 @@ function dimSummary(d) {
       check += `<div class="row" style="gap:6px;margin-top:8px"><b class="small">要確認の寸法</b>${fchips}${flagged.length > 60 ? `<span class="small muted">ほか ${flagged.length - 60} 件</span>` : ''}</div>`;
     }
   }
-  return `<div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">寸法</b>
-    <span class="pill info">${dims.length}件</span>
-    <span class="small muted">図面に書かれていた寸法です（mm）。見積には入りません</span></div>${check}${symScaleLine(d)}
-    <div class="row" style="gap:6px;margin-top:8px">${chips}${dims.length > 60 ? `<span class="small muted">ほか ${dims.length - 60} 件</span>` : ''}</div>${scale}`;
+  return `<div class="dsec"><div class="dsec-h"><b>寸法</b>
+    <span class="pill info">${dims.length}件</span><span class="small muted">見積には入りません</span></div>${check}${symScaleLine(d)}
+    <details class="hint"><summary>図面に書かれていた寸法（mm）を見る</summary><div class="row" style="gap:6px">${chips}${dims.length > 60 ? `<span class="small muted">ほか ${dims.length - 60} 件</span>` : ''}</div></details>${scale}</div>`;
 }
 
 /* ゾーンの名前を付ける・直す */
