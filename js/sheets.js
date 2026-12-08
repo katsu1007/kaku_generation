@@ -12,6 +12,13 @@ export function sheetsOf(d) {
     return { ...x, title: x.title ? x.title + dup : '', key, k, use: key in U ? !!U[key] : !(x.kind === 'table' || (both && x.kind === 'now')) }; });
 }
 
+/* 区画（の真ん中）が入っている「使わない図」。無ければ null。off を渡すと sheetsOf を数え直さない */
+export function unusedSheetOf(d, f, off) {
+  if (!f || !isFinite(f.cx) || !isFinite(f.cy)) return null;
+  const O = off || sheetsOf(d).filter(x => !x.use);
+  return O.find(o => f.cx >= o.box[0] && f.cx <= o.box[2] && f.cy >= o.box[1] && f.cy <= o.box[3]) || null;
+}
+
 /* 器具のうち、見積もりに数える物（使わない図の中・表・表題欄の中の物は数えない）。器具の並びと同じ順の true / false。
  * 前は図面の器具を全部数えていたので、今の図と改修の図が1枚に並ぶ図面（日本モウルド・三井屋）では、使わない図の器具まで明細に入っていた */
 export function fixturesInUse(d) {

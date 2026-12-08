@@ -18,7 +18,7 @@ import { outsideFaces, dimFaces } from './outside.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
-import { sheetsOf, fixturesInUse, fixturesInRegions, wrapsMany } from './sheets.js';
+import { sheetsOf, unusedSheetOf, fixturesInUse, fixturesInRegions, wrapsMany } from './sheets.js';
 import { nonPlanAt } from './viewkind.js';
 export { sheetsOf, fixturesInUse };
 import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NAMES, FIX_ITEMS, FIX_WORDS } from './legacy.js';
@@ -381,7 +381,7 @@ function r2lines(d, on) {
 export function sheetMarks(d) {
   const out = {}, off = sheetsOf(d).filter(x => !x.use);
   if (!off.length) return out;
-  (d.plan.faces || []).forEach(f => { const x = f.cx, y = f.cy; const sh = off.find(o => x >= o.box[0] && x <= o.box[2] && y >= o.box[1] && y <= o.box[3]); if (sh) out[f.i] = { s: 'out', type: 'sheet', why: `使わない図（${sh.title || `図 ${sh.k + 1}`}）の中です` }; });
+  (d.plan.faces || []).forEach(f => { const sh = unusedSheetOf(d, f, off); if (sh) out[f.i] = { s: 'out', type: 'sheet', why: `使わない図（${sh.title || `図 ${sh.k + 1}`}）の中です` }; });
   return out;
 }
 /* 表題欄の工事名称（どちらの読み取りでも出す）。案件の名前と違う時だけ「案件の名前に入れる」 */
@@ -1458,10 +1458,12 @@ function planOut(p, F) { const Z = (p.drawing && p.drawing.outZones) || [], r = 
     r.area = Math.round(r.area * 100) / 100; r.perim = Math.round(r.perim * 100) / 100; return r; }
 /* 区画に、そこへまとめた区画（faceJoin）を足す */
 function planWithJoined(p, ids) { const J = (p.drawing && p.drawing.faceJoin) || {}, S = new Set(ids); let more = true; while (more) { more = false; Object.entries(J).forEach(([a, b]) => { if (S.has(b) && !S.has(+a)) { S.add(+a); more = true; } }); } return [...S]; }
-/* 自動・手動で除外した区画は新しい部屋の数量に入れない。保留は選べる。 */
+/* 自動・手動で除外した区画は新しい部屋の数量に入れない。保留は選べる。
+   使わない図の中の区画も入れない（使う図に戻すと選べる）。もう作った部屋は変えない */
+function roomFaceSheetOff(d, id) { const f = (d.plan?.faces || []).find(q => q.i === id); return unusedSheetOf(d, f); }
 function roomFaceExcluded(d, id) {
   const mark = d.analysis?.marks?.[id];
-  return !!d.faceOff?.[id] || (mark?.s === 'out' && (mark.type === 'title' || mark.type === 'table'));
+  return !!d.faceOff?.[id] || (mark?.s === 'out' && (mark.type === 'title' || mark.type === 'table')) || !!roomFaceSheetOff(d, id);
 }
 /* 区画1つ（とそこへまとめた区画）から部屋を1つ作る（③工事で、まだ部屋にしていない区画をタップして工事を決めた時） */
 function planRoomOf(p, i) {
@@ -1583,7 +1585,9 @@ function stepRooms(ctx) {
           touch(p); paintSel();
         }
       });
-    } else toast('表・表題欄は床の見積に入りません');
+    } else { const sh = roomFaceSheetOff(d, i), mark = d.analysis?.marks?.[i];
+      if (sh && !(mark?.s === 'out' && (mark.type === 'title' || mark.type === 'table'))) toast(`使わない図（${sh.title || `図 ${sh.k + 1}`}）の中の区画です。「この図面の中の図」で印を付けると選べます`, { ms: 4000 });
+      else toast('表・表題欄は床の見積に入りません'); }
     return false;
   };
   /* 区画のまとまりを決め直した部屋の広さ・周り・開口 */
@@ -3184,7 +3188,7 @@ function workPanel(p, top, after) {
       const k = nearestSeg(plan, x, y, sc * 18); if (k < 0) return; const first = !wkWsel.size; if (wkWsel.has(k)) wkWsel.delete(k); else wkWsel.add(k); if (wkWd) wkWd.len = ''; ov(); panel(); if (first) showPn(); },
     marks: () => { const o = {}; Object.keys(d.faceOff || {}).forEach(i => { if (d.faceOff[i]) o[i] = { s: 'out', type: 'off', why: '区画ではない', hide: true }; }); return o; },
     rooms: () => { const J = d.faceJoin || {}; return p.rooms.filter(r => r.src === 'plan' && (r.faces || []).length).map(r => { const fs = new Set(r.faces); Object.entries(J).forEach(([a, b]) => { if (fs.has(b)) fs.add(+a); }); return { faces: [...fs], color: r.color, name: (r.name || '部屋') + (hasWork(r.id) ? ' ✓' : ''), area: r.area }; }); },
-    onTap: i => { if (roomFaceExcluded(d, i)) { toast('床の見積から除外した区画です。②部屋で確認できます', { ms: 4000 }); return; }
+    onTap: i => { if (roomFaceExcluded(d, i) && !roomOfFace(i)) { /* もう部屋にしてある区画は、今まで通り工事を選べる */ toast('床の見積から除外した区画です。②部屋で確認できます', { ms: 4000 }); return; }
       const first = !wkSel.size; if (wkSel.has(i)) wkSel.delete(i); else wkSel.add(i); view.paint(); panel(); if (first && wkSel.size) showPn(); }
   });
   wkKeep = () => view.keep();
