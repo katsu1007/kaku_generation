@@ -1485,6 +1485,18 @@ function planRoomDraft(p, i) {
 /* ホームの「図面ファイルを選ぶ」で選んだファイル（案件の id → ファイル）。②部屋を開いた時に読み込み、終わったら③工事の区画の画面へ */
 export const pendingDrawing = new Map();
 
+/* 「一覧に戻る」の浮いたボタン（図面へ飛ぶ前の場所を覚えて戻る。画面を変えた・元の場所まで戻った時は消える） */
+function planBack(y0) {
+  document.querySelectorAll('.pv-back').forEach(x => x.remove());
+  if (y0 < 200) return;
+  const b = document.createElement('button'); b.className = 'pv-back'; b.type = 'button'; b.innerHTML = `${icon('down')}一覧に戻る`;
+  let away = false;
+  const done = () => { b.remove(); removeEventListener('scroll', onSc); removeEventListener('hashchange', done); };
+  const onSc = () => { if (Math.abs(scrollY - y0) > 150) away = true; else if (away) done(); };
+  b.onclick = () => { scrollTo({ top: y0, behavior: 'smooth' }); done(); };
+  addEventListener('scroll', onSc, { passive: true }); addEventListener('hashchange', done);
+  document.body.appendChild(b);
+}
 function stepRooms(ctx) {
   const { p, body, refresh } = ctx;
   const sel = new Set();
@@ -1501,7 +1513,11 @@ function stepRooms(ctx) {
   /* 一覧から図面の場所へ飛ぶ時：図を1つずつ見ていて、飛ぶ先がその図の外なら、飛ぶ先を含む図に切り替える（無ければ全体に戻す） */
   const jumpTo = b => { if (!view) return; if (sheetZoom) { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, S = sheetsOf(p.drawing), inB = x => cx >= x.box[0] && cx <= x.box[2] && cy >= x.box[1] && cy <= x.box[3], cur = S.find(x => x.key === sheetZoom);
       if (!cur || !inB(cur)) { sheetZoom = (S.find(inB) || {}).key || ''; syncSheetUI(); paintSel(); } }
-    view.zoomTo(b); };
+    view.zoomTo(b); showPlan(); };
+  /* 一覧から図面の場所へ飛んだ時：図面が画面の外なら図面まで動かして、「一覧に戻る」で元の場所へ戻れるようにする（かつ「上まで見に行かないと」・2026-12-09） */
+  const showPlan = () => { const v = body.querySelector('#dwgView'); if (!v || document.body.classList.contains('dwg-fs-on')) return;
+    const r = v.getBoundingClientRect(); if (r.top >= 0 && r.top < innerHeight * 0.35) return;
+    const y0 = scrollY; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); planBack(y0); };
   const showSheet = () => { const x = sheetZoom && sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.zoomTo) view.zoomTo(x ? x.box : null); syncSheetUI(); paintSel(); };
   const lset = state.lightSet || (state.lightSet = { room: 'all', use: '', item: 'e-dl100', lm: 800 });
   const wsel = new Set(), wpts = []; let wway = 'seg';
@@ -2718,7 +2734,7 @@ function stepRooms(ctx) {
       const keys = rvb.dataset.rvKeys ? rvb.dataset.rvKeys.split(',').map(s => (kind === 'face' ? s : +s)) : [kind === 'face' ? rvb.dataset.rvKey : +rvb.dataset.rvKey];
       if (act === 'zoom') { const ctx = reviewCtx(p); if (!ctx) return;
         const en = kind === 'fx' ? ctx.fixtures.find(q => q.k === keys[0]) : kind === 'furn' ? ctx.furn.find(q => q.j === keys[0]) : ctx.faces.find(q => String(q.i) === String(keys[0]));
-        if (en && en.b && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); const pd = 0.6; jumpTo([en.b[0] - pd, en.b[1] - pd, en.b[2] + pd, en.b[3] + pd]); } return; }
+        if (en && en.b && view) { const pd = 0.6; jumpTo([en.b[0] - pd, en.b[1] - pd, en.b[2] + pd, en.b[3] + pd]); } return; }
       if (act === 'name') { openRvFaceName(keys[0]); return; }
       if (act === 'type') { openRvTypePicker(kind, keys); return; }
       if (act === 'adopt' && rvb.dataset.rvT) { rvDecide(kind, keys, 'adopt', rvb.dataset.rvT); return; }
@@ -2726,18 +2742,18 @@ function stepRooms(ctx) {
       rvDecide(kind, keys, act); return; }
     const scb = e.target.closest('[data-scalecheck]');
     if (scb) { const tg = scaleTargetFor(p.drawing);
-      if (view && tg) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo(tg); }
+      if (view && tg) { jumpTo(tg); }
       const done = () => { const dimBox = body.querySelector('#dwgDim'); if (dimBox) dimBox.innerHTML = dimSummary(p.drawing); const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); const rvBox = body.querySelector('#dwgReview'); if (rvBox) rvBox.innerHTML = reviewBlock(p); paintSel(); };
       setTimeout(() => openScaleEditor(p, done), view && tg ? 350 : 0);
       return; }
     const ocb = e.target.closest('[data-opencand]');
     if (ocb) { const c = ((p.drawing && p.drawing.openCand) || [])[+ocb.dataset.opencand];
-      if (c && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo([c.cx - 1.5, c.cy - 1.5, c.cx + 1.5, c.cy + 1.5]); }
+      if (c && view) { jumpTo([c.cx - 1.5, c.cy - 1.5, c.cx + 1.5, c.cy + 1.5]); }
       return; }
     const elb = e.target.closest('[data-elec]');
     if (elb) { const el = (p.drawing && p.drawing.elec) || null;
       const it = elb.dataset.elec === '__unable' ? ((el && el.regions || [])[0] || null) : ((el && el.items || []).find(q => q.kind === elb.dataset.elec) || null);
-      if (it && view) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo([it.cx - 1.5, it.cy - 1.5, it.cx + 1.5, it.cy + 1.5]); }
+      if (it && view) { jumpTo([it.cx - 1.5, it.cy - 1.5, it.cx + 1.5, it.cy + 1.5]); }
       return; }
     const sreg = e.target.closest('[data-symreg]');
     if (sreg) { const s = symList(p.drawing).find(q => q.k === +sreg.dataset.symreg);
