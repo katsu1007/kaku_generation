@@ -838,3 +838,6 @@ html[data-skin="desk"] .pv polygon[stroke="var(--accent)"] { stroke: var(--accen
 html[data-skin="desk"] .pv-tools .iconbtn { background: var(--char); color: var(--char-text); border-color: var(--char); }
 html[data-skin="desk"] .steps .on .n svg { color: var(--char) !important; stroke: var(--char) !important; }
 html[data-skin="desk"] .toast button, html[data-skin="desk"] .toast a { color: var(--char-acc); }
+/* 「使う図だけ」：使わない図は図面の地の色で隠す（薄くするのではなく見えなくする。かつ「選択したやつだけを表示」） */
+.pv-hide { fill: color-mix(in srgb, var(--bg) 70%, #000); }
+html[data-skin="desk"] .pv-hide { fill: #ffffff; }

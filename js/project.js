@@ -396,6 +396,13 @@ function titleRow(p) {
   const same = (p.name || '').trim() === v;
   return `<div class="row dwg-fs-hide" style="margin-top:10px;gap:8px;flex-wrap:wrap;align-items:center"><span class="small">図面の工事名称：<b>${esc(v)}</b></span>${same ? '<span class="small muted">（案件の名前と同じです）</span>' : `<button class="btn sm" data-act="r2name" style="min-height:40px">案件の名前に入れる</button>`}</div>`;
 }
+/* 図面の中の図の範囲：key の図、または '*use'＝使う図（印を付けた図）だけ（かつ「選択したやつだけを表示」・2026-12-09） */
+function sheetPick(d, key) {
+  if (!key) return null; const S = sheetsOf(d);
+  if (key !== '*use') { const x = S.find(q => q.key === key); return x ? { box: x.box, boxes: [x.box] } : null; }
+  const U = S.filter(x => x.use); if (!U.length || U.length === S.length) return null;
+  return { box: [Math.min(...U.map(x => x.box[0])), Math.min(...U.map(x => x.box[1])), Math.max(...U.map(x => x.box[2])), Math.max(...U.map(x => x.box[3]))], boxes: U.map(x => x.box) };
+}
 function sheetRow(d, cur = '') {
   const S = sheetsOf(d); if (!S.length) return '<div id="dwgSheets"></div>';
   const kindTag = x => x.kind === 'now' ? '今の図' : x.kind === 'plan' ? '改修' : x.kind === 'table' ? '表' : '';
@@ -403,7 +410,7 @@ function sheetRow(d, cur = '') {
   /* 1つの図面に図がいくつもある時：全体を見るか、図を1つずつ見るか（かつ「図面切り分けて1つずつ見るか全体見るかのボタン欲しい」・2026-12-01）。
      1つずつの時は、ほかの図を薄く隠し、前の図・次の図で切り替える */
   const nav = `<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
-      <div class="seg"><button data-sheetmode="all" class="${one ? '' : 'on'}">全体を見る</button><button data-sheetmode="one" class="${one ? 'on' : ''}">1つずつ見る</button></div>
+      <div class="seg">${S.some(x => x.use) && S.some(x => !x.use) ? `<button data-sheetmode="use" class="${cur === '*use' ? 'on' : ''}">使う図だけ</button>` : ''}<button data-sheetmode="all" class="${one || cur === '*use' ? '' : 'on'}">全体を見る</button><button data-sheetmode="one" class="${one ? 'on' : ''}">1つずつ見る</button></div>
       ${one ? `<div class="row" style="gap:6px;align-items:center;flex:1 1 280px;min-width:0"><button class="btn sm" data-sheetstep="-1" style="min-height:40px;flex:none" aria-label="前の図">◀ 前の図</button><b class="small" style="flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x0.title || `図 ${x0.k + 1}`)}（${i + 1}/${S.length}）</b><button class="btn sm" data-sheetstep="1" style="min-height:40px;flex:none" aria-label="次の図">次の図 ▶</button></div>` : ''}</div>`;
   return `<div id="dwgSheets" style="margin-top:8px">${nav}<div class="small dwg-fs-hide" style="margin-bottom:4px"><b>この図面の中の図</b><span class="muted">（名前を押すとその図だけを出します。印は使う図です）</span></div>
     <div class="row dwg-sheets" style="gap:6px;flex-wrap:wrap">
@@ -424,6 +431,8 @@ function sheetNotes(d) {
 /* 図面の上に、図の範囲の枠と名前を出す（使う図は橙の枠、使わない図は灰色の点線） */
 /* 図を1つずつ見ている時の幕：その図の外を背景の色で薄く隠す（線は消さない。区画の番号・図面の文字の上にも掛ける＝planview の .pv-mask） */
 function sheetMask(d, cur) {
+  if (cur === '*use') { const pk = sheetPick(d, cur); if (!pk) return ''; const R = 1e5;
+    return `<path d="M${-R},${-R}H${R}V${R}H${-R}Z ${pk.boxes.map(([a, b, c, e]) => `M${a},${-e}V${-b}H${c}V${-e}Z`).join(' ')}" class="pv-hide" fill-rule="evenodd"/>`; }
   const one = cur ? sheetsOf(d).find(x => x.key === cur) : null; if (!one) return '';
   const [a, b, c, e] = one.box, R = 1e5;
   return `<path d="M${-R},${-R}H${R}V${R}H${-R}Z M${a},${-e}V${-b}H${c}V${-e}Z" fill="var(--bg)" fill-rule="evenodd" opacity=".88"/>`;
@@ -797,11 +806,16 @@ function roomJudgeEntries(d, waitFaces = null) {
   const r = roomJudge(d); if (!r) return [];
   const style = { room: { op: 0.06, so: 0.95 }, hold: { op: 0.05, so: 0.9, dash: true }, out: { op: 0.10, so: 0.7 }, unknown: { op: 0, so: 0.35 } };
   /* 確認が残っている区画は枠を太くする（waitFaces は確認キューの未判断の区画の集合） */
-  return judgeFacesOf(d).filter(f => f && f.poly && r.map[f.i]).map(f => ({ poly: f.poly, color: ROOM_JUDGE[r.map[f.i]].color, ...(style[r.map[f.i]] || {}), ...(waitFaces && waitFaces.has(f.i) ? { sw: 2.4 } : {}) }));
+  /* 「区画ではない」・隣にまとめた区画は描かない（かつ「まだ図面外拾って区画にしてる」・2026-12-09。
+   * 外の帯・寸法線の間は区画ではないにしてあるのに、ここだけ緑で塗っていて拾っているように見えていた。戻すのは③の「外した区画」から） */
+  const J = d.faceJoin || {}, off = f => !!((d.faceOff || {})[f.i] || J[f.i] != null);
+  return judgeFacesOf(d).filter(f => f && f.poly && r.map[f.i] && !off(f)).map(f => ({ poly: f.poly, color: ROOM_JUDGE[r.map[f.i]].color, ...(style[r.map[f.i]] || {}), ...(waitFaces && waitFaces.has(f.i) ? { sw: 2.4 } : {}) }));
 }
 function roomSummary(d) {
   const r = roomJudge(d); if (!r || !r.counts.total) return '';
-  const c = r.counts;
+  /* 数も図面の色と同じにする（区画ではない・隣にまとめた区画は「部屋ではない」に数える） */
+  const J = d.faceJoin || {}, c = { ...r.counts };
+  Object.keys(r.map).forEach(i => { if (r.map[i] !== 'out' && ((d.faceOff || {})[i] || J[i] != null)) { c[r.map[i]]--; c.out++; } });
   return `<div class="dsec"><div class="dsec-h"><b>部屋の見分け（現段階）</b>
     ${['room', 'hold', 'out', 'unknown'].map(k => `<span class="pill" style="border:1px solid ${ROOM_JUDGE[k].color};color:${ROOM_JUDGE[k].color}">${ROOM_JUDGE[k].name} ${c[k]}</span>`).join('')}</div>
     <details class="hint"><summary>説明</summary><div>全 ${c.total} 区画。緑は名前・器具・ドア・ゾーンの根拠がある区画です。${d.reader !== 'v2' && (d.polyFaces || []).length ? `うち ${(d.polyFaces || []).length} 件は、区画として拾えなかった床を線から作った補足区画です。` : ''}色は図面の「室」ボタンで消せます。部屋・見積には影響しません</div></details></div>`;
@@ -1506,19 +1520,21 @@ function stepRooms(ctx) {
   let zoneSel = '', zsplit = null;   // ゾーン分け：選んでいるゾーン／線で分ける途中（{id, pts}）
   let zoneNameOnce = '';   // ゾーンから部屋を作る時、そのゾーンの名前を部屋の名前にする
   let holesOn = true, selGeoKey = '', selGeo = null;   // 選んでいる区画の中の「囲まれた所」を床に入れるか（部屋にする前に決める）
-  let sheetZoom = '';   // 大きく出している図（図枠・段の位置のキー）。'' は全体
+  let sheetZoom = '';   // 大きく出している図（図枠・段の位置のキー）。'' は全体、'*use' は使う図だけ
+  let sheetAuto = true;   // 自分で見せ方を選ぶまでは、使わない図がある時に「使う図だけ」で出す
   /* 図の切り替えの札（全体を見る／1つずつ見る・前の図・次の図）と、「全体」の印で戻る範囲を、今の sheetZoom に合わせる */
   const syncSheetUI = () => { const el = body.querySelector('#dwgSheets'); if (el) el.outerHTML = sheetRow(p.drawing, sheetZoom);
-    const x = sheetZoom && sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.setHome) view.setHome(x ? x.box : null); };
+    const x = sheetPick(p.drawing, sheetZoom); if (view && view.setHome) view.setHome(x ? x.box : null); };
   /* 一覧から図面の場所へ飛ぶ時：図を1つずつ見ていて、飛ぶ先がその図の外なら、飛ぶ先を含む図に切り替える（無ければ全体に戻す） */
-  const jumpTo = b => { if (!view) return; if (sheetZoom) { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, S = sheetsOf(p.drawing), inB = x => cx >= x.box[0] && cx <= x.box[2] && cy >= x.box[1] && cy <= x.box[3], cur = S.find(x => x.key === sheetZoom);
-      if (!cur || !inB(cur)) { sheetZoom = (S.find(inB) || {}).key || ''; syncSheetUI(); paintSel(); } }
+  const jumpTo = b => { if (!view) return; if (sheetZoom) { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, S = sheetsOf(p.drawing), inB = x => cx >= x.box[0] && cx <= x.box[2] && cy >= x.box[1] && cy <= x.box[3];
+      const ok = sheetZoom === '*use' ? S.some(x => x.use && inB(x)) : (() => { const cur = S.find(x => x.key === sheetZoom); return !!cur && inB(cur); })();
+      if (!ok) { sheetZoom = (S.find(inB) || {}).key || ''; syncSheetUI(); paintSel(); } }
     view.zoomTo(b); showPlan(); };
   /* 一覧から図面の場所へ飛んだ時：図面が画面の外なら図面まで動かして、「一覧に戻る」で元の場所へ戻れるようにする（かつ「上まで見に行かないと」・2026-12-09） */
   const showPlan = () => { const v = body.querySelector('#dwgView'); if (!v || document.body.classList.contains('dwg-fs-on')) return;
     const r = v.getBoundingClientRect(); if (r.top >= 0 && r.top < innerHeight * 0.35) return;
     const y0 = scrollY; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); planBack(y0); };
-  const showSheet = () => { const x = sheetZoom && sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (view && view.zoomTo) view.zoomTo(x ? x.box : null); syncSheetUI(); paintSel(); };
+  const showSheet = () => { const x = sheetPick(p.drawing, sheetZoom); if (view && view.zoomTo) view.zoomTo(x ? x.box : null); syncSheetUI(); paintSel(); };
   const lset = state.lightSet || (state.lightSet = { room: 'all', use: '', item: 'e-dl100', lm: 800 });
   const wsel = new Set(), wpts = []; let wway = 'seg';
   let loway = 'line', loSel = -1, loIgn = -1, outA = null;   // 線を外す・工事対象外：選んだ線（plan.segs の番号）・選んだ使わなかった線（plan.ignSegs の番号）・範囲の1つ目の角
@@ -1546,6 +1562,7 @@ function stepRooms(ctx) {
   };
   const prevWork = workNow && workNow(); let keep0 = null;
   if (prevWork && prevWork.pid === p.id) { mode = prevWork.mode; ltool = prevWork.ltool; wway = prevWork.wway; sheetZoom = prevWork.sheetZoom; keep0 = prevWork.v; }
+  else { try { if (p.drawing && p.drawing.plan && sheetPick(p.drawing, '*use')) sheetZoom = '*use'; } catch (e) { /* 図が分からない時は全体 */ } }   // 使わない図がある時は、使う図だけを出して始める
   workNow = () => ({ pid: p.id, mode, ltool, wway, sheetZoom, v: view && view.keep ? view.keep() : keep0 });
   const meas = { pts: [], cont: false, redo: [] };   // redo：「1つ戻す」で消した点（「1つ進む」で戻す。新しく点を打つと消える）
   /* 新しい読み取りの印（「新しい読み取り」を選んだ図面だけ。選んでいなければ今まで通り何も出さない） */
@@ -2206,7 +2223,8 @@ function stepRooms(ctx) {
         }
       });
       /* 図を大きく出していた時は、描き直しても同じ図のまま */
-      if (sheetZoom) { const x = sheetsOf(p.drawing).find(q => q.key === sheetZoom); if (!x) sheetZoom = ''; else if (!keepV && view.zoomTo) view.zoomTo(x.box); }   // 前の拡大を引き継いだ時はそちらが先
+      if (!sheetZoom && sheetAuto && sheetPick(p.drawing, '*use')) sheetZoom = '*use';
+      if (sheetZoom) { const x = sheetPick(p.drawing, sheetZoom); if (!x) sheetZoom = ''; else if (!keepV && view.zoomTo) view.zoomTo(x.box); }   // 前の拡大を引き継いだ時はそちらが先
       syncSheetUI();
       paintSel();
     }
@@ -2572,6 +2590,7 @@ function stepRooms(ctx) {
       if (!e.target.checked) { const sh = sheetsOf(d).find(x => x.key === e.target.dataset.sheet), b = sh && sh.box;
         if (b) { const inB = x => x.x >= b[0] && x.x <= b[2] && x.y >= b[1] && x.y <= b[3]; gone = (d.lights || []).filter(x => x.auto && !x.room && inB(x)); if (gone.length) { d.lights = d.lights.filter(x => !gone.includes(x)); syncDemoLines(p); } } }
       touch(p); draw();
+      if (sheetZoom === '*use') showSheet();
       if (gone.length) toast(`この図の区画は使いません（灰色になります）。この図の中に自動で並べた照明 ${gone.length} 台も消しました`, { ms: 6000, action: '照明を戻す', onAction: () => { d.lights = [...(d.lights || []), ...gone]; syncDemoLines(p); touch(p); draw(); } });
       else toast(e.target.checked ? 'この図を使います' : 'この図の区画は使いません（灰色になります）'); return;
     }
@@ -2799,9 +2818,9 @@ function stepRooms(ctx) {
     }
     const sz = e.target.closest('[data-sheetzoom]');
     const smb = e.target.closest('[data-sheetmode]'), stp = e.target.closest('[data-sheetstep]');
-    if (sz || smb || stp) { const S = sheetsOf(p.drawing);
+    if (sz || smb || stp) { const S = sheetsOf(p.drawing); sheetAuto = false;
       if (sz) sheetZoom = sz.dataset.sheetzoom;
-      else if (smb) sheetZoom = smb.dataset.sheetmode === 'one' ? (S.find(x => x.key === sheetZoom) || S.find(x => x.use) || S[0] || {}).key || '' : '';
+      else if (smb) sheetZoom = smb.dataset.sheetmode === 'use' ? '*use' : smb.dataset.sheetmode === 'one' ? (S.find(x => x.key === sheetZoom) || S.find(x => x.use) || S[0] || {}).key || '' : '';
       else { const i = S.findIndex(x => x.key === sheetZoom), n = S.length; sheetZoom = n ? S[((i < 0 ? 0 : i) + (+stp.dataset.sheetstep) + n) % n].key : ''; }
       showSheet(); return; }
     const mb = e.target.closest('[data-mode]');
@@ -3222,6 +3241,8 @@ function workPanel(p, top, after) {
       const first = !wkSel.size; if (wkSel.has(i)) wkSel.delete(i); else wkSel.add(i); view.paint(); panel(); faceList(); if (first && wkSel.size) showPn(); }
   });
   wkKeep = () => view.keep();
+  /* 使わない図がある時は、使う図だけを出す（②と同じ。かつ「選択したやつだけを表示」） */
+  { const pk = sheetPick(d, '*use'); if (pk) { if (view.mask) view.mask(sheetMask(d, '*use')); if (view.setHome) view.setHome(pk.box); if (!keep) view.zoomTo(pk.box); } }
   const pn = top.querySelector('.wk-panel');
   /* 選び始めた時、下の欄が画面の外なら見える所まで動かす（スマホで図面の下に隠れないように） */
   const showPn = () => { try { const r = pn.getBoundingClientRect(); if (r.top > innerHeight - 80) pn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* 無くても困らない */ } };
