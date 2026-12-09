@@ -1,6 +1,6 @@
 /* ホームと案件一覧 */
 import { state, registerView, setTop, go, newProject, opts, render, touch, removeProject, restoreProject, reload } from './app.js';
-import { duplicate } from './project.js';
+import { duplicate, pendingDrawing, DWG_ACCEPT } from './project.js';
 import { totals, check } from './calc.js';
 import { icon, esc, yen, pct, when, toast, modal, $ } from './ui.js';
 import { showIntro, showNotice } from './pages.js';
@@ -96,7 +96,10 @@ registerView('home', async el => {
       <div style="flex:1;min-width:240px"><div class="eyebrow">KAKU ・ ${new Date().toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' })}</div>
         <h2>${hello}${state.company.person ? '、' + esc(state.company.person) + 'さん' : ''}</h2>
         <p>${ps.length ? `見積中・提出済の案件が ${open.length} 件あります。${errs ? `確認が必要な所が ${errs} か所あります。` : ''}` : '最初の案件を作ってみましょう。'}</p></div>
-      <button class="btn primary big" id="newBtn">${icon('plus')}新しい見積もり</button>
+    </div>
+    <div class="dwgpick">
+      <label class="dwgpick-btn">${icon('up')}<span><b>図面ファイルを選ぶ</b><small>JWW・DXF・PDF・写真。読み込んだら区画ごとの面積が出ます</small></span><input type="file" id="homeDwg" accept="${DWG_ACCEPT}" hidden></label>
+      <button class="btn" id="newBtn">${icon('plus')}図面なしで見積もりを作る</button>
     </div>
     ${ps.length ? bkLine() : ''}
     <div class="row" style="justify-content:flex-end;margin:-4px 0 8px"><label class="btn sm ghost" style="cursor:pointer">${icon('down')}ファイルから案件を開く<input type="file" id="openKaku" hidden></label></div>
@@ -116,7 +119,7 @@ registerView('home', async el => {
     <div class="homegrid">
       <div class="card" style="padding:16px 8px 6px">
         <div class="row" style="padding:0 10px 6px"><div><h2>最近の案件</h2><div class="sub" style="margin:0">タップすると開きます</div></div><span class="spacer"></span><a class="btn sm" href="#/projects">すべて見る</a></div>
-        ${ps.length ? table(ps.slice(0, 8)) : `<div class="empty"><b>まだ案件がありません</b>「新しい見積もり」から始めましょう。<br><br><button class="btn" id="sampleBtn">見本の案件で試してみる</button></div>`}
+        ${ps.length ? table(ps.slice(0, 8)) : `<div class="empty"><b>まだ案件がありません</b>上の「図面ファイルを選ぶ」から始めましょう。</div>`}
       </div>
       <div class="card">
         <h2>最近の動き</h2><div class="sub">更新と見積書の発行</div>
@@ -124,6 +127,10 @@ registerView('home', async el => {
       </div>
     </div>`;
   $('#newBtn').onclick = create;
+  /* 図面ファイルを選ぶ：案件を作って②で読み込み、読めたら③工事の区画の画面へ */
+  $('#homeDwg').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    const p = newProject({ name: files[0].name.replace(/\.[^.]+$/, '') });
+    pendingDrawing.set(p.id, files); go('#/p/' + encodeURIComponent(p.id) + '/2'); };
   const bk = $('#bkNow'); if (bk) bk.onclick = async () => { const { backupNow } = await import('./pages.js'); if (await backupNow()) render(); };
   $('#aNew').onclick = create;
   $('#aDwg').onclick = () => { const p = newProject(); go('#/p/' + encodeURIComponent(p.id) + '/2'); };
@@ -183,5 +190,9 @@ registerView('projects', async el => {
   $('#fs').onchange = e => { st.status = e.target.value; draw(); };
   $('#so').onchange = e => { st.sort = e.target.value; draw(); };
   $('#newBtn').onclick = create;
+  /* 図面ファイルを選ぶ：案件を作って②で読み込み、読めたら③工事の区画の画面へ */
+  $('#homeDwg').onchange = e => { const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+    const p = newProject({ name: files[0].name.replace(/\.[^.]+$/, '') });
+    pendingDrawing.set(p.id, files); go('#/p/' + encodeURIComponent(p.id) + '/2'); };
   draw();
 });

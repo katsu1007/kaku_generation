@@ -702,3 +702,70 @@ table.list th { letter-spacing: 0; font-size: 12.5px; }
 /* 下の操作の列：長い文言のボタンは折り返して、画面の幅からはみ出さない */
 .addbar > * { max-width: 100%; min-width: 0; }
 .addbar > .btn { white-space: normal; height: auto; min-height: 40px; line-height: 1.35; padding-top: 6px; padding-bottom: 6px; text-align: center; }
+
+/* ===== 区画を選んで工事を決める流れ（2026-12-09 試し） ===== */
+/* ホーム：図面ファイルを選ぶ を一番目立つ入口に */
+.dwgpick { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; margin: 4px 0 18px; }
+.dwgpick-btn { flex: 1 1 320px; display: flex; align-items: center; gap: 14px; cursor: pointer; padding: 18px 20px; border-radius: var(--r-lg, 16px);
+  background: var(--accent); color: #111; border: 0; box-shadow: 0 6px 20px rgba(0,0,0,.18); min-height: 84px; }
+.dwgpick-btn svg { width: 30px; height: 30px; flex: none; }
+.dwgpick-btn span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dwgpick-btn b { font-size: 20px; line-height: 1.25; }
+.dwgpick-btn small { font-size: 13px; opacity: .8; line-height: 1.4; }
+.dwgpick-btn:active { transform: translateY(1px); }
+.dwgpick > .btn { flex: 0 1 auto; align-self: center; }
+
+/* ③ 選んだ区画の数字：床を大きく、壁・天井・巾木・開口は下に1行 */
+.wk-nums { border: 1px solid var(--line); border-radius: var(--r, 12px); padding: 10px 12px; margin-bottom: 8px; background: var(--panel2, var(--panel)); }
+.wk-nums-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.wk-nums-h b { font-size: 16px; }
+.wk-floor { display: flex; align-items: baseline; gap: 6px; margin: 2px 0; }
+.wk-floor > span { font-size: 13px; color: var(--muted); }
+.wk-floor > b { font-size: 30px; line-height: 1.15; letter-spacing: -.01em; }
+.wk-floor > small { font-size: 14px; color: var(--muted); }
+.wk-sub { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.wk-sub b { color: var(--text); font-weight: 700; }
+.wk-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* ③ 区画の面積の一覧 */
+.wk-list { margin-top: 10px; }
+.wk-list-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 2px 4px; }
+.wk-list-h b { font-size: 15px; }
+.wk-rows { display: flex; flex-direction: column; gap: 4px; }
+.wk-row { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) auto 22px; align-items: center; gap: 8px; width: 100%; min-height: 46px; padding: 6px 10px;
+  text-align: left; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+.wk-row .no { font-size: 12px; color: var(--muted); text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 2px 0; }
+.wk-row .nm { display: flex; flex-direction: column; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wk-row .nm small { font-weight: 400; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.wk-row .ar { font-weight: 700; font-size: 16px; white-space: nowrap; }
+.wk-row .ar small { font-size: 12px; color: var(--muted); margin-left: 1px; }
+.wk-row .ck svg { width: 18px; height: 18px; color: var(--ok, #3fb950); }
+.wk-row.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); box-shadow: inset 3px 0 0 var(--accent); }
+.wk-row.done:not(.on) .no { background: color-mix(in srgb, var(--ok, #3fb950) 22%, transparent); color: var(--text); }
+.wk-row.off { cursor: default; opacity: .7; grid-template-columns: 2.6em minmax(0, 1fr) auto auto; }
+.wk-outs { margin-top: 8px; }
+.wk-outs summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 6px 2px; }
+.wk-view { scroll-margin-top: calc(130px + env(safe-area-inset-top)); }
+
+/* パソコン：図面の横に操作欄（選んだ区画の数字・工事・区画の一覧） */
+@media (min-width: 1100px) {
+  .card:not(.wk-fs):has(> .wk-list) { display: grid; grid-template-columns: minmax(0, 1fr) 400px; column-gap: 14px; align-items: start; }
+  .card:not(.wk-fs):has(> .wk-list) > * { grid-column: 1 / -1; }
+  .card:not(.wk-fs):has(> .wk-list) > .wk-view { grid-column: 1; grid-row: 3 / span 2; position: sticky; top: 80px; }
+  .card:not(.wk-fs):has(> .wk-list) > .wk-panel { grid-column: 2; grid-row: 3; margin-top: 0 !important; }
+  .card:not(.wk-fs):has(> .wk-list) > .wk-panel:empty { display: none; }
+  .card:not(.wk-fs):has(> .wk-list) > .wk-list { grid-column: 2; grid-row: 4; margin-top: 0; }
+  .card:not(.wk-fs):has(> .wk-list) > .wk-panel:empty + .wk-list { grid-row: 3 / span 2; }
+  .card:not(.wk-fs):has(> .wk-list) .wk-panel .g3, .card:not(.wk-fs):has(> .wk-list) .wk-panel .g4 { grid-template-columns: 1fr !important; }
+  .card:not(.wk-fs):has(> .wk-list) .wk-list .wk-rows { max-height: 60vh; overflow: auto; padding-right: 2px; }
+}
+
+/* スマホの全画面（図面＋下の欄）：何も選んでいない時は区画の一覧、選んだら工事の欄 */
+.wk-fs .wk-list { flex: none; max-height: 36vh; overflow: auto; margin: 0; }
+.wk-fs .wk-panel:not(:empty) ~ .wk-list { display: none; }
+.wk-fs .wk-list .wk-list-tip { display: none; }
+.wk-fs .wk-nums { padding: 8px 10px; margin-bottom: 6px; }
+.wk-fs .wk-floor > b { font-size: 26px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .wk-fs .wk-list { grid-column: 2; grid-row: 1 / 4; max-height: none; min-height: 0; }
+}

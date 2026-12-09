@@ -78,7 +78,7 @@ async function pdfAsDxf(file) {
   }
   return new File([vectorsToDxf(v, N)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
 }
-const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
+export const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
 import { uid } from './store.js';
 import { openElec, elecLines } from './elec.js';
 import { groupsOf, LABOR, COLORS, areaPts, linePts, placePts, placeCounts, symText } from './place.js';
@@ -1468,7 +1468,9 @@ function roomFaceExcluded(d, id) {
   return !!d.faceOff?.[id] || (mark?.s === 'out' && (mark.type === 'title' || mark.type === 'table')) || !!roomFaceSheetOff(d, id);
 }
 /* 区画1つ（とそこへまとめた区画）から部屋を1つ作る（③工事で、まだ部屋にしていない区画をタップして工事を決めた時） */
-function planRoomOf(p, i) {
+function planRoomOf(p, i) { const r = planRoomDraft(p, i); if (r) p.rooms.push(r); return r; }
+/* 区画1つ分の部屋（まだ案件に入れない）。③で区画を選んだ時の床・壁・天井・巾木の数字にも使う */
+function planRoomDraft(p, i) {
   if (roomFaceExcluded(p.drawing, i)) return null;
   const plan = p.drawing.plan, g = planWithJoined(p, [i]).filter(id => !roomFaceExcluded(p.drawing, id)), F = g.map(k => plan.faces.find(f => f.i === k)).filter(Boolean); if (!F.length) return null;
   const used = new Set(p.rooms.map(r => r.color)); let color = 0; while (used.has(color) && color < 99) color++;
@@ -1476,8 +1478,10 @@ function planRoomOf(p, i) {
   const names = [...new Set(F.map(f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '').normalize('NFKC')) ? '' : f.name) || f.guess).filter(Boolean))], chs = F.map(f => +f.ch || 0).filter(v => v > 0), defCH = planCH(plan);
   const r = { id: uid('r'), name: names.join('・') || `区画 ${F.map(f => f.no).join('・')}`, shape: 'free', area: geo.area, perim: geo.perim, h: chs.length ? Math.max(...chs) : (defCH || ''), qty: 1, doors: 0, winCount: 0, windows: [], faces: g, src: 'plan', color,
     openRuns: p.drawing.open ? roomOpenRuns(g, plan, p.drawing.open) : [], ...(geo.holes ? { holes: geo.holes } : {}), ...(geo.out ? { out: geo.out } : {}) };
-  p.rooms.push(r); return r;
+  return r;
 }
+/* ホームの「図面ファイルを選ぶ」で選んだファイル（案件の id → ファイル）。②部屋を開いた時に読み込み、終わったら③工事の区画の画面へ */
+export const pendingDrawing = new Map();
 
 function stepRooms(ctx) {
   const { p, body, refresh } = ctx;
@@ -2189,6 +2193,10 @@ function stepRooms(ctx) {
       paintSel();
     }
     const fi = body.querySelector('#dwgFile');
+    /* ホームで選んだ図面：ここで読み込んで、読めたら③工事の区画の画面へ（区画を選ぶ→どこか分かる→工事を選ぶ の流れ） */
+    if (fi && pendingDrawing.has(p.id)) { const files = pendingDrawing.get(p.id); pendingDrawing.delete(p.id);
+      queueMicrotask(async () => { try { await fi.onchange({ target: { files, value: '' } }); } catch (e2) { console.warn(e2); }
+        if (p.drawing && p.drawing.plan && (p.drawing.plan.faces || []).length && location.hash.startsWith('#/p/' + encodeURIComponent(p.id) + '/2')) { wkFsAuto = true; wkPid = ''; } if (wkFsAuto) go('#/p/' + encodeURIComponent(p.id) + '/3'); }); }
     if (fi) fi.onchange = async e => {
       let files = [...e.target.files]; if (!files.length) return;
       /* CAD から出した PDF（中に線と文字がある物）は、線のまま読んで DXF と同じ読み取りに渡す。スキャン・写真の PDF は今まで通り下に敷く */
@@ -3168,10 +3176,12 @@ function lineCard(l, rooms, lines = []) {
 /* ③工事の上の図面：区画をタップして、その区画（部屋）の工事を 解体・新規 のタブで選ぶ（かつ・2026-11-25）。
  * 選んだ品目は部屋の面積・長さで数える行に入る（②の仕上げと同じ行）。まだ部屋にしていない区画は、工事を決めた時に1区画1部屋で作る */
 let wkKeep = null, wkTab = 'demo', wkPid = '', wkMode = 'face', wkFs = false;
+let wkFsAuto = false;   // ホームで図面を選んで来た時：スマホなら図面を画面いっぱい＋下の欄で始める
 const wkSel = new Set(), wkWsel = new Set(), wkWpts = [];
 let wkWway = 'seg', wkWd = null;   // 壁を1面ずつ：線をタップ／ここからここまで、選んでいる間の下書き（解体・新規のタブを行き来しても消えない）
 function workPanel(p, top, after) {
   if (wkPid !== p.id) { wkSel.clear(); wkWsel.clear(); wkWpts.length = 0; wkWd = null; wkKeep = null; wkPid = p.id; wkMode = 'face'; wkFs = false; }
+  if (wkFsAuto) { wkFsAuto = false; wkMode = 'face'; wkFs = matchMedia('(max-width: 900px)').matches; }
   if (wkFs) document.body.classList.add('dwg-fs-on');
   const d = p.drawing, plan = d && d.plan;
   if (!plan || !(plan.faces || []).length) { top.innerHTML = ''; return; }
@@ -3179,7 +3189,7 @@ function workPanel(p, top, after) {
   const owner = () => { const m = new Map(); p.rooms.forEach(r => (r.faces || []).forEach(i => m.set(i, r.color))); Object.entries(d.faceJoin || {}).forEach(([a, b]) => { if (!m.has(+a) && m.has(b)) m.set(+a, m.get(b)); }); return m; };
   [...wkSel].forEach(i => { if (!plan.faces.some(f => f.i === i)) wkSel.delete(i); });
   const keep = wkKeep && wkKeep();
-  top.innerHTML = `<div class="card${wkFs ? ' wk-fs' : ''}" style="margin-bottom:12px;padding:10px">${wkFs ? '' : `<button class="btn fs-open" data-wkfs>${icon('full')}図面を画面いっぱいにして選ぶ</button>`}<div class="seg wk-modes" style="margin-bottom:6px">${wkFs ? `<button class="fs-exit" data-wkfs title="全画面をやめる">${icon('shrink')}戻る</button>` : ''}<button data-wkm="face" class="${wkMode === 'face' ? 'on' : ''}">区画の工事</button><button data-wkm="wall" class="${wkMode === 'wall' ? 'on' : ''}">壁を1面ずつ</button></div><div class="small muted wk-hint" style="margin-bottom:6px">${wkMode === 'face' ? '区画をタップして選びます（続けてタップで足す・もう一度で外す）。<b>✓</b> は工事を選んだ部屋です。' : (wkWway === 'seg' ? '仕様を変える壁の線をタップしてください（何本でも）。' : '壁の始まりと終わりをタップしてください。角を回る時は角もタップ（線の端・線の上にくっつきます）。')}</div><div class="wk-view"></div><div class="wk-panel" style="margin-top:8px"></div></div>`;
+  top.innerHTML = `<div class="card${wkFs ? ' wk-fs' : ''}" style="margin-bottom:12px;padding:10px">${wkFs ? '' : `<button class="btn fs-open" data-wkfs>${icon('full')}図面を画面いっぱいにして選ぶ</button>`}<div class="seg wk-modes" style="margin-bottom:6px">${wkFs ? `<button class="fs-exit" data-wkfs title="全画面をやめる">${icon('shrink')}戻る</button>` : ''}<button data-wkm="face" class="${wkMode === 'face' ? 'on' : ''}">区画の工事</button><button data-wkm="wall" class="${wkMode === 'wall' ? 'on' : ''}">壁を1面ずつ</button></div><div class="small muted wk-hint" style="margin-bottom:6px">${wkMode === 'face' ? '区画をタップして選びます（続けてタップで足す・もう一度で外す）。<b>✓</b> は工事を選んだ部屋です。' : (wkWway === 'seg' ? '仕様を変える壁の線をタップしてください（何本でも）。' : '壁の始まりと終わりをタップしてください。角を回る時は角もタップ（線の端・線の上にくっつきます）。')}</div><div class="wk-view"></div><div class="wk-panel" style="margin-top:8px"></div>${wkMode === 'face' ? '<div class="wk-list"></div>' : ''}</div>`;
   const hasWork = id => p.lines.some(l => isRoomBased(l) && (l.basis.rooms === 'all' || (Array.isArray(l.basis.rooms) && l.basis.rooms.includes(id)))) || (d.walls || []).some(w => w.room === id);
   const view = planView(top.querySelector('.wk-view'), plan, {
     keep, selected: () => (wkMode === 'face' ? wkSel : new Set()), owner,
@@ -3191,7 +3201,7 @@ function workPanel(p, top, after) {
     marks: () => { const o = {}; Object.keys(d.faceOff || {}).forEach(i => { if (d.faceOff[i]) o[i] = { s: 'out', type: 'off', why: '区画ではない', hide: true }; }); return o; },
     rooms: () => { const J = d.faceJoin || {}; return p.rooms.filter(r => r.src === 'plan' && (r.faces || []).length).map(r => { const fs = new Set(r.faces); Object.entries(J).forEach(([a, b]) => { if (fs.has(b)) fs.add(+a); }); return { faces: [...fs], color: r.color, name: (r.name || '部屋') + (hasWork(r.id) ? ' ✓' : ''), area: r.area }; }); },
     onTap: i => { if (roomFaceExcluded(d, i) && !roomOfFace(i)) { /* もう部屋にしてある区画は、今まで通り工事を選べる */ toast('床の見積から除外した区画です。②部屋で確認できます', { ms: 4000 }); return; }
-      const first = !wkSel.size; if (wkSel.has(i)) wkSel.delete(i); else wkSel.add(i); view.paint(); panel(); if (first && wkSel.size) showPn(); }
+      const first = !wkSel.size; if (wkSel.has(i)) wkSel.delete(i); else wkSel.add(i); view.paint(); panel(); faceList(); if (first && wkSel.size) showPn(); }
   });
   wkKeep = () => view.keep();
   const pn = top.querySelector('.wk-panel');
@@ -3213,7 +3223,7 @@ function workPanel(p, top, after) {
   const roomsSel = () => [...new Set([...wkSel].map(i => roomOfFace(i)).filter(Boolean).map(r => r.id))];
   /* 工事を決める時：まだ部屋にしていない区画は1区画1部屋で作る */
   const ensureRooms = () => { let made = 0; [...wkSel].forEach(i => { if (!roomOfFace(i)) { if (planRoomOf(p, i)) made++; } }); if (made) toast(`${made} 区画を部屋にしました（②部屋で名前・まとめ方を直せます）`, { ms: 4000 }); return roomsSel(); };
-  const apply = fn => { const R = ensureRooms(); if (!R.length) return; fn(R); syncWaste(p); touch(p); view.paint(); panel(); after(); };
+  const apply = fn => { const R = ensureRooms(); if (!R.length) return; fn(R); syncWaste(p); touch(p); view.paint(); panel(); faceList(); after(); };
   const optList = s => slotItems(s, M);
   /* 壁を1面ずつ（かつ「壁一面選ぶと解体と新規のタブがなくなる」「壁に寸法入れれると良い・ここからここまで」・2026-11-25）：
      線をタップ／ここからここまで を選び、長さは図面から出した値を入れておいて手で直せる。解体（解体・下の層）と新規（下地・仕上げ）のタブは区画の時と同じ */
@@ -3249,6 +3259,32 @@ function workPanel(p, top, after) {
   pn.addEventListener('input', e => { const k = e.target.dataset.wf; if (!k || wkMode !== 'wall') return; const D = wDraft();
     if (k === 'hang') { D.hang = e.target.checked; D.h = D.hang ? 0.6 : (planCH(plan) || opts().ceilH); if (D.hang && !D.name) D.name = '垂れ壁'; panel(); return; } D[k] = k === 'len' ? (e.target.value === '' ? '' : e.target.value) : e.target.value;
     if (k === 'len' || k === 'h' || k === 'open') { const len = D.len === '' ? wLen() : Number(D.len) || 0, a = Math.max(0, len * (Number(D.h) || 0) - (Number(D.open) || 0)), m = pn.querySelector('.row .muted'); if (m) m.textContent = `面積 ${Math.round(a * 100) / 100}㎡`; } });
+  /* 選んだ区画の床・壁・天井・巾木・開口（部屋にしてある区画はその部屋、まだの区画は1区画1部屋で作った時の見込み。計算は②・③と同じ roomGeom） */
+  const faceNums = () => { const o = opts(), seen = new Set(), R = [];
+    [...wkSel].forEach(i => { const r = roomOfFace(i); if (r) { if (!seen.has(r.id)) { seen.add(r.id); R.push(r); } } else { const dr = planRoomDraft(p, i); if (dr) R.push(dr); } });
+    const z = { floor: 0, wall: 0, ceil: 0, base: 0, doors: 0, gaps: 0, hs: '' }, H = new Set();
+    R.forEach(r => { const g = roomGeom(r, o); z.floor += g.floor; z.wall += g.wall; z.ceil += g.ceil; z.base += g.base; H.add(g.h);
+      if (g.openAuto) { z.doors += g.openAuto.doors; z.gaps += g.openAuto.gaps; } else z.doors += Math.max(0, Math.round(Number(r.doors) || 0)); });
+    const hv = [...H].sort((a, b) => a - b); z.hs = hv.length ? (hv.length > 1 ? `${fmt(hv[0], 2)}〜${fmt(hv[hv.length - 1], 2)}` : fmt(hv[0], 2)) : '—'; return z; };
+  /* 選んだ区画へ寄せる（一覧から選んだ時。図面のどこか分かるように） */
+  const zoomFace = f => { if (!f || !f.poly || f.poly.length < 3) return; const xs = f.poly.map(q => q[0]), ys = f.poly.map(q => q[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), m = Math.max(w, h, 2) * 1.2;
+    const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2; view.zoomTo([cx - m, cy - m, cx + m, cy + m]); };
+  /* 区画の面積の一覧（番号の順）。押すとその区画だけを選んで図面を寄せる。外した区画は下にまとめて「元に戻す」 */
+  const lw2 = top.querySelector('.wk-list');
+  const faceList = () => { if (!lw2) return; const F = plan.faces, J = d.faceJoin || {}, r2n = (d.analysis && d.analysis.names) || {};
+    const nm = f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '').normalize('NFKC')) ? '' : f.name) || f.guess || '';
+    const ok = f => J[f.i] == null && f.poly && f.poly.length >= 3, order = [...F].filter(ok).sort((a, b) => (a.no ?? 1e9) - (b.no ?? 1e9));
+    const use = order.filter(f => !(roomFaceExcluded(d, f.i) && !roomOfFace(f.i)) && !wrapsMany(f, F)), outs = order.filter(f => roomFaceExcluded(d, f.i) && !roomOfFace(f.i));
+    const tot = use.reduce((t, f) => t + (Number(f.area) || 0), 0), a2 = v => fmt(Math.round((Number(v) || 0) * 100) / 100, 2);
+    const row = f => { const r = roomOfFace(f.i), done = r && hasWork(r.id), n = nm(f);
+      return `<button class="wk-row${wkSel.has(f.i) ? ' on' : ''}${done ? ' done' : ''}" data-wkface="${f.i}"><span class="no num">${f.no ?? '—'}</span><span class="nm">${esc(n || '名前なし')}${r && r.name !== n ? `<small>${esc(r.name)}</small>` : ''}</span><span class="ar num">${a2(f.area)}<small>㎡</small></span><span class="ck">${done ? icon('check') : ''}</span></button>`; };
+    const offRow = f => `<div class="wk-row off"><span class="no num">${f.no ?? '—'}</span><span class="nm">${esc(nm(f) || '名前なし')}<small>${(d.faceOff || {})[f.i] ? '区画ではない' : '見積から除外（②部屋で確認）'}</small></span><span class="ar num">${a2(f.area)}<small>㎡</small></span>${(d.faceOff || {})[f.i] ? `<button class="btn sm ghost" data-wkunoff="${f.i}">元に戻す</button>` : '<span></span>'}</div>`;
+    lw2.innerHTML = `<div class="wk-list-h"><b>区画の面積</b><span class="muted small">${use.length} 区画・床の合計 ${a2(tot)}㎡</span></div><div class="small muted wk-list-tip" style="margin:0 2px 6px">押すと、その区画を選んで図面を寄せます。✓ は工事を選んだ区画です。</div><div class="wk-rows">${use.map(row).join('') || '<div class="small muted">区画がありません</div>'}</div>${outs.length ? `<details class="wk-outs"><summary>区画ではない・除外した区画（${outs.length}）</summary><div class="wk-rows">${outs.map(offRow).join('')}</div></details>` : ''}`; };
+  if (lw2) lw2.addEventListener('click', e => {
+    const u = e.target.closest('[data-wkunoff]'); if (u) { const i = +u.dataset.wkunoff; if (d.faceOff) { delete d.faceOff[i]; if (!Object.keys(d.faceOff).length) delete d.faceOff; } touch(p); view.paint(); faceList(); after(); toast('「区画ではない」を元に戻しました'); return; }
+    const b = e.target.closest('[data-wkface]'); if (!b) return; const i = +b.dataset.wkface, f = plan.faces.find(q => q.i === i); if (!f) return;
+    wkSel.clear(); wkSel.add(i); zoomFace(f); view.paint(); panel(); faceList();
+    const v = top.querySelector('.wk-view'); if (v) { const r = v.getBoundingClientRect(); if (r.top < 0 || r.top > innerHeight * 0.5) v.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
   const panel = () => {
     if (wkMode === 'wall') return wallPanel();
     if (!wkSel.size) { pn.innerHTML = ''; return; }
@@ -3273,17 +3309,28 @@ function workPanel(p, top, after) {
         ${ex.map(l => `<div class="row small wk-ex"><span>${esc(l.name)}${l.spec ? ' ' + esc(l.spec) : ''}</span><span class="spacer"></span><button class="btn sm ghost" data-wk="drop" data-id="${esc(l.id)}">外す</button></div>`).join('')}
         ${demo ? '' : exLen.filter(l => l.wkPart === pt).map(l => `<div class="row small wk-ex"><span>${esc(l.name)}${l.spec ? ' ' + esc(l.spec) : ''}</span><span class="muted">${fmt(Number(l.qty) || 0, 2)}${esc(l.unit || '')}</span><span class="spacer"></span><button class="btn sm ghost" data-wk="droplen" data-id="${esc(l.id)}">消す</button></div>`).join('')}</div>`; };
     const other = exAll.filter(l => !WK_PART[l.basis.measure] && !!DEMO(l.cat) === demo);
-    pn.innerHTML = `<div class="row small" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><b>${esc(names.length ? names.slice(0, 3).join('・') + (names.length > 3 ? ` ほか${names.length - 3}部屋` : '') : fNames.slice(0, 4).join('・') + (fNames.length > 4 ? ` ほか${fNames.length - 4}` : ''))}</b><span class="muted">${F.length} 区画${fl ? `・床 ${Math.round(fl * 100) / 100}㎡` : ''}</span>${free ? `<span class="pill info">まだ部屋でない区画 ${free}：工事を選ぶと部屋になります</span>` : ''}<span class="spacer"></span><button class="btn sm" data-wk="same" title="選んだ区画と同じ広さ・同じ周りの長さの区画（トイレのブースなど）を、まとめて選びます">同じ大きさの区画も選ぶ</button><button class="btn sm ghost" data-wk="clear">選ぶのをやめる</button></div>
+    const N = faceNums(), n2 = v => fmt(Math.round(v * 100) / 100, 2);
+    pn.innerHTML = `<div class="wk-nums"><div class="wk-nums-h"><b>${esc(names.length ? names.slice(0, 3).join('・') + (names.length > 3 ? ` ほか${names.length - 3}部屋` : '') : fNames.slice(0, 4).join('・') + (fNames.length > 4 ? ` ほか${fNames.length - 4}` : ''))}</b><span class="muted">${F.length} 区画${R.length ? `・${R.length} 部屋` : ''}</span></div>
+      <div class="wk-floor"><span>床</span><b class="num">${n2(N.floor)}</b><small>㎡</small></div>
+      <div class="wk-sub"><span>壁 <b class="num">${n2(N.wall)}</b>㎡</span><span>天井 <b class="num">${n2(N.ceil)}</b>㎡</span><span>巾木 <b class="num">${n2(N.base)}</b>m</span><span>開口 <b class="num">${N.doors + N.gaps}</b>か所${N.doors || N.gaps ? `（ドア ${N.doors}・扉なし ${N.gaps}）` : ''}</span><span>天井高 <b class="num">${N.hs}</b>m</span></div>
+      ${free ? `<div class="small muted">まだ部屋でない区画 ${free}：工事を選ぶと部屋になります。数字はその時の見込みです</div>` : ''}
+      <div class="wk-acts"><button class="btn sm" data-wk="same" title="選んだ区画と同じ広さ・同じ周りの長さの区画（トイレのブースなど）を、まとめて選びます">同じ大きさの区画も選ぶ</button><button class="btn sm" data-wk="off" title="部屋ではない所（表・家具・外など）を灰色にして、数えないようにします">区画ではない</button><button class="btn sm ghost" data-wk="clear">選ぶのをやめる</button></div></div>
       <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap"><div class="seg" role="tablist"><button class="${demo ? 'on' : ''}" data-wk="tab" data-v="demo" role="tab" aria-selected="${demo}">解体${nD ? `（${nD}）` : ''}</button><button class="${!demo ? 'on' : ''}" data-wk="tab" data-v="new" role="tab" aria-selected="${!demo}">新規${nN ? `（${nN}）` : ''}</button></div><span class="spacer"></span><button class="btn sm primary" data-wk="next" title="今の区画を終わりにして、まだ工事を選んでいない次の区画を選びます">次の区画へ${icon('next')}</button></div>
       ${['床', '壁', '天井', '巾木', ...(demo ? [] : ['その他'])].map(sec).join('')}
       ${other.map(l => `<div class="row small wk-ex"><span>${esc(l.name)}${l.spec ? ' ' + esc(l.spec) : ''}</span><span class="muted">${esc((MEASURES[l.basis.measure] || {}).label || '')}</span><span class="spacer"></span><button class="btn sm ghost" data-wk="drop" data-id="${esc(l.id)}">外す</button></div>`).join('')}`;
   };
   pn.addEventListener('change', e => { const k = e.target.dataset.wkslot; if (!k || e.target.value === '__mix') return; const v = e.target.value; apply(R => applySlot(p, R, k, v)); });
   pn.addEventListener('click', e => { const b = e.target.closest('[data-wk]'); if (!b) return; const a = b.dataset.wk;
-    if (a === 'clear') { wkSel.clear(); view.paint(); panel(); }
+    if (a === 'clear') { wkSel.clear(); view.paint(); panel(); faceList(); }
+    if (a === 'off') { const ids = [...wkSel], inRoom = ids.filter(i => roomOfFace(i)), ok = ids.filter(i => !roomOfFace(i));
+      if (!ok.length) { toast('部屋にしてある区画です。②部屋で「部屋から外す」をしてから「区画ではない」にしてください', { bad: true, ms: 5000 }); return; }
+      d.faceOff = { ...(d.faceOff || {}) }; ok.forEach(i => { d.faceOff[i] = true; if (d.faceJoin) Object.keys(d.faceJoin).forEach(k => { if (d.faceJoin[k] === i) delete d.faceJoin[k]; }); });
+      if (d.faceJoin && !Object.keys(d.faceJoin).length) delete d.faceJoin;
+      wkSel.clear(); touch(p); view.paint(); panel(); faceList(); after();
+      toast(`${ok.length} 区画を「区画ではない」にしました（灰色。数えません）${inRoom.length ? `。部屋にしてある ${inRoom.length} 区画はそのままです` : ''}`, { ms: 5000, action: '元に戻す', onAction: () => { if (d.faceOff) { ok.forEach(i => delete d.faceOff[i]); if (!Object.keys(d.faceOff).length) delete d.faceOff; } touch(p); view.paint(); faceList(); after(); } }); }
     if (a === 'same') { const F = plan.faces, base = [...wkSel].map(i => F.find(f => f.i === i)).filter(Boolean), near = (x, y) => Math.abs(x - y) <= Math.max(0.02, Math.abs(y) * 0.02);
       let k = 0; F.forEach(f => { if (wkSel.has(f.i) || roomFaceExcluded(d, f.i) || (d.faceJoin || {})[f.i] != null) return; if (base.some(b => near(f.area, b.area) && near(f.peri, b.peri))) { wkSel.add(f.i); k++; } });
-      view.paint(); panel(); toast(k ? `同じ大きさの区画を ${k} 個足しました（全部で ${wkSel.size} 区画）` : '同じ大きさの区画はありませんでした'); }
+      view.paint(); panel(); faceList(); toast(k ? `同じ大きさの区画を ${k} 個足しました（全部で ${wkSel.size} 区画）` : '同じ大きさの区画はありませんでした'); }
     if (a === 'wclear') { wkWsel.clear(); wkWpts.length = 0; wkWd = null; ov(); panel(); }
     if (a === 'wback') { wkWpts.pop(); if (wkWd) wkWd.len = ''; ov(); panel(); }
     if (a === 'wway') { wkWway = b.dataset.v; wkWsel.clear(); wkWpts.length = 0; if (wkWd) wkWd.len = ''; workPanel(p, top, after); }
@@ -3316,12 +3363,12 @@ function workPanel(p, top, after) {
       const todo = f => !roomFaceExcluded(d, f.i) && J[f.i] == null && f.poly && f.poly.length >= 3 && !wrapsMany(f, F) && !wkSel.has(f.i) && (() => { const r = roomOfFace(f.i); return !r || !hasWork(r.id); })();
       const order = [...F].sort((x, y) => x.no - y.no), nx = order.find(f => f.no > last && todo(f)) || order.find(todo);
       wkSel.clear();
-      if (!nx) { view.paint(); panel(); toast('工事を選んでいない区画は、もうありません。終わったら下の「次へ：確認」で確認に進んでください', { ms: 6000 }); return; }
+      if (!nx) { view.paint(); panel(); faceList(); toast('工事を選んでいない区画は、もうありません。終わったら下の「次へ：確認」で確認に進んでください', { ms: 6000 }); return; }
       wkSel.add(nx.i); const xs = nx.poly.map(q => q[0]), ys = nx.poly.map(q => q[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), m = Math.max(w, h, 2) * 1.2;
-      const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2; view.zoomTo([cx - m, cy - m, cx + m, cy + m]); view.paint(); panel();
+      const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2; view.zoomTo([cx - m, cy - m, cx + m, cy + m]); view.paint(); panel(); faceList();
       toast(`区画${nx.no} を選びました`, { ms: 2000 }); }
   });
-  panel();
+  panel(); faceList();
 }
 /* 「＋項目を追加」：部屋の面積・長さで数える品目から選ぶ（解体のタブは解体の品目、新規は解体以外） */
 const WK_PART = { floor: '床', wall: '壁', perim: '壁', ceil: '天井', base: '巾木', count: 'その他' };
