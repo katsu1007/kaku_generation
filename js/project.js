@@ -1123,6 +1123,28 @@ const rvOpenSigs = new Set();
 
 /* 長い説明は「説明」を押した時だけ出す（スマホで図面の下が説明だらけになっていた） */
 const hintHtml = (t, label = '説明') => t ? `<details class="hint"><summary>${label}</summary><div>${t}</div></details>` : '';
+/* 確認の行に付ける、その場所の図面の小さい絵（かつ「ここで写真見れるといいね。毎回上にスクロール下にスクロールしなくてもいいように」・2026-12-09）。
+ * 線は 2m のマスに分けて覚え、絵の範囲に入る線だけ描く。押すと大きくなる（図面へは飛ばない） */
+const thumbIdx = new WeakMap();
+function thumbGrid(segs) { let g = thumbIdx.get(segs); if (g) return g; g = new Map();
+  segs.forEach((q, k) => { if (!q) return; const x0 = Math.floor(Math.min(q[0], q[2]) / 2), x1 = Math.floor(Math.max(q[0], q[2]) / 2), y0 = Math.floor(Math.min(q[1], q[3]) / 2), y1 = Math.floor(Math.max(q[1], q[3]) / 2);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) { const a = g.get('big') || []; a.push(k); g.set('big', a); return; }
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const key = x + ',' + y; const a = g.get(key); if (a) a.push(k); else g.set(key, [k]); } });
+  thumbIdx.set(segs, g); return g; }
+function rvThumb(d, b, poly) {
+  if (!b || !d.plan || !(d.plan.segs || []).length) return '';
+  const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, w = Math.max(b[2] - b[0], (b[3] - b[1]) * 4 / 3, 1.6) + 2.4, h = w * 3 / 4;
+  const X0 = cx - w / 2, X1 = cx + w / 2, Y0 = cy - h / 2, Y1 = cy + h / 2, segs = d.plan.segs, g = thumbGrid(segs), seen = new Set(); let path = '';
+  const r = v => Math.round(v * 1000) / 1000;
+  const add = k => { if (seen.has(k)) return; seen.add(k); const q = segs[k]; if (Math.max(q[0], q[2]) < X0 || Math.min(q[0], q[2]) > X1 || Math.max(q[1], q[3]) < Y0 || Math.min(q[1], q[3]) > Y1) return; path += `M${r(q[0])} ${r(-q[1])}L${r(q[2])} ${r(-q[3])}`; };
+  for (let x = Math.floor(X0 / 2); x <= Math.floor(X1 / 2); x++) for (let y = Math.floor(Y0 / 2); y <= Math.floor(Y1 / 2); y++) (g.get(x + ',' + y) || []).forEach(add);
+  (g.get('big') || []).forEach(add);
+  const T = ((d.src2 && d.src2.texts) || []).filter(t => t.x > X0 && t.x < X1 && t.y > Y0 && t.y < Y1).slice(0, 12);
+  const fs = h / 14, pd = Math.min(w, h) * 0.03;
+  const mark = poly && poly.length > 2 ? `<polygon points="${poly.map(q => r(q[0]) + ',' + r(-q[1])).join(' ')}" fill="var(--accent)" fill-opacity=".18" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`
+    : `<rect x="${r(b[0] - pd)}" y="${r(-b[3] - pd)}" width="${r(b[2] - b[0] + pd * 2)}" height="${r(b[3] - b[1] + pd * 2)}" rx="${r(pd)}" fill="#e5534b" fill-opacity=".14" stroke="#e5534b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+  return `<button type="button" class="rvthumb" data-rv-act="thumb" aria-label="この場所の図面（押すと大きくなります）"><svg viewBox="${r(X0)} ${r(-Y1)} ${r(w)} ${r(h)}" preserveAspectRatio="xMidYMid meet"><path d="${path}" fill="none" stroke="#33405a" stroke-width="1" vector-effect="non-scaling-stroke"/>${mark}${T.map(t => `<text x="${r(t.x)}" y="${r(-t.y)}" font-size="${r(fs)}" fill="#33405a">${esc(String(t.t).slice(0, 16))}</text>`).join('')}</svg></button>`;
+}
 function reviewBlock(p) {
   const d = p.drawing; if (!d || !d.plan) return '';
   const q = reviewQueueOf(p); if (!q) return '';
@@ -1137,7 +1159,12 @@ function reviewBlock(p) {
     ? `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="face" data-rv-key="${it.key}">部屋にする</button><button class="btn sm" data-rv-act="name" data-rv-kind="face" data-rv-key="${it.key}">名前を付ける</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="face" data-rv-key="${it.key}">区画ではない</button>`
     : it.ask ? `${it.ask.map(([t, nm]) => `<button class="btn sm primary" data-rv-act="adopt" data-rv-t="${t}" data-rv-kind="${it.kind}" data-rv-key="${it.key}">${esc(nm)}</button>`).join('')}<button class="btn sm" data-rv-act="type" data-rv-kind="${it.kind}" data-rv-key="${it.key}">ほかの種類</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${it.kind}" data-rv-key="${it.key}">却下</button>`
     : `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="${it.kind}" data-rv-key="${it.key}">採用</button><button class="btn sm" data-rv-act="type" data-rv-kind="${it.kind}" data-rv-key="${it.key}">種類を変える</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="${it.kind}" data-rv-key="${it.key}">却下</button>`;
-  const rowHtml = it => `<div class="rvrow">
+  const ctx = reviewCtx(p);
+  const thumbOf = it => { if (!ctx) return ''; try {
+    const en = it.kind === 'fx' ? ctx.fixtures.find(q => q.k === it.key) : it.kind === 'furn' ? ctx.furn.find(q => q.j === it.key) : ctx.faces.find(q => String(q.i) === String(it.key));
+    if (!en || !en.b) return ''; const f = it.kind === 'face' ? [...(d.plan.faces || []), ...(d.polyFaces || [])].find(q => String(q.i) === String(it.key)) : null;
+    return rvThumb(d, en.b, f && f.poly); } catch (e) { return ''; } };
+  const rowHtml = it => `<div class="rvrow">${thumbOf(it)}
       <button class="rvmain" data-rv-act="zoom" data-rv-kind="${it.kind}" data-rv-key="${it.key}">${pill(it.state)}<span class="rvtx"><b>${esc(it.title)}</b><span class="muted">${esc(it.reason)}</span>${it.counter ? `<span class="cw">${esc(it.counter)}</span>` : ''}</span></button>
       <div class="rvacts">${acts(it)}</div></div>`;
   const rowStr = rw => {
@@ -1145,7 +1172,7 @@ function reviewBlock(p) {
     const keys = rw.items.map(i => i.key).join(',');
     const open = rvOpenSigs.has(rw.sig);
     const warnCls = rw.items.some(i => typeof i.counter === 'string' && i.counter) && rw.items[0] && rw.counter && /接戦/.test(rw.counter) ? ' hot' : '';
-    return `<div class="rvrow${warnCls}">
+    return `<div class="rvrow${warnCls}">${open ? '' : thumbOf(rw.items[0])}
       <button class="rvmain" data-rv-act="zoom" data-rv-kind="${rw.kind}" data-rv-key="${rw.items[0].key}">${pill(rw.state)}<span class="rvtx"><b>${esc(rw.title)} ほか（${rw.items.length}件）</b><span class="muted">${esc(rw.reason)}</span>${rw.counter ? `<span class="cw">${esc(rw.counter)}</span>` : ''}</span></button>
       <div class="rvacts"><button class="btn sm" data-rv-act="expand" data-rv-sig="${esc(rw.sig)}">${open ? '閉じる' : '1件ずつ見る'}</button>${rw.kind === 'face'
         ? `<button class="btn sm primary" data-rv-act="adopt" data-rv-kind="face" data-rv-keys="${keys}">まとめて部屋にする</button><button class="btn sm ghost danger" data-rv-act="reject" data-rv-kind="face" data-rv-keys="${keys}">まとめて却下</button>`
@@ -2769,6 +2796,7 @@ function stepRooms(ctx) {
       const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); return; }
     const rvb = e.target.closest('[data-rv-act]');
     if (rvb) { const act = rvb.dataset.rvAct, kind = rvb.dataset.rvKind;
+      if (act === 'thumb') { rvb.classList.toggle('big'); return; }
       if (act === 'expand') { const sig = rvb.dataset.rvSig; if (rvOpenSigs.has(sig)) rvOpenSigs.delete(sig); else rvOpenSigs.add(sig);
         const rvBox = body.querySelector('#dwgReview'); if (rvBox) rvBox.innerHTML = reviewBlock(p); return; }
       const keys = rvb.dataset.rvKeys ? rvb.dataset.rvKeys.split(',').map(s => (kind === 'face' ? s : +s)) : [kind === 'face' ? rvb.dataset.rvKey : +rvb.dataset.rvKey];

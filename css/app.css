@@ -137,6 +137,18 @@ details.hint > div { font-size: 13px; color: var(--muted); line-height: 1.7; pad
 .rvrow .rvtx .cw { color: var(--warn); }
 .rvrow .rvacts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .rvrow .rvsub { display: grid; gap: 6px; }
+/* 確認の行の、その場所の図面の小さい絵（押すと大きくなる） */
+.rvrow { grid-template-columns: auto 1fr; align-items: start; }
+.rvrow > .rvmain, .rvrow > .rvacts, .rvrow > .rvsub { grid-column: 2; }
+.rvrow > .rvthumb { grid-column: 1; grid-row: 1 / span 2; width: 104px; height: 78px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; cursor: zoom-in; }
+.rvrow > .rvthumb svg { width: 100%; height: 100%; display: block; }
+.rvrow > .rvthumb.big { grid-column: 1 / -1; grid-row: auto; width: 100%; height: auto; aspect-ratio: 4 / 3; cursor: zoom-out; }
+.rvrow:not(:has(> .rvthumb)) > * { grid-column: 1 / -1; }
+@media (max-width: 600px) {
+  .rvrow > .rvthumb { grid-column: 1 / -1; grid-row: auto; width: 100%; height: 150px; }
+  .rvrow > .rvmain, .rvrow > .rvacts, .rvrow > .rvsub { grid-column: 1 / -1; }
+  .rvrow > .rvthumb.big { height: auto; }
+}
 .rvrow .rvsub .rvrow { margin-top: 0; background: var(--panel); }
 .rvhead { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .rvhead b { font-size: 14px; }
