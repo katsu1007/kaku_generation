@@ -20,7 +20,7 @@ export const state = {
   route: { name: 'home' }
 };
 
-const SETTINGS0 = { theme: 'dark', ...DEFAULTS, overheadPct: 0, profitPct: 0, greeting: '' };
+const SETTINGS0 = { theme: 'desk', ...DEFAULTS, overheadPct: 0, profitPct: 0, greeting: '' };
 
 /* 計算に渡す設定（掛け率・ロス率など） */
 export const opts = () => ({ ...DEFAULTS, ...pick(state.settings, Object.keys(DEFAULTS)) });
@@ -136,12 +136,16 @@ export async function saveKV(key, val) {
   catch (e) { toast(e.message, { bad: true }); throw e; }
 }
 
+/* 表示：desk＝現場デスク（白地＋紺。2026-12-09 の試し）／dark＝暗い／light＝明るい */
 export function applyTheme() {
-  document.documentElement.dataset.theme = state.settings.theme === 'light' ? 'light' : 'dark';
-  try { localStorage.setItem('kaku2-theme', document.documentElement.dataset.theme); } catch (e) { /* 表示の記憶だけなので、できなくても動く */ }
+  const t = state.settings.theme, H = document.documentElement;
+  H.dataset.theme = t === 'dark' ? 'dark' : 'light';
+  if (t === 'desk') H.dataset.skin = 'desk'; else delete H.dataset.skin;
+  try { localStorage.setItem('kaku2-theme', H.dataset.theme); localStorage.setItem('kaku2-skin', H.dataset.skin || ''); } catch (e) { /* 表示の記憶だけなので、できなくても動く */ }
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.content = state.settings.theme === 'light' ? '#f3f4f6' : '#0c1016';
+  if (m) m.content = t === 'desk' ? '#1f2d44' : t === 'light' ? '#f3f4f6' : '#0c1016';
 }
+const THEME_NEXT = { desk: 'dark', dark: 'light', light: 'desk' };
 
 /* ---------- 画面の切り替え（#/ … のハッシュで） ---------- */
 export function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
@@ -180,10 +184,10 @@ function shell() {
 
 export function setTop(title, right = '') {
   $('#top').innerHTML = `<h1>${esc(title)}</h1><span id="savestate" class="savestate"><i></i>保存しました</span>${right}
-    <button class="iconbtn" id="themeBtn" aria-label="明るさの切り替え" title="暗い表示／明るい表示">${icon(state.settings.theme === 'light' ? 'moon' : 'sun')}</button>`;
+    <button class="iconbtn" id="themeBtn" aria-label="表示の切り替え" title="表示の切り替え（現場デスク・暗い・明るい）">${icon(state.settings.theme === 'dark' ? 'sun' : 'moon')}</button>`;
   paintSave();
   $('#themeBtn').onclick = () => {
-    state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
+    state.settings.theme = THEME_NEXT[state.settings.theme] || 'desk';
     applyTheme(); saveSettings(); setTop(title, right);
   };
 }
@@ -240,6 +244,8 @@ export async function restoreProject(p) {
 export async function reload() {
   state.projects = (await store.listProjects()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   state.settings = { ...SETTINGS0, ...(await store.getKV('settings', {})) };
+  /* 試し：新しい見た目（現場デスク）を一度だけ既定にする。設定の「表示」で戻せる */
+  if (!state.settings.deskTry) { state.settings.deskTry = 1; state.settings.theme = 'desk'; try { await store.setKV('settings', state.settings); } catch (e) { /* 次に開いた時にまた試す */ } }
   state.company = await store.getKV('company', {});
   state.priceOverrides = await store.getKV('priceOverrides', {});
   state.codeOverrides = await store.getKV('codeOverrides', {});

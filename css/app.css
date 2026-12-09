@@ -777,3 +777,64 @@ table.list th { letter-spacing: 0; font-size: 12.5px; }
   background: var(--text); color: var(--bg); font: inherit; font-weight: 700; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.35); cursor: pointer; }
 .pv-back svg { width: 18px; height: 18px; }
 @media (min-width: 901px) { .pv-back { bottom: 100px; } }
+
+/* ===== 見た目の試し：現場デスク（html[data-skin="desk"] の時だけ。2026-12-09）=====
+   FIELD DESK の形（濃い帯・白いカード・図面が主役・細い罫線・等幅の番号）を、白地＋紺の色で（かつ「白地＋紺」） */
+html[data-skin="desk"] {
+  --bg: #f3f5f8; --panel: #ffffff; --panel2: #f7f9fb; --raise: #e9edf2;
+  --line: #d9dfe7; --line2: #c3ccd8;
+  --text: #1b2433; --muted: #556173; --faint: #8390a2;
+  --accent: #2563eb; --accent-ink: #ffffff; --accent-soft: #2563eb14; --accent-line: #1d4fc4;
+  --ok: #15803d; --ok-soft: #15803d17; --warn: #a15c00; --warn-soft: #f59e0b24;
+  --bad: #c62f2f; --bad-soft: #c62f2f14; --info: #1d4fc4; --info-soft: #2563eb12;
+  --char: #1f2d44; --char2: #2b3c58; --char-text: #f2f5fa; --char-muted: #aab6c8; --char-acc: #8fb6ff;
+  --sel: #dbe7ff; --sel-ink: #173a8a;
+  --shadow: 0 8px 22px #1f2d4418;
+  --r-lg: 10px; --r: 8px; --r-sm: 6px;
+  color-scheme: light;
+}
+html[data-skin="desk"] body { background: var(--bg); }
+/* チャコールの帯：上・横・下 */
+html[data-skin="desk"] .top { background: var(--char); color: var(--char-text); border-bottom: 1px solid #0f1828; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-skin="desk"] .top h1, html[data-skin="desk"] .top .iconbtn, html[data-skin="desk"] .top button { color: var(--char-text); }
+html[data-skin="desk"] .top .muted, html[data-skin="desk"] .top .small { color: var(--char-muted); }
+html[data-skin="desk"] .side { background: var(--char); border-right: 0; color: var(--char-text); }
+html[data-skin="desk"] .side a, html[data-skin="desk"] .side .foot, html[data-skin="desk"] .side .lab { color: var(--char-muted); }
+html[data-skin="desk"] .side a.on, html[data-skin="desk"] .side a[aria-current] { background: var(--char2); color: #fff; box-shadow: inset 3px 0 0 var(--char-acc); }
+html[data-skin="desk"] .bottom { background: var(--char); border-top: 1px solid #0f1828; }
+html[data-skin="desk"] .bottom a, html[data-skin="desk"] .bottom button { color: var(--char-muted); }
+html[data-skin="desk"] .bottom .on, html[data-skin="desk"] .bottom [aria-current] { color: #fff; } html[data-skin="desk"] .bottom .on svg, html[data-skin="desk"] .bottom [aria-current] svg { color: var(--char-acc); }
+/* 面：紙のカード、細い罫線、影は弱く */
+html[data-skin="desk"] .card, html[data-skin="desk"] .dsec { border-color: var(--line); box-shadow: none; }
+html[data-skin="desk"] .btn { border-radius: var(--r-sm); border-color: var(--line2); background: var(--panel); color: var(--text); }
+html[data-skin="desk"] .btn.primary, html[data-skin="desk"] .dwgpick-btn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-line); }
+html[data-skin="desk"] .btn.ghost { background: transparent; border-color: transparent; }
+html[data-skin="desk"] .pill.warn { color: #8a4b00; }
+/* 工程：紙の札、今の工程はチャコールに黄緑の番号 */
+html[data-skin="desk"] .steps a, html[data-skin="desk"] .steps button, html[data-skin="desk"] .steps > * { border-radius: var(--r-sm); background: var(--panel); border-color: var(--line); }
+html[data-skin="desk"] .steps .on, html[data-skin="desk"] .steps [aria-current] { background: var(--char) !important; color: var(--char-text) !important; border-color: var(--char) !important; box-shadow: none !important; }
+html[data-skin="desk"] .steps .on * { color: var(--char-text) !important; }
+html[data-skin="desk"] .steps .on .n { background: #fff !important; color: var(--char) !important; border-color: #fff !important; }
+html[data-skin="desk"] .lead { border-left-color: var(--char); background: transparent; }
+html[data-skin="desk"] .nextbar .btn.primary { box-shadow: 0 3px 0 #173a8a; }
+/* 等幅の小さな番号（図面番号・区画番号） */
+html[data-skin="desk"] .wk-row .no, html[data-skin="desk"] .wk-nums .num, html[data-skin="desk"] .wk-row .ar { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: -.02em; }
+html[data-skin="desk"] .wk-row .no { border-color: var(--char); color: var(--char); background: transparent; border-radius: 3px; }
+html[data-skin="desk"] .wk-row { border-radius: var(--r-sm); background: var(--panel); }
+html[data-skin="desk"] .wk-row.on { background: var(--sel); border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+html[data-skin="desk"] .wk-row.done:not(.on) .no { background: var(--char); color: #fff; }
+html[data-skin="desk"] .wk-row .ck svg { color: var(--ok); }
+html[data-skin="desk"] .wk-nums { background: var(--panel); border: 1px solid var(--char); border-top: 6px solid var(--char); border-radius: var(--r-sm); }
+html[data-skin="desk"] .wk-floor > b { color: var(--char); }
+html[data-skin="desk"] .wk-fs { background: var(--bg); }
+html[data-skin="desk"] .seg { background: var(--raise); border-color: var(--line); border-radius: var(--r-sm); }
+html[data-skin="desk"] .seg .on, html[data-skin="desk"] .seg button.on { background: var(--char) !important; color: var(--char-text) !important; }
+html[data-skin="desk"] .pv-back { background: var(--char); color: var(--char-text); border: 0; }
+html[data-skin="desk"] .toast { background: var(--char); color: var(--char-text); }
+/* 図面：白い紙に墨の線。選んだ区画の字は濃い緑で読めるように */
+html[data-skin="desk"] .pv-wrap { background: #ffffff; border-color: var(--line2); }
+html[data-skin="desk"] .pv text[fill="var(--accent)"] { fill: var(--sel-ink); }
+html[data-skin="desk"] .pv polygon[stroke="var(--accent)"] { stroke: var(--accent); }
+html[data-skin="desk"] .pv-tools .iconbtn { background: var(--char); color: var(--char-text); border-color: var(--char); }
+html[data-skin="desk"] .steps .on .n svg { color: var(--char) !important; stroke: var(--char) !important; }
+html[data-skin="desk"] .toast button, html[data-skin="desk"] .toast a { color: var(--char-acc); }

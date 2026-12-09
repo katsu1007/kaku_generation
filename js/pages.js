@@ -180,8 +180,8 @@ registerView('settings', async el => {
   const sf = (k, l, unit, hint = '') => `<label class="f">${l}${hint ? `<span class="hint">${hint}</span>` : ''}<div class="unitwrap"><input class="in num" type="number" inputmode="decimal" step="any" data-s="${k}" value="${esc(s[k] ?? '')}" placeholder="${esc(DEFAULTS[k] ?? '')}"><span>${unit}</span></div></label>`;
   el.innerHTML = `
     <div class="grid" style="gap:14px">
-    <div class="card"><h2>表示</h2><div class="sub">外で画面が見にくい時は「明るい」にしてください。</div>
-      <div class="seg"><button data-theme-set="dark" class="${s.theme !== 'light' ? 'on' : ''}">${icon('moon').replace('<svg', '<svg style="width:16px;height:16px;vertical-align:-3px"')} 暗い</button><button data-theme-set="light" class="${s.theme === 'light' ? 'on' : ''}">${icon('sun').replace('<svg', '<svg style="width:16px;height:16px;vertical-align:-3px"')} 明るい</button></div></div>
+    <div class="card"><h2>表示</h2><div class="sub">「現場デスク」は新しい見た目の試しです。外で画面が見にくい時は「明るい」にしてください。</div>
+      <div class="seg"><button data-theme-set="desk" class="${s.theme === 'desk' ? 'on' : ''}">現場デスク</button><button data-theme-set="dark" class="${s.theme === 'dark' ? 'on' : ''}">${icon('moon').replace('<svg', '<svg style="width:16px;height:16px;vertical-align:-3px"')} 暗い</button><button data-theme-set="light" class="${s.theme === 'light' ? 'on' : ''}">${icon('sun').replace('<svg', '<svg style="width:16px;height:16px;vertical-align:-3px"')} 明るい</button></div></div>
     <div class="card"><h2>会社情報・振込先</h2><div class="sub">見積書・請求書に載ります。空欄の項目は載りません。</div>
       <div class="grid g2">${cf('name', '会社名')}${cf('person', 'あなたの名前（担当者）')}${cf('zip', '郵便番号')}${cf('address', '住所')}${cf('tel', '電話')}${cf('fax', 'FAX')}${cf('email', 'メール')}${cf('regNo', '適格請求書の登録番号', 'T1234567890123')}
       <label class="f" style="grid-column:1/-1">振込先<input class="in" data-c="bank" value="${esc(c.bank || '')}" placeholder="例：瀬戸信用金庫 ○○支店 普通 1234567 カ）○○"></label>
