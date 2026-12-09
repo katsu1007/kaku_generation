@@ -498,6 +498,23 @@ export function symShapeOf(d, b) {
   return pts.length >= 12 ? { shape: pts, rms: Math.round(o.rms * 10000) / 10000, oshort, olong } : null;
 }
 /* 自分の辞書の形で、まだ当たっていないシンボルに当てる（symList の最後。表示と種類の直しの入力だけ） */
+/* 図面の文字で見分ける（かつ「モニターって書いてあるけど不明なの」・2026-12-09）：自分の辞書で教えた名前（モニターなど）が、
+ * 判定できなかった物（不明・類似）の上かすぐそば（0.4m 以内）に書いてあれば、その名前の「類似」にする。
+ * 大きさが教えた物と違っても名前で分かるように。数・見積は変えない（確認で採用・却下を決める） */
+function applyUserLabels(list, mine, texts) {
+  const N = v => String(v || '').normalize('NFKC').replace(/\s/g, '').replace(/ｰ/g, 'ー');
+  const names = [...new Set(mine.map(u => N(u.name)).filter(n => n.length >= 2))]; if (!names.length || !texts.length) return;
+  const T = texts.map(t => ({ s: N(t.t), x: +t.x, y: +t.y })).filter(t => t.s.length >= 2 && isFinite(t.x) && isFinite(t.y));
+  list.forEach(s => {
+    if (!s || !s.b || s.mine || s.verdict === 'hit') return;
+    const b = [Math.min(s.b[0], s.b[2]), Math.min(s.b[1], s.b[3]), Math.max(s.b[0], s.b[2]), Math.max(s.b[1], s.b[3])];
+    if (b[2] - b[0] > 4 || b[3] - b[1] > 4) return;
+    let best = null;
+    T.forEach(t => { const g = Math.hypot(Math.max(0, b[0] - t.x, t.x - b[2]), Math.max(0, b[1] - t.y, t.y - b[3])); if (g > 0.4 || (best && g >= best.g)) return;
+      const nm = names.find(n => t.s.includes(n)); if (nm) best = { g, nm, s: t.s }; });
+    if (best) Object.assign(s, { verdict: 'near', category: best.nm, labelText: best.s, gate: undefined });
+  });
+}
 function applyUserShapes(d, list, mine, scale) {
   const us = mine.filter(u => Array.isArray(u.shape) && u.shape.length >= 12 && u.rms > 0 && u.oshort > 0 && u.olong > 0);
   if (!us.length) return;
@@ -689,6 +706,7 @@ export function symList(d) {
     if (tx.length) list.forEach(s => { if (s.furn && s.category === '机・デスク' && fu[s.k - 10000]) { const q = deskQty(fu[s.k - 10000], tx); if (q > 1) s.qty = q; else delete s.qty; } });
   } catch (e) { console.warn('机と椅子の見分けに失敗', e); }
   try { applyUserShapes(d, list, mine, scale); } catch (e) { console.warn('自分の辞書の形の照合に失敗', e); }
+  try { applyUserLabels(list, mine, (src2 && src2.texts) || []); } catch (e) { console.warn('図面の文字の照合に失敗', e); }
   return list;
 }
 /* 器具のタイプ補正（js/typefix.js）：保存してある器具の種類は変えず、辞書の判定と
@@ -774,7 +792,7 @@ function symSummary(d, selK = -1) {
   const tfSpan = s => { if (s.gate) return `<span style="color:var(--warn)">（${esc(s.gate)}）</span>`; if (s.furn) return ''; const tf = TF[s.k]; if (!tf) return '';
     if (tf.shown) return `<span style="color:var(--warn)">（タイプ補正：${esc(FIX_NAMES[tf.shown] || tf.shown)}として表示。${esc(tf.reason)}）</span>`;
     if (tf.confirm) return `<span style="color:var(--warn)">（要確認：${esc(tf.reason)}）</span>`; return ''; };
-  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? `<span class="muted">（自分の辞書${s.mineShape ? '・向きを合わせて照合' : ''}）</span>` : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>${s.k === selK && s.b ? `<div class="symthumb">${rvThumb(d, s.b)}<button class="btn sm" data-symjump="${s.k}">図面で見る</button></div>` : ''}`).join('');
+  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.labelText ? `<span class="muted">（図面の文字「${esc(s.labelText)}」）</span>` : ''}${s.mine ? `<span class="muted">（自分の辞書${s.mineShape ? '・向きを合わせて照合' : ''}）</span>` : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>${s.k === selK && s.b ? `<div class="symthumb">${rvThumb(d, s.b)}<button class="btn sm" data-symjump="${s.k}">図面で見る</button></div>` : ''}`).join('');
   const mine = userSyms();
   const mineHtml = mine.length ? `<div style="margin-top:10px"><b class="small">自分の辞書（${mine.length}件）</b><div style="display:grid;gap:6px;margin-top:6px">${mine.map(u => `<div class="row" style="gap:6px"><span class="pill" style="border:1px solid ${SYM_VERDICTS.hit.color};color:${SYM_VERDICTS.hit.color}">${esc(u.name)}</span><span class="small muted">${u.short}×${u.long}mm</span>${u.feat ? '<span class="small muted">（形つき：寸法と形が合う物だけに当たります）</span>' : ''}<span class="spacer"></span><button class="btn sm" data-symedit="${u.id}">名前を直す</button><button class="btn sm ghost danger" data-symdel="${u.id}">消す</button></div>`).join('')}</div></div>` : '';
   return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="dsec"><div class="dsec-h"><b>シンボルの判定（辞書）</b>
