@@ -15,6 +15,7 @@ import { mergeByFurniture } from './furnmerge.js';
 import { floorFill } from './floorfill.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
+import { outScopeZones } from './outscope.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -1474,6 +1475,15 @@ function planOut(p, F) { const Z = (p.drawing && p.drawing.outZones) || [], r = 
       for (let j = 0; j < n; j++) { const t = (j + 0.5) / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t; if (!inZ(x, y)) continue;
         if (inF(x + nx * 0.15, y + ny * 0.15) && inF(x - nx * 0.15, y - ny * 0.15)) continue; r.perim += L / n; } } });
     r.area = Math.round(r.area * 100) / 100; r.perim = Math.round(r.perim * 100) / 100; return r; }
+/* 工事対象外の範囲の絵（②の線を外す・③工事で同じ物を出す） */
+function outZonesSvg(d) { const Z = (d && d.outZones) || []; if (!Z.length) return '';
+  return `<defs><pattern id="outHatch" width="0.3" height="0.3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.3" stroke="#d93025" stroke-width="0.03" opacity="0.5"/></pattern></defs>` + Z.map((z, k) => { const pts = z.poly.map(q => `${q[0]},${-q[1]}`).join(' '); let x0 = Infinity, y1 = -Infinity, x1 = -Infinity; z.poly.forEach(q => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+    return `<polygon points="${pts}" fill="url(#outHatch)" stroke="#d93025" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="8 4" pointer-events="none"/><text x="${x0 + 0.15}" y="${-y1 + Math.min(0.5, (x1 - x0) / 8) + 0.1}" font-size="${Math.min(0.5, Math.max(0.15, (x1 - x0) / 10))}" fill="#d93025" pointer-events="none">工事対象外 ${k + 1}</text>`; }).join(''); }
+/* 区画1つの床から工事対象外の範囲を引いた広さ（③の区画の一覧） */
+function faceFloorNet(p, f) { const Z = (p.drawing && p.drawing.outZones) || []; if (!Z.length || !f.poly) return f.area;
+  let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(q => { a = [Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.max(a[2], q[0]), Math.max(a[3], q[1])]; });
+  const hit = Z.some(z => z.poly.some(q => q[0] >= a[0] && q[0] <= a[2] && q[1] >= a[1] && q[1] <= a[3]) || f.poly.some(q => pip(q[0], q[1], z.poly)));
+  return hit ? Math.max(0, f.area - planOut(p, [f]).area) : f.area; }
 /* 区画に、そこへまとめた区画（faceJoin）を足す */
 function planWithJoined(p, ids) { const J = (p.drawing && p.drawing.faceJoin) || {}, S = new Set(ids); let more = true; while (more) { more = false; Object.entries(J).forEach(([a, b]) => { if (S.has(b) && !S.has(+a)) { S.add(+a); more = true; } }); } return [...S]; }
 /* 自動・手動で除外した区画は新しい部屋の数量に入れない。保留は選べる。
@@ -1688,9 +1698,7 @@ function stepRooms(ctx) {
       if (loSel >= 0 && d.plan.segs[loSel]) { const k = d.plan.sg ? d.plan.sg[loSel] : -1; if (k >= 0) d.plan.segs.forEach((q, i) => { if (d.plan.sg[i] === k && i !== loSel) h += ln(q, '#f29900', 2.5); }); h += ln(d.plan.segs[loSel], '#e8710a', 5); }
       if (outA) h += `<circle cx="${outA[0]}" cy="${-outA[1]}" r="${lw * 6}" fill="#d93025"/>`;
     }
-    (d.outZones || []).forEach((z, k) => { const pts = z.poly.map(q => `${q[0]},${-q[1]}`).join(' '); let x0 = Infinity, y1 = -Infinity, x1 = -Infinity; z.poly.forEach(q => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
-      h += `<polygon points="${pts}" fill="url(#outHatch)" stroke="#d93025" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="8 4"/><text x="${x0 + 0.15}" y="${-y1 + Math.min(0.5, (x1 - x0) / 8) + 0.1}" font-size="${Math.min(0.5, Math.max(0.15, (x1 - x0) / 10))}" fill="#d93025">工事対象外 ${k + 1}</text>`; });
-    return h ? `<defs><pattern id="outHatch" width="0.3" height="0.3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.3" stroke="#d93025" stroke-width="0.03" opacity="0.5"/></pattern></defs>` + h : '';
+    return h + outZonesSvg(d);
   };
   const demoOverlay = () => {
     const lw = symLw(), plan = p.drawing.plan, d = p.drawing;
@@ -2068,6 +2076,7 @@ function stepRooms(ctx) {
     if (p.drawing && p.drawing.plan && p.drawing.plan.order !== 2) { orderFacesOf(p.drawing.plan); p.drawing.plan.order = 2; touch(p); rebaseUndo(p); }
     if (p.drawing && p.drawing.plan) {
       view = planView(body.querySelector('#dwgView'), p.drawing.plan, {
+        faceArea: f => ((p.drawing.outZones || []).length ? faceFloorNet(p, f) : null),
         floor: f => mode === 'room' ? floorShapeOf(p.drawing, f) : null,
         keep: keepV,
         selected: () => (supSel.size ? new Set([...sel, ...supSel]) : sel), owner,
@@ -2452,6 +2461,14 @@ function stepRooms(ctx) {
           const D = dimFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [] }).filter(i => !O.includes(i));
           if (O.length || D.length) { const off = { ...(p.drawing.faceOff || {}) }; O.concat(D).forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
         } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
+        /* 図面に「工事対象外」と書いて×を引いた範囲を、工事対象外の範囲にする（js/outscope.js。かつ「ビニールカーテン内は工事対象外」・2026-12-09）。
+         * 部屋の床・天井・壁から引く。前からある範囲と重なる物は足さない。消すのは「線を外す」の範囲の一覧から */
+        if (cad && p.drawing.plan) { try {
+          const Z = outScopeZones({ texts: (p.drawing.src2 || {}).texts || res.texts || [], segs: p.drawing.plan.segs || [], dsegs: p.drawing.plan.dsegs || [] });
+          const was = p.drawing.outZones || [], cIn = (P, Q) => { const cx = P.reduce((a, q) => a + q[0], 0) / P.length, cy = P.reduce((a, q) => a + q[1], 0) / P.length; return pip(cx, cy, Q); };
+          const add = Z.filter(z => !was.some(w => cIn(z.poly, w.poly) || cIn(w.poly, z.poly))).map(z => ({ id: uid('o'), poly: z.poly, auto: z.label }));
+          if (add.length) p.drawing.outZones = [...was, ...add];
+        } catch (e2) { console.warn('工事対象外の範囲を見分けられませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
          * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、
@@ -3230,6 +3247,7 @@ function workPanel(p, top, after) {
   const hasWork = id => p.lines.some(l => isRoomBased(l) && (l.basis.rooms === 'all' || (Array.isArray(l.basis.rooms) && l.basis.rooms.includes(id)))) || (d.walls || []).some(w => w.room === id);
   const view = planView(top.querySelector('.wk-view'), plan, {
     keep, selected: () => (wkMode === 'face' ? wkSel : new Set()), owner,
+    faceArea: f => ((d.outZones || []).length ? faceFloorNet(p, f) : null),
     extraTools: `<button class="iconbtn" data-wkfs title="${wkFs ? '全画面をやめる' : '全画面で選ぶ'}" aria-label="${wkFs ? '全画面をやめる' : '全画面で選ぶ'}">${icon(wkFs ? 'shrink' : 'full')}</button>`, mode: () => (wkMode === 'wall' ? 'wall' : 'room'),
     snap: (x, y, sc) => (wkMode === 'wall' && wkWway === 'range' ? snapPt(plan, x, y, sc * 40) : [x, y]),
     onPoint: (x, y, sc, lp) => { if (wkMode !== 'wall') return;
@@ -3253,7 +3271,7 @@ function workPanel(p, top, after) {
       if (wkWway === 'seg') wkWsel.forEach(i => { const q = plan.segs[i]; if (q) h += `<line x1="${q[0]}" y1="${-q[1]}" x2="${q[2]}" y2="${-q[3]}" stroke="var(--accent)" stroke-width="${lw * 8}" stroke-linecap="round"/>`; });
       else if (wkWpts.length) { h += `<polyline points="${wkWpts.map(q => `${q[0]},${-q[1]}`).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`; wkWpts.forEach(q => { h += `<circle cx="${q[0]}" cy="${-q[1]}" data-r="5" r="${lw * 5}" fill="var(--accent)"/>`; }); }
     }
-    view.overlay(h); };
+    view.overlay(outZonesSvg(d) + h); };
   ov();
   top.querySelectorAll('[data-wkm]').forEach(b => b.onclick = () => { wkMode = b.dataset.wkm; workPanel(p, top, after); });
   /* 全画面：図面を画面いっぱいにして、下に工事の欄（②の全画面と同じ形。かつ「それええな つけよか」・2026-11-25） */
@@ -3314,9 +3332,10 @@ function workPanel(p, top, after) {
     const nm = f => r2n[f.i] || r2n[String(f.i)] || (FURN_NAME.test(String(f.name || '').normalize('NFKC')) ? '' : f.name) || f.guess || '';
     const ok = f => J[f.i] == null && f.poly && f.poly.length >= 3, order = [...F].filter(ok).sort((a, b) => (a.no ?? 1e9) - (b.no ?? 1e9));
     const use = order.filter(f => !(roomFaceExcluded(d, f.i) && !roomOfFace(f.i)) && !wrapsMany(f, F)), outs = order.filter(f => roomFaceExcluded(d, f.i) && !roomOfFace(f.i));
-    const tot = use.reduce((t, f) => t + (Number(f.area) || 0), 0), a2 = v => fmt(Math.round((Number(v) || 0) * 100) / 100, 2);
+    const net = new Map(use.map(f => [f.i, faceFloorNet(p, f)]));
+    const tot = use.reduce((t, f) => t + (Number(net.get(f.i)) || 0), 0), a2 = v => fmt(Math.round((Number(v) || 0) * 100) / 100, 2);
     const row = f => { const r = roomOfFace(f.i), done = r && hasWork(r.id), n = nm(f);
-      return `<button class="wk-row${wkSel.has(f.i) ? ' on' : ''}${done ? ' done' : ''}" data-wkface="${f.i}"><span class="no num">${f.no ?? '—'}</span><span class="nm">${esc(n || '名前なし')}${r && r.name !== n ? `<small>${esc(r.name)}</small>` : ''}</span><span class="ar num">${a2(f.area)}<small>㎡</small></span><span class="ck">${done ? icon('check') : ''}</span></button>`; };
+      return `<button class="wk-row${wkSel.has(f.i) ? ' on' : ''}${done ? ' done' : ''}" data-wkface="${f.i}"><span class="no num">${f.no ?? '—'}</span><span class="nm">${esc(n || '名前なし')}${r && r.name !== n ? `<small>${esc(r.name)}</small>` : ''}</span><span class="ar num">${a2(net.get(f.i))}<small>㎡${net.get(f.i) < f.area - 0.005 ? '（対象外を引いた）' : ''}</small></span><span class="ck">${done ? icon('check') : ''}</span></button>`; };
     const offRow = f => `<div class="wk-row off"><span class="no num">${f.no ?? '—'}</span><span class="nm">${esc(nm(f) || '名前なし')}<small>${(d.faceOff || {})[f.i] ? '区画ではない' : '見積から除外（②部屋で確認）'}</small></span><span class="ar num">${a2(f.area)}<small>㎡</small></span>${(d.faceOff || {})[f.i] ? `<button class="btn sm ghost" data-wkunoff="${f.i}">元に戻す</button>` : '<span></span>'}</div>`;
     lw2.innerHTML = `<div class="wk-list-h"><b>区画の面積</b><span class="muted small">${use.length} 区画・床の合計 ${a2(tot)}㎡</span></div><div class="small muted wk-list-tip" style="margin:0 2px 6px">押すと、その区画を選んで図面を寄せます。✓ は工事を選んだ区画です。</div><div class="wk-rows">${use.map(row).join('') || '<div class="small muted">区画がありません</div>'}</div>${outs.length ? `<details class="wk-outs"><summary>区画ではない・除外した区画（${outs.length}）</summary><div class="wk-rows">${outs.map(offRow).join('')}</div></details>` : ''}`; };
   if (lw2) lw2.addEventListener('click', e => {
