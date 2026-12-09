@@ -754,8 +754,10 @@ function fixCountsOf(p) {
 
 /* シンボルの判定の一覧：行を押すと図面のその場所へ飛ぶ */
 function symSummary(d, selK = -1) {
-  const S = symList(d);
-  if (!S.length) return '';
+  /* 確認で採用・却下を決めた物は、この一覧から外す（決めた物は確認の欄の「決めた物」で取り消せる） */
+  const S0 = symList(d), decided = s => !!(s.furn ? furnDecision(d.review, s.k - 10000) : fxDecision(d.review, s.k));
+  const S = S0.filter(s => !decided(s)), nDone = S0.length - S.length;
+  if (!S0.length) return '';
   const TF = typeFixMap(d);
   const cnt = { hit: 0, near: 0, unknown: 0 }; S.forEach(s => cnt[s.verdict]++);
   const label = s => s.verdict === 'hit' ? s.category : s.gate ? `要確認：${s.category || '不明'}` : s.verdict === 'near' ? `類似：${s.category || '不明'}` : '不明';
@@ -766,7 +768,7 @@ function symSummary(d, selK = -1) {
   const mine = userSyms();
   const mineHtml = mine.length ? `<div style="margin-top:10px"><b class="small">自分の辞書（${mine.length}件）</b><div style="display:grid;gap:6px;margin-top:6px">${mine.map(u => `<div class="row" style="gap:6px"><span class="pill" style="border:1px solid ${SYM_VERDICTS.hit.color};color:${SYM_VERDICTS.hit.color}">${esc(u.name)}</span><span class="small muted">${u.short}×${u.long}mm</span>${u.feat ? '<span class="small muted">（形つき：寸法と形が合う物だけに当たります）</span>' : ''}<span class="spacer"></span><button class="btn sm" data-symedit="${u.id}">名前を直す</button><button class="btn sm ghost danger" data-symdel="${u.id}">消す</button></div>`).join('')}</div></div>` : '';
   return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="dsec"><div class="dsec-h"><b>シンボルの判定（辞書）</b>
-    ${['hit', 'near', 'unknown'].map(v => `<span class="pill" style="border:1px solid ${SYM_VERDICTS[v].color};color:${SYM_VERDICTS[v].color}">${SYM_VERDICTS[v].name} ${cnt[v]}</span>`).join('')}</div>
+    ${['hit', 'near', 'unknown'].map(v => `<span class="pill" style="border:1px solid ${SYM_VERDICTS[v].color};color:${SYM_VERDICTS[v].color}">${SYM_VERDICTS[v].name} ${cnt[v]}</span>`).join('')}${nDone ? `<span class="pill ok">決めた物 ${nDone}</span>` : ''}</div>
     <details class="hint"><summary>説明</summary><div>器具は寸法だけの判定では「類似」までにしています（寸法だけの確定は実測で正解率が低いため）。器具の輪郭の形が読み取れて、机・椅子と決着した物と、タンク帯の裏付けが取れた便器だけ「検出」にしています。机・椅子などの家具は線の形から判定しています。行を押すと図面のその場所へ飛びます。色は図面の「符」ボタンで消せます</div></details>
     <div class="dsec-list" style="max-height:360px;overflow:auto">${rows}${S.length > 150 ? `<div class="small muted">ほか ${S.length - 150} 件（先頭150件だけ出しています）</div>` : ''}</div>${mineHtml}</div>`;
 }
@@ -1141,7 +1143,7 @@ function reviewBlock(p) {
   const moneyHtml = moneyRows.length ? `<div class="rvhead"><b>金額に直結する確認</b><span>採用・却下で見積の数が動きます</span></div>${moneyRows.map(rowStr).join('')}` : '';
   const faceHtml = faceRows.length ? `<div class="rvhead"><b>区画の確認</b><span>部屋にしない限り見積は動きません。後回しにできます</span></div>${faceRows.map(rowStr).join('')}` : '';
   const moneyN = (q.tiers ? q.tiers.money : 0) + (scalePending ? 1 : 0);
-  const doneHtml = q.done.length ? `<div style="margin-top:8px">${q.done.map(dn => `<div class="row small muted" style="gap:6px;margin-top:4px"><span>${dn.decision.d === 'adopt' ? '採用' : '却下'}：${esc(dn.title)}</span>${dn.decision.auto ? `<span class="pill info">${dn.decision.auto === 'template' ? '型の伝播で自動' : '過去の判定で自動'}</span>` : ''}<span class="spacer"></span><button class="btn sm ghost" data-rv-act="undo" data-rv-kind="${dn.kind}" data-rv-key="${dn.key}">取り消す</button></div>`).join('')}</div>` : '';
+  const doneHtml = q.done.length ? `<details class="hint rv-done" style="margin-top:8px"><summary>決めた物（${q.done.length}件）・取り消せます</summary><div>${q.done.map(dn => `<div class="row small muted" style="gap:6px;margin-top:4px"><span>${dn.decision.d === 'adopt' ? '採用' : '却下'}：${esc(dn.title)}</span>${dn.decision.auto ? `<span class="pill info">${dn.decision.auto === 'template' ? '型の伝播で自動' : '過去の判定で自動'}</span>` : ''}<span class="spacer"></span><button class="btn sm ghost" data-rv-act="undo" data-rv-kind="${dn.kind}" data-rv-key="${dn.key}">取り消す</button></div>`).join('')}</div></details>` : '';
   return `<div class="dsec"><div class="dsec-h"><b>確認</b>
     ${remaining ? `<span class="pill warn">残り ${remaining} 件</span>${moneyN > 0 && moneyN < remaining ? `<span class="pill">金額に直結 ${moneyN} 件</span>` : ''}` : '<span class="pill ok">確認は全部終わりました</span>'}</div>
     ${remaining ? hintHtml('判定が確かでない物です。行を押すと図面の場所へ飛びます。採用すると見積の数に反映されます') : ''}
