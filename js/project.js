@@ -809,7 +809,11 @@ function roomJudgeEntries(d, waitFaces = null) {
   /* 確認が残っている区画は枠を太くする（waitFaces は確認キューの未判断の区画の集合） */
   /* 「区画ではない」・隣にまとめた区画は描かない（かつ「まだ図面外拾って区画にしてる」・2026-12-09。
    * 外の帯・寸法線の間は区画ではないにしてあるのに、ここだけ緑で塗っていて拾っているように見えていた。戻すのは③の「外した区画」から） */
-  const J = d.faceJoin || {}, off = f => !!((d.faceOff || {})[f.i] || J[f.i] != null);
+  const J = d.faceJoin || {}, SO = d.suppOff || {};
+  /* 補足区画は、自分が「区画ではない」の時と、まん中が「区画ではない」区画の中にある時も描かない（同じ所の線が残らないように） */
+  const offF = (d.plan.faces || []).filter(f => f.poly && f.poly.length > 2 && ((d.faceOff || {})[f.i] || J[f.i] != null));
+  const supp = new Set(d.polyFaces || []);
+  const off = f => !!((d.faceOff || {})[f.i] || J[f.i] != null) || (supp.has(f) && (SO[f.i] || (() => { const q = faceInPt(f.poly); return offF.some(o => pip(q[0], q[1], o.poly)); })()));
   return judgeFacesOf(d).filter(f => f && f.poly && r.map[f.i] && !off(f)).map(f => ({ poly: f.poly, color: ROOM_JUDGE[r.map[f.i]].color, ...(style[r.map[f.i]] || {}), ...(waitFaces && waitFaces.has(f.i) ? { sw: 2.4 } : {}) }));
 }
 function roomSummary(d) {
@@ -1924,7 +1928,7 @@ function stepRooms(ctx) {
     if (fl) fl.innerHTML = [...p.drawing.plan.faces].sort((a, b) => a.no - b.no).map(f => `<button data-face="${f.i}" class="${sel.has(f.i) ? 'on' : ''} ${own.has(f.i) && !sel.has(f.i) ? 'used' : ''}">区画${f.no}${f.name ? ' ' + esc(f.name) : ''} ${Math.round(f.area * 100) / 100}㎡</button>`).join('');
     const bar = body.querySelector('#dwgBar');
     if (bar && supSel.size && !sel.size) { const pf = (p.drawing.polyFaces || []).find(f => f.i === [...supSel][0]);
-      bar.innerHTML = `<span class="small"><b>補足区画${pf ? ' ' + String(pf.i).slice(1) : ''}</b>${pf ? `（${Math.round(pf.area * 100) / 100}㎡）` : ''}を選んでいます。区画として拾えなかった床を、図面の線から起こした区画です。部屋の見分けには使われますが、部屋にはできません。</span><span class="spacer"></span><button class="btn ghost" data-act="selClear">選ぶのをやめる</button>`; }
+      bar.innerHTML = `<span class="small"><b>補足区画${pf ? ' ' + String(pf.i).slice(1) : ''}</b>${pf ? `（${Math.round(pf.area * 100) / 100}㎡）` : ''}を選んでいます。区画として拾えなかった床を、図面の線から起こした区画です。部屋の見分けには使われますが、部屋にはできません。</span><span class="spacer"></span>${pf && (p.drawing.suppOff || {})[pf.i] ? '<button class="btn" data-act="suppBack">元に戻す</button>' : '<button class="btn" data-act="suppOff" title="部屋ではない所を、部屋の見分けの色から外します">区画ではない</button>'}<button class="btn ghost" data-act="selClear">選ぶのをやめる</button>`; }
     else if (bar) bar.innerHTML = sel.size
       ? `<span class="small"><b>${sel.size} 区画</b>を選んでいます${selGeo ? `（床 ${Math.round((selGeo.area - (selGeo.holes && !holesOn ? selGeo.holes.area : 0)) * 100) / 100}㎡）` : ''}。続けてタップで足す・もう一度で外す。</span>${sel.size === 1 && (p.drawing.faceFix || {})[[...sel][0]] ? '<span class="pill info">辺を手直し済み</span>' : ''}${[...sel].some(i => ((p.drawing.plan || {}).split || {})[i]) ? '<span class="pill info">机・棚などの線を外してまとめた区画</span>' : ''}${selGeo && selGeo.holes ? `<label class="row small" style="gap:6px;width:100%;cursor:pointer"><input type="checkbox" data-holes ${holesOn ? 'checked' : ''} style="width:20px;height:20px">中の机・棚などで囲まれた所 ${selGeo.holes.area}㎡ も床に入れる（図面で橙に塗った所）</label>` : ''}<span class="spacer"></span><button class="btn primary" data-act="mkOne">${icon('check')}1部屋にする</button>${sel.size > 1 ? `<button class="btn" data-act="mkEach">1区画ずつ部屋にする</button>` : ''}<button class="btn" data-act="selSame" title="選んだ区画と同じ広さ・同じ周りの長さの区画（トイレのブースなど）を、まとめて選びます">同じ大きさの区画も選ぶ</button>${[...sel].some(i => own.has(i)) ? `<button class="btn" data-act="unassign">部屋から外す</button>` : ''}<button class="btn" data-act="faceJoin" title="棚や机で割れた小さい区画を、接している長さがいちばん長い隣の区画（部屋）の床に入れます">隣の部屋にまとめる</button><button class="btn" data-act="faceOff" title="部屋ではない所（表・家具・外など）を、灰色にして数えないようにします">区画ではない</button>${sel.size === 1 ? `<button class="btn" data-act="faceFix" title="壁の段差などを区画の辺が読み取れていない時、この区画の辺だけを、図面の実線に沿うように直します（直せる所が無い時は、何も変わりません）">辺を実線に直す</button>` : ''}${[...sel].some(i => ((p.drawing.plan || {}).split || {})[i]) ? `<button class="btn" data-act="faceSplit" title="家具の線を外して1つにまとめた区画を、読み取った時の細かい区画に戻します">細かい区画に分ける</button>` : ''}${[...sel].some(i => (p.drawing.faceOff || {})[i] || (p.drawing.faceJoin || {})[i] != null || (p.drawing.faceFix || {})[i]) ? `<button class="btn" data-act="faceBack">元に戻す</button>` : ''}<button class="btn ghost" data-act="selClear">選ぶのをやめる</button>`
       : `${pickedRow()}<span class="small muted">部屋にする区画を順番にタップして、選び終わったら「1部屋にする」。続けて次の部屋の区画を選べます。仕上げは、知らせの「仕上げを決める」か部屋の一覧から決められます。</span><span class="spacer"></span><button class="btn sm" data-act="selRest">まだ部屋にしていない区画を全部選ぶ</button>`;
@@ -3123,6 +3127,11 @@ function stepRooms(ctx) {
       if (a === 'mkOne') return makeRooms(false);
       if (a === 'mkEach') return makeRooms(true);
       if (a === 'selClear') { sel.clear(); supSel.clear(); paintSel(); return; }
+      /* 補足区画を「区画ではない」にする（部屋の見分けの緑を消す。かつ「区画ではない押しても緑の線消えない」・2026-12-09） */
+      if (a === 'suppOff' || a === 'suppBack') { const d = p.drawing, ids = [...supSel], on = a === 'suppOff';
+        const was = { ...(d.suppOff || {}) }, nx = { ...was }; ids.forEach(i => { if (on) nx[i] = true; else delete nx[i]; });
+        d.suppOff = nx; if (!Object.keys(nx).length) delete d.suppOff; supSel.clear(); touch(p); draw();
+        toast(on ? '補足区画を「区画ではない」にしました' : '補足区画を元に戻しました', { action: '元に戻す', onAction: () => { d.suppOff = was; if (!Object.keys(was).length) delete d.suppOff; touch(p); draw(); } }); return; }
       if (a === 'lMakeAll') { const own = owner(), mk = faceMarks() || {}, F = p.drawing.plan.faces, wr = F.filter(f => !own.has(f.i) && !mk[f.i] && wrapsMany(f, F)); F.forEach(f => { if (!own.has(f.i) && !mk[f.i] && !wr.includes(f)) sel.add(f.i); }); if (wr.length) toast(`ほかの区画をいくつも囲んでいる区画（図枠の内側・建物の外まわり）${wr.length} 個は入れていません。部屋にする時はタップで選んでください`, { ms: 7000 }); return makeRooms(true); }
       if (a === 'selSame') {
         /* 選んだ区画と同じ大きさ（面積も周りの長さも 2% 以内か 0.02 以内）の、まだ部屋にしていない区画を足す。トイレのブースなどをまとめて選ぶ */
