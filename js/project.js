@@ -2519,9 +2519,10 @@ function stepRooms(ctx) {
          * 部屋の床・天井・壁から引く。前からある範囲と重なる物は足さない。消すのは「線を外す」の範囲の一覧から */
         if (cad && p.drawing.plan) { try {
           const Z = outScopeZones({ texts: (p.drawing.src2 || {}).texts || res.texts || [], segs: p.drawing.plan.segs || [], dsegs: p.drawing.plan.dsegs || [] });
-          const was = p.drawing.outZones || [], cIn = (P, Q) => { const cx = P.reduce((a, q) => a + q[0], 0) / P.length, cy = P.reduce((a, q) => a + q[1], 0) / P.length; return pip(cx, cy, Q); };
+          /* 前に自動で入れた範囲は、読み直した時に作り直す（形の直しが効くように）。手で入れた範囲は残す */
+          const was = (p.drawing.outZones || []).filter(z => !z.auto), cIn = (P, Q) => { const cx = P.reduce((a, q) => a + q[0], 0) / P.length, cy = P.reduce((a, q) => a + q[1], 0) / P.length; return pip(cx, cy, Q); };
           const add = Z.filter(z => !was.some(w => cIn(z.poly, w.poly) || cIn(w.poly, z.poly))).map(z => ({ id: uid('o'), poly: z.poly, auto: z.label }));
-          if (add.length) p.drawing.outZones = [...was, ...add];
+          if (add.length || was.length !== (p.drawing.outZones || []).length) { p.drawing.outZones = [...was, ...add]; if (!p.drawing.outZones.length) delete p.drawing.outZones; }
         } catch (e2) { console.warn('工事対象外の範囲を見分けられませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。

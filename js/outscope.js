@@ -1,6 +1,6 @@
 /* 図面に「工事対象外」と書いてある範囲を、工事対象外の範囲（drawing.outZones）の候補にする（かつ「ビニールカーテン内は工事対象外だよー」・2026-12-09）。
  * 画面に触らない。図面の描き方の決まり：範囲に斜めの線を2本（×）引いて、中に「工事対象外」と書く。
- * なので、文字を囲む × の2本の線を探して、その4つの端を角にした四角を範囲にする。× が見つからない文字は何もしない（勝手に範囲を決めない）。
+ * なので、文字を囲む × の2本の線を探して、その端を囲む四角（辺は近くの線にそろえる）を範囲にする。× が見つからない文字は何もしない（勝手に範囲を決めない）。
  * 「※ビニルカーテン内部は工事対象外」のような注意書き（※で始まる・長い文）は範囲の印にしない。
  * 返す物：[{ poly: [[x,y]×4], label }] */
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
@@ -37,7 +37,17 @@ export function outScopeZones({ texts = [], segs = [], dsegs = [] } = {}) {
       if (!best || A < best.A) best = { P, A };
     }
     if (!best) continue;
-    const P = best.P.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
+    /* × の端は角からずれて描かれることがあるので（斜めの四角になっていた。かつ「なんで斜めなの」）、端を囲む四角にして、
+     * 各辺を 0.6m 以内の平行な線（カーテン・壁）にそろえる。そろえる線が無い辺はそのまま */
+    let [x0, y0, x1, y1] = [Math.min(...best.P.map(p => p[0])), Math.min(...best.P.map(p => p[1])), Math.max(...best.P.map(p => p[0])), Math.max(...best.P.map(p => p[1]))];
+    const SG = segs || [], snap = (v, vert, lo, hi) => { let b = null;
+      for (const q of SG) { if (!q) continue; const isV = Math.abs(q[2] - q[0]) < 0.02, isH = Math.abs(q[3] - q[1]) < 0.02; if (vert ? !isV : !isH) continue;
+        const c = vert ? (q[0] + q[2]) / 2 : (q[1] + q[3]) / 2, a = vert ? Math.min(q[1], q[3]) : Math.min(q[0], q[2]), z = vert ? Math.max(q[1], q[3]) : Math.max(q[0], q[2]);
+        const ov = Math.min(z, hi) - Math.max(a, lo); if (ov < (hi - lo) * 0.4) continue; const g = Math.abs(c - v); if (g <= 0.6 && (!b || g < b.g)) b = { g, c }; }
+      return b ? b.c : v; };
+    const nx0 = snap(x0, true, y0, y1), nx1 = snap(x1, true, y0, y1), ny0 = snap(y0, false, x0, x1), ny1 = snap(y1, false, x0, x1);
+    if (nx1 - nx0 > 0.5 && ny1 - ny0 > 0.5) { x0 = nx0; x1 = nx1; y0 = ny0; y1 = ny1; }
+    const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
     /* 同じ範囲に文字が2つある時は1つにする */
     if (out.some(o => pip(t.x, t.y, o.poly))) continue;
     out.push({ poly: P, label: t.s });
