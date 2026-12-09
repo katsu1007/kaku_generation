@@ -774,7 +774,7 @@ function symSummary(d, selK = -1) {
   const tfSpan = s => { if (s.gate) return `<span style="color:var(--warn)">（${esc(s.gate)}）</span>`; if (s.furn) return ''; const tf = TF[s.k]; if (!tf) return '';
     if (tf.shown) return `<span style="color:var(--warn)">（タイプ補正：${esc(FIX_NAMES[tf.shown] || tf.shown)}として表示。${esc(tf.reason)}）</span>`;
     if (tf.confirm) return `<span style="color:var(--warn)">（要確認：${esc(tf.reason)}）</span>`; return ''; };
-  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? `<span class="muted">（自分の辞書${s.mineShape ? '・向きを合わせて照合' : ''}）</span>` : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>`).join('');
+  const rows = S.slice(0, 150).map(s => `<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-sym="${s.k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left${s.k === selK ? ';border-color:var(--accent);background:rgba(255,138,61,.10)' : ''}"><span style="width:12px;height:12px;border-radius:3px;background:${SYM_VERDICTS[s.verdict].color};flex:none"></span><b>${esc(label(s))}</b><span class="muted">${Math.round(s.short)}×${Math.round(s.long)}mm</span>${s.qty > 1 ? `<span class="muted">（品番から ${s.qty}台）</span>` : ''}${s.furn ? '<span class="muted">（線から検出）</span>' : ''}${s.capped ? '<span class="muted">（寸法のみの判定）</span>' : ''}${s.tankBand != null ? '<span class="muted">（形とタンク帯で判定）</span>' : s.shapeBased ? '<span class="muted">（形で判定）</span>' : s.shape ? '<span class="muted">（線の形で拾った器具）</span>' : ''}${s.context ? '<span class="muted">（文脈で確定）</span>' : ''}${s.mine ? `<span class="muted">（自分の辞書${s.mineShape ? '・向きを合わせて照合' : ''}）</span>` : s.t && FIX_NAMES[s.t] ? `<span class="muted">（今の判定：${esc(FIX_NAMES[s.t])}）</span>` : ''}${tfSpan(s)}</button><button class="btn sm" data-symreg="${s.k}" style="min-height:40px;flex:none">${s.mine ? '直す' : 'これは何？'}</button></div>${s.k === selK && s.b ? `<div class="symthumb">${rvThumb(d, s.b)}<button class="btn sm" data-symjump="${s.k}">図面で見る</button></div>` : ''}`).join('');
   const mine = userSyms();
   const mineHtml = mine.length ? `<div style="margin-top:10px"><b class="small">自分の辞書（${mine.length}件）</b><div style="display:grid;gap:6px;margin-top:6px">${mine.map(u => `<div class="row" style="gap:6px"><span class="pill" style="border:1px solid ${SYM_VERDICTS.hit.color};color:${SYM_VERDICTS.hit.color}">${esc(u.name)}</span><span class="small muted">${u.short}×${u.long}mm</span>${u.feat ? '<span class="small muted">（形つき：寸法と形が合う物だけに当たります）</span>' : ''}<span class="spacer"></span><button class="btn sm" data-symedit="${u.id}">名前を直す</button><button class="btn sm ghost danger" data-symdel="${u.id}">消す</button></div>`).join('')}</div></div>` : '';
   return `${(d.dims && d.dims.length) ? '' : symScaleLine(d)}<div class="dsec"><div class="dsec-h"><b>シンボルの判定（辞書）</b>
@@ -1567,7 +1567,10 @@ function stepRooms(ctx) {
   const syncSheetUI = () => { const el = body.querySelector('#dwgSheets'); if (el) el.outerHTML = sheetRow(p.drawing, sheetZoom);
     const x = sheetPick(p.drawing, sheetZoom); if (view && view.setHome) view.setHome(x ? x.box : null); };
   /* 一覧から図面の場所へ飛ぶ時：図を1つずつ見ていて、飛ぶ先がその図の外なら、飛ぶ先を含む図に切り替える（無ければ全体に戻す） */
-  const jumpTo = b => { if (!view) return; if (sheetZoom) { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, S = sheetsOf(p.drawing), inB = x => cx >= x.box[0] && cx <= x.box[2] && cy >= x.box[1] && cy <= x.box[3];
+  const jumpTo = b0 => { if (!view) return;
+    /* 細い物（50mm の線など）に寄りすぎて、印だけが画面いっぱいになるのを防ぐ（いつも 4m 以上の範囲を見せる） */
+    const mx = (b0[0] + b0[2]) / 2, my = (b0[1] + b0[3]) / 2, hw = Math.max(2, (b0[2] - b0[0]) / 2), hh = Math.max(2, (b0[3] - b0[1]) / 2), b = [mx - hw, my - hh, mx + hw, my + hh];
+    if (sheetZoom) { const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, S = sheetsOf(p.drawing), inB = x => cx >= x.box[0] && cx <= x.box[2] && cy >= x.box[1] && cy <= x.box[3];
       const ok = sheetZoom === '*use' ? S.some(x => x.use && inB(x)) : (() => { const cur = S.find(x => x.key === sheetZoom); return !!cur && inB(cur); })();
       if (!ok) { sheetZoom = (S.find(inB) || {}).key || ''; syncSheetUI(); paintSel(); } }
     view.zoomTo(b); showPlan(); };
@@ -2792,8 +2795,11 @@ function stepRooms(ctx) {
     const symb = e.target.closest('[data-sym]');
     if (symb) { const k = +symb.dataset.sym, s = symList(p.drawing).find(q => q.k === k);
       symSel = symSel === k ? -1 : k;
-      if (s && view) { view.symShow(); view.paint(); if (symSel >= 0) { const pd = 0.6; jumpTo([s.b[0] - pd, s.b[1] - pd, s.b[2] + pd, s.b[3] + pd]); } }
+      /* 図面へは飛ばず、行の下にその場所の小さい絵を出す（かつ「毎回上にスクロール下にスクロールしなくてもいいように」）。図面へは「図面で見る」で飛ぶ */
+      if (s && view) { view.symShow(); view.paint(); }
       const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); return; }
+    const sjb = e.target.closest('[data-symjump]');
+    if (sjb) { const s = symList(p.drawing).find(q => q.k === +sjb.dataset.symjump); if (s && s.b && view) { const pd = 0.6; jumpTo([s.b[0] - pd, s.b[1] - pd, s.b[2] + pd, s.b[3] + pd]); } return; }
     const rvb = e.target.closest('[data-rv-act]');
     if (rvb) { const act = rvb.dataset.rvAct, kind = rvb.dataset.rvKind;
       if (act === 'thumb') { rvb.classList.toggle('big'); return; }

@@ -35,13 +35,13 @@ function fixSymbol(x, lw) {
  * 確認の流れ（js/review.js）の判断が付いた器具は x.rv で印を変える：却下は灰色＋斜線、
  * 採用は右上に小さな ✓。rv が無い器具は従来と全く同じ */
 function fixBox(x, lw, on) {
-  const [x0, y0, x1, y1] = x.b, pad = lw * 3;
+  const [x0, y0, x1, y1] = x.b, pad = Math.min(lw * 3, 0.05);
   if (x.rv === 'reject') {
-    return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${x1 - x0 + pad * 2}" height="${y1 - y0 + pad * 2}" rx="${lw * 3}" fill="#9aa7b8" fill-opacity=".12" stroke="#9aa7b8" stroke-width="${lw * 1.6}"><title>器具ではない（確認で却下）</title></rect><line x1="${x0 - pad}" y1="${-y0 + pad}" x2="${x1 + pad}" y2="${-y1 - pad}" stroke="#9aa7b8" stroke-width="${lw * 1.6}"/></g>`;
+    return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${x1 - x0 + pad * 2}" height="${y1 - y0 + pad * 2}" rx="${Math.min(lw * 3, 0.05)}" fill="#9aa7b8" fill-opacity=".12" stroke="#9aa7b8" stroke-width="${1.6}" vector-effect="non-scaling-stroke"><title>器具ではない（確認で却下）</title></rect><line x1="${x0 - pad}" y1="${-y0 + pad}" x2="${x1 + pad}" y2="${-y1 - pad}" stroke="#9aa7b8" stroke-width="${1.6}" vector-effect="non-scaling-stroke"/></g>`;
   }
   const c = FIX_COLOR[x.t] || '#9aa7b8';
   const chk = x.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, lw * 14)}" fill="#43b581" font-weight="700">✓</text>` : '';
-  return `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${x1 - x0 + pad * 2}" height="${y1 - y0 + pad * 2}" rx="${lw * 3}" fill="${c}" fill-opacity="${on ? '.35' : '.1'}" stroke="${on ? 'var(--accent)' : c}" stroke-width="${lw * (on ? 3.5 : 1.6)}" ${on ? '' : `stroke-dasharray="${lw * 4} ${lw * 2.5}"`}><title>${FIX_LABEL[x.t] || ''}</title></rect>${chk}`;
+  return `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${x1 - x0 + pad * 2}" height="${y1 - y0 + pad * 2}" rx="${Math.min(lw * 3, 0.05)}" fill="${c}" fill-opacity="${on ? '.35' : '.1'}" stroke="${on ? 'var(--accent)' : c}" stroke-width="${(on ? 3.5 : 1.6)}" vector-effect="non-scaling-stroke" ${on ? '' : `stroke-dasharray="4 2.5"`}><title>${FIX_LABEL[x.t] || ''}</title></rect>${chk}`;
 }
 
 /* 通り芯を出すか（端末に覚える。前のKAKUと同じ） */
@@ -55,16 +55,16 @@ const znOn = () => { try { return localStorage.getItem('kakugen-zones') !== '0';
 /* シンボルの色の印：判定の色で塗り＋枠＋名前。選んだ物（on）は枠を太くして目立たせる。
  * 確認の流れの印（s.rv）：未確認の類似・要確認は枠を太く、採用は ✓、却下は灰色＋斜線 */
 function symMark(s, lw) {
-  const [x0, y0, x1, y1] = s.b, pad = lw * (s.on ? 5 : 3);
+  const [x0, y0, x1, y1] = s.b, pad = Math.min(lw * (s.on ? 5 : 3), s.on ? 0.08 : 0.05);
   const W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = -(y0 + y1) / 2;
   const fs = Math.max(0.09, Math.min(0.2, Math.min(W, H) * 0.42));
   if (s.rv === 'reject') {
-    return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" rx="${lw * 3}" fill="#9aa7b8" fill-opacity=".12" stroke="#9aa7b8" stroke-width="${lw * 2}"/><line x1="${x0 - pad}" y1="${-y0 + pad}" x2="${x1 + pad}" y2="${-y1 - pad}" stroke="#9aa7b8" stroke-width="${lw * 2}"/><text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#9aa7b8" font-weight="700">却下</text></g>`;
+    return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" rx="${Math.min(lw * 3, 0.05)}" fill="#9aa7b8" fill-opacity=".12" stroke="#9aa7b8" stroke-width="${2}" vector-effect="non-scaling-stroke"/><line x1="${x0 - pad}" y1="${-y0 + pad}" x2="${x1 + pad}" y2="${-y1 - pad}" stroke="#9aa7b8" stroke-width="${2}" vector-effect="non-scaling-stroke"/><text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#9aa7b8" font-weight="700">却下</text></g>`;
   }
   const c = s.color;
   const swd = s.on ? 4 : s.rv === 'wait' ? 3.4 : 2;
   const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, lw * 14)}" fill="#43b581" font-weight="700">✓</text>` : '';
-  return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" rx="${lw * 3}" fill="${c}" fill-opacity="${s.on ? '.45' : '.22'}" stroke="${s.on ? 'var(--accent)' : c}" stroke-width="${lw * swd}"/>
+  return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" rx="${Math.min(lw * 3, 0.05)}" fill="${c}" fill-opacity="${s.on ? '.45' : '.22'}" stroke="${s.on ? 'var(--accent)' : c}" stroke-width="${swd}" vector-effect="non-scaling-stroke"/>
   <text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${s.label || ''}</text>${chk}</g>`;
 }
 export function planView(box, plan, opt = {}) {
@@ -145,7 +145,7 @@ export function planView(box, plan, opt = {}) {
     svg.querySelector('.fixes').innerHTML = (opt.fixtures ? opt.fixtures() : []).map((x, k) => x.t === 'other' && k !== fsel ? '' : fixBox(x, lw, k === fsel)).join('');
     svg.querySelector('.syms').innerHTML = (opt.symbols ? opt.symbols() : []).map(s => symMark(s, lw)).join('');
     const rjg = svg.querySelector('.rjudge');
-    if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${lw * (e.sw || 2)}" ${e.dash ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : ''}/>`).join('');
+    if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${(e.sw || 2)}" vector-effect="non-scaling-stroke" ${e.dash ? 'stroke-dasharray="6 4"' : ''}/>`).join('');
     const zng = svg.querySelector('.zones');
     if (zng) { const ZE = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
       zng.innerHTML = (opt.zones ? opt.zones() : []).map(e => e.poly
@@ -163,22 +163,22 @@ export function planView(box, plan, opt = {}) {
        除外・保留・隣にまとめた区画（opt.unpicked で外す）には付けない */
     const unp = opt.unpicked ? opt.unpicked() : null, pinP = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { if (((P[i][1] > y) !== (P[j][1] > y)) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; } return c; };
     const wrapsP = z => { let k = 0; for (const o of plan.faces) { if (o !== z && o.area < z.area && o.poly && pinP(o.cx, o.cy, z.poly) && ++k >= 2) return true; } return false; };
-    const hatch = unp ? `<defs><pattern id="${gid}h" patternUnits="userSpaceOnUse" width="${lw * 9}" height="${lw * 9}" patternTransform="rotate(45)"><rect width="${lw * 9}" height="${lw * 9}" fill="#ff8a3d" fill-opacity=".07"/><line x1="0" y1="0" x2="0" y2="${lw * 9}" stroke="#ff8a3d" stroke-width="${lw * 1.6}" stroke-opacity=".55"/></pattern></defs>` : '';
+    const hatch = unp ? `<defs><pattern id="${gid}h" patternUnits="userSpaceOnUse" width="${lw * 9}" height="${lw * 9}" patternTransform="rotate(45)"><rect width="${lw * 9}" height="${lw * 9}" fill="#ff8a3d" fill-opacity=".07"/><line x1="0" y1="0" x2="0" y2="${lw * 9}" stroke="#ff8a3d" stroke-width="${1.6}" vector-effect="non-scaling-stroke" stroke-opacity=".55"/></pattern></defs>` : '';
     svg.querySelector('.faces').innerHTML = hatch + [...plan.faces].sort((a, b) => b.area - a.area).map(f => {
       const o = owner.get(f.i), s = sel.has(f.i), m = !s && o == null ? mk(f) : null;
       const todo = unp && !s && o == null && !m && f.poly && f.poly.length >= 3 && unp(f) && !wrapsP(f);
       const fill = s ? 'var(--accent)' : o != null ? roomColor(o) : m && m.s === 'out' && !m.hide ? '#8a93a0' : todo ? `url(#${gid}h)` : 'transparent';
       const op = s ? 0.45 : o != null ? (unp ? 0.34 : 0.22) : m && m.s === 'out' && !m.hide ? 0.32 : todo ? 1 : 0;
       const st = s ? 'var(--accent)' : m && m.s === 'hold' ? 'var(--warn)' : todo ? '#ff8a3d' : o != null && unp ? roomColor(o) : 'none';
-      const dash = m && m.s === 'hold' ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : todo ? 'stroke-dasharray="5 4" vector-effect="non-scaling-stroke"' : '';
-      const sw = todo ? 1.5 : o != null && unp && !s ? lw * 1.2 : lw * 2.5;
+      const dash = m && m.s === 'hold' ? 'stroke-dasharray="6 4"' : todo ? 'stroke-dasharray="5 4"' : '';
+      const sw = todo ? 1.5 : o != null && unp && !s ? 1.2 : 2.5;   // 画面の太さ（拡大しても同じ）
       const floor = opt.floor?.(f);
-      if (floor) return `<path data-i="${f.i}" data-floor="continuous" d="${floorPath(floor.rings)}" fill-rule="evenodd" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" style="cursor:pointer"/>`;
-      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" style="cursor:pointer"/>`;
+      if (floor) return `<path data-i="${f.i}" data-floor="continuous" d="${floorPath(floor.rings)}" fill-rule="evenodd" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" vector-effect="non-scaling-stroke" style="cursor:pointer"/>`;
+      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" vector-effect="non-scaling-stroke" style="cursor:pointer"/>`;
     }).join('') + extraFaces.map(f => {
       /* 補足区画（線から起こした区画）：ふだんは塗らない。選んだ時だけエンジン区画と同じ強調にする（むぎ sw.57） */
       const s = sel.has(f.i);
-      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${s ? 'var(--accent)' : 'transparent'}" fill-opacity="${s ? 0.45 : 0}" stroke="${s ? 'var(--accent)' : 'none'}" stroke-width="${lw * 2.5}" style="cursor:pointer"/>`;
+      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${s ? 'var(--accent)' : 'transparent'}" fill-opacity="${s ? 0.45 : 0}" stroke="${s ? 'var(--accent)' : 'none'}" stroke-width="${2.5}" vector-effect="non-scaling-stroke" style="cursor:pointer"/>`;
     }).join('');
     svg.querySelector('.labels').innerHTML = plan.faces.map(f => {
       const o = owner.get(f.i), s = sel.has(f.i);
