@@ -1447,17 +1447,19 @@ function floorOf(d, f) {
   const s = floorShapeOf(d, f), g = floorGapOf(d, f); if (!s && !g) return null;
   return { rings: [...(s ? s.rings : [f.poly]), ...(g ? g.rings : [])], area: (s ? s.area : f.area) + gapAddArea(f, g, s) };
 }
-/* 壁ぎわの物の候補：器具と、浅い家具のかたまり（短い辺 15cm〜1.2m・長い辺 80cm〜5m。椅子のような小さい物は動かせるので出さない） */
-const objItemCache = new WeakMap(), MOVABLE = /(机|デスク|テーブル|椅子|チェア|ソファ|スツール|ワゴン|ベンチ)/;
+/* 壁ぎわの物の候補：浅い家具のかたまり（衛生器具は除く）（短い辺 15cm〜1.2m・長い辺 80cm〜5m。椅子のような小さい物は動かせるので出さない） */
+const objItemCache = new WeakMap(), MOVABLE = /(机|デスク|テーブル|椅子|チェア|ソファ|スツール|ワゴン|ベンチ)/, SANITARY = /(便器|小便|大便|洗面|手洗|流し|浴槽|ユニットバス|SK|水栓|シャワー|紙巻)/,
+  ovl = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 function objItems(d) {
   const fx = d.fixtures || [], fu = d.furn || [], c = objItemCache.get(d); if (c && c.fx === fx && c.fu === fu) return c.list;
   let S = []; try { S = symList(d); } catch (e) { S = []; }
   const cat = new Map(S.filter(s => s.verdict === 'hit' && s.category).map(s => [s.k, s.category]));
   const box = b => [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], keyOf = b => 'o' + b.map(v => v.toFixed(2)).join(',');
   const list = [];
-  fx.forEach((x, k) => { if (!x || !x.b || x.t === 'other') return; const b = box(x.b); list.push({ b, key: keyOf(b), name: FIX_NAMES[x.t] || cat.get(k) || '器具' }); });
+  /* 衛生器具（便器・洗面台・流しなど）は出さない。トイレは基本全面改修なので、下の床を施工するかの判断は要らない（かつ・2026-12-11）。家具だけ */
   fu.forEach((x, k) => { if (!x || !x.b || x.door) return; const b = box(x.b), w = b[2] - b[0], h = b[3] - b[1], lo = Math.min(w, h), hi = Math.max(w, h);
-    if (lo < 0.15 || lo > 1.2 || hi < 0.8 || hi > 5) return; const nm = cat.get(10000 + k); if (nm && MOVABLE.test(nm)) return;   // 机・椅子などは動かせるので出さない（下は床のまま）
+    if (lo < 0.15 || lo > 1.2 || hi < 0.8 || hi > 5) return; const nm = cat.get(10000 + k); if (nm && (MOVABLE.test(nm) || SANITARY.test(nm))) return;
+    if (fx.some(f => { if (!f || !f.b || f.t === 'other') return false; const q = box(f.b), cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2; return (cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) || ovl(q, b) > 0.5 * w * h; })) return;   // 衛生器具が中にある・重なる家具のかたまり（洗面カウンター・ブースなど）も出さない   // 机・椅子などは動かせるので出さない（下は床のまま）
     list.push({ b, key: keyOf(b), name: nm || (lo <= 0.7 ? 'カウンター・棚など' : '家具など') }); });
   objItemCache.set(d, { fx, fu, list }); return list;
 }
