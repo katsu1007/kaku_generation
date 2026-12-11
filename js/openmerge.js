@@ -56,7 +56,7 @@ export function polyUnion(polys, gap = 0.3) {
 }
 
 /* マス（on(i,j) が真のマス）の外まわりをなぞって形にする（外まわりの輪が2つ以上なら null） */
-function traceCells(on, W, H, x0, y0, cs) {
+export function traceCells(on, W, H, x0, y0, cs, rings = false) {
   /* ふちの辺を集めて輪にする（左手に中） */
   const nxt = new Map(), key = (i, j) => i * 65536 + j;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { if (!on(i, j)) continue;
@@ -69,14 +69,15 @@ function traceCells(on, W, H, x0, y0, cs) {
   /* 角で2本出る時は、内側へ曲がる方を選ぶ（角だけで接する所を1つの輪にしない） */
   const dirOf = (a, b) => [Math.floor(b / 65536) - Math.floor(a / 65536), (b % 65536) - (a % 65536)];
   const sArea = P => { let t = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) t += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return t / 2; };
-  let best = null, bestA = 0; const used = new Set(), loops = [];
+  let best = null, bestA = 0; const used = new Set(), loops = [], boundaries = [];
   for (const [s0, lst] of out) for (const b0 of lst) { const ek = s0 + ':' + b0; if (used.has(ek)) continue;
     const L = []; let s = s0, b = b0, guard = 0;
     while (guard++ < 4e6) { used.add(s + ':' + b); L.push(s); const din = dirOf(s, b); const prev = s; s = b;
       const cs2 = (out.get(s) || []).filter(x => !used.has(s + ':' + x)); if (!cs2.length) break;
       let c = cs2[0]; if (cs2.length > 1) { const tl = cs2.find(x => { const d = dirOf(s, x); return din[0] * d[1] - din[1] * d[0] > 0; }); if (tl !== undefined) c = tl; }
       b = c; if (s === s0 && b === b0) break; void prev; }
-    const P = L.map(k => [x0 + Math.floor(k / 65536) * cs, y0 + (k % 65536) * cs]); const A = sArea(P); loops.push(A); if (Math.abs(A) > bestA) { bestA = Math.abs(A); best = P; } }
+    const P = L.map(k => [x0 + Math.floor(k / 65536) * cs, y0 + (k % 65536) * cs]); const A = sArea(P); if (rings && A) boundaries.push(P); loops.push(A); if (Math.abs(A) > bestA) { bestA = Math.abs(A); best = P; } }
+  if (rings) return boundaries;
   if (!best) return null;
   /* 外まわりの輪が2つ以上（角だけで接する・離れた所がある）なら、1つの形では表せないのでまとめない */
   const sg = Math.sign(sArea(best));
