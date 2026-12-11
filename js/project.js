@@ -1691,7 +1691,7 @@ function stepRooms(ctx) {
     let h = '';
     /* 壁ぎわの物：番号と㎡の枠（床に入れている物は部屋の色、外した物は灰色の点線） */
     if (mode === 'room') { const OFF = d.objOff || {}; p.rooms.forEach(r => { if (r.src !== 'plan') return; (r.objs || []).forEach((x, k) => { const [a, b, c, e2] = x.b, off = !!OFF[x.key], col = off ? '#8a93a0' : roomColor(r.color), fz = Math.max(lw * 9, Math.min(lw * 16, Math.min(c - a, e2 - b) * 0.45));
-      h += `<rect x="${a}" y="${-e2}" width="${c - a}" height="${e2 - b}" fill="${col}" fill-opacity="${off ? 0.12 : 0.08}" stroke="${col}" stroke-width="${lw * 2.5}"${off ? ` stroke-dasharray="${lw * 6} ${lw * 4}"` : ''} pointer-events="none"/>`
+      h += `<rect x="${a}" y="${-e2}" width="${c - a}" height="${e2 - b}" fill="${col}" fill-opacity="${off ? 0.12 : 0.08}" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"${off ? ' stroke-dasharray="6 4"' : ''} pointer-events="none"/>`
         + `<text x="${(a + c) / 2}" y="${-(b + e2) / 2}" font-size="${fz}" text-anchor="middle" dominant-baseline="central" fill="${col}" font-weight="700" stroke="var(--bg)" stroke-width="${fz * 0.18}" paint-order="stroke" pointer-events="none"${off ? ' text-decoration="line-through"' : ''}>${OBJ_NUM(k + 1)} ${x.area}㎡</text>`; }); }); }
     /* 部屋の床に足した穴（机などの所）も、部屋の色で塗る（どこを部屋にしたか分かるように） */
     p.rooms.forEach(r => { if (!r.holes || !r.holes.runs || !r.holes.runs.length || r.src !== 'plan' || r.noHoles) return; const cs = r.holes.cs;
