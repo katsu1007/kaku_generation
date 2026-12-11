@@ -54,20 +54,30 @@ const znOn = () => { try { return localStorage.getItem('kakugen-zones') !== '0';
 
 /* シンボルの色の印：判定の色で塗り＋枠＋名前。選んだ物（on）は枠を太くして目立たせる。
  * 確認の流れの印（s.rv）：未確認の類似・要確認は枠を太く、採用は ✓、却下は灰色＋斜線 */
-function symMark(s, lw) {
-  /* 枠はシンボルにぴったり沿わせる（図面全体の大きさで決まる太さ・余白だと、大きい図面で拡大すると太い丸い帯になって中が見えなかった。かつ・2026-12-11）。
-     太さは画面で同じ（non-scaling）、余白は 1cm */
+/* シンボルの色の印：シンボルの線そのものを判定の色でなぞる＋名前（かつ「シンボルに沿って色を付けて」・2026-12-11）。
+ * L はシンボルの四角に入る図面の線。線が見つからない時だけ、ぴったりの細い四角にする。太さは画面で同じ。
+ * 選んだ物（on）は太く、確認の流れの印（s.rv）：未確認の類似・要確認はやや太く、採用は ✓、却下は灰色＋斜線 */
+function symMark(s, lw, L) {
   const [x0, y0, x1, y1] = s.b, pad = 0.01, NS = 'vector-effect="non-scaling-stroke"';
   const W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = -(y0 + y1) / 2;
   const fs = Math.max(0.09, Math.min(0.2, Math.min(W, H) * 0.42));
-  if (s.rv === 'reject') {
-    return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="#9aa7b8" fill-opacity=".12" stroke="#9aa7b8" stroke-width="1.5" ${NS}/><line x1="${x0 - pad}" y1="${-y0 + pad}" x2="${x1 + pad}" y2="${-y1 - pad}" stroke="#9aa7b8" stroke-width="1.5" ${NS}/><text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="#9aa7b8" font-weight="700">却下</text></g>`;
-  }
-  const c = s.color;
-  const swd = s.on ? 3 : s.rv === 'wait' ? 2.5 : 1.5;
-  const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, lw * 14)}" fill="#43b581" font-weight="700">✓</text>` : '';
-  return `<g><rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${s.on ? '.45' : '.22'}" stroke="${s.on ? 'var(--accent)' : c}" stroke-width="${swd}" ${NS}/>
-  <text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${s.label || ''}</text>${chk}</g>`;
+  const rej = s.rv === 'reject', c = rej ? '#9aa7b8' : s.color, on = !rej && s.on;
+  const swd = on ? 3.5 : s.rv === 'wait' ? 3 : 2.2;
+  const body = L && L.length
+    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? 'var(--accent)' : c}" stroke-width="${swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--accent)' : c}" stroke-width="${swd}" ${NS}/>`;
+  const cross = rej ? `<line x1="${x0}" y1="${-y0}" x2="${x1}" y2="${-y1}" stroke="#9aa7b8" stroke-width="1.5" ${NS}/>` : '';
+  const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, Math.min(0.25, lw * 14))}" fill="#43b581" font-weight="700">✓</text>` : '';
+  return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
+}
+/* 四角に入る図面の線を早く探すための升目（1m） */
+function segGrid(segs) {
+  const C = 1, G = new Map();
+  segs.forEach((q, i) => { const a = Math.floor(Math.min(q[0], q[2]) / C), b = Math.floor(Math.max(q[0], q[2]) / C), e = Math.floor(Math.min(q[1], q[3]) / C), f = Math.floor(Math.max(q[1], q[3]) / C);
+    if ((b - a + 1) * (f - e + 1) > 16) return;   // 長い線（壁など）はシンボルの線ではない
+    for (let x = a; x <= b; x++) for (let y = e; y <= f; y++) { const k = x + ',' + y; if (!G.has(k)) G.set(k, []); G.get(k).push(i); } });
+  return bx => { const e2 = 0.02, out = new Set(); for (let x = Math.floor((bx[0] - e2) / C); x <= Math.floor((bx[2] + e2) / C); x++) for (let y = Math.floor((bx[1] - e2) / C); y <= Math.floor((bx[3] + e2) / C); y++) (G.get(x + ',' + y) || []).forEach(i => out.add(i));
+    return [...out].map(i => segs[i]).filter(q => Math.min(q[0], q[2]) >= bx[0] - e2 && Math.max(q[0], q[2]) <= bx[2] + e2 && Math.min(q[1], q[3]) >= bx[1] - e2 && Math.max(q[1], q[3]) <= bx[3] + e2); };
 }
 export function planView(box, plan, opt = {}) {
   /* 全体の大きさ：図面のずっと遠くにぽつんとある線（三井屋の図面は 600m 下に1本）まで入れると、
@@ -142,10 +152,12 @@ export function planView(box, plan, opt = {}) {
   fitH();
   window.addEventListener('resize', fitH);
 
+  let symSegs = null;   // シンボルの線を探す升目（最初に描く時に作る）
   function paint() {
     const fsel = opt.fixSel ? opt.fixSel() : -1;
     svg.querySelector('.fixes').innerHTML = (opt.fixtures ? opt.fixtures() : []).map((x, k) => x.t === 'other' && k !== fsel ? '' : fixBox(x, lw, k === fsel)).join('');
-    svg.querySelector('.syms').innerHTML = (opt.symbols ? opt.symbols() : []).map(s => symMark(s, lw)).join('');
+    if (!symSegs) symSegs = segGrid(plan.segs || []);
+    svg.querySelector('.syms').innerHTML = (opt.symbols ? opt.symbols() : []).map(s => symMark(s, lw, symSegs(s.b))).join('');
     const rjg = svg.querySelector('.rjudge');
     if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${lw * (e.sw || 2)}" ${e.dash ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : ''}/>`).join('');
     const zng = svg.querySelector('.zones');
