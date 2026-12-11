@@ -695,7 +695,7 @@ export function symList(d) {
     if (tx.length) {
       const have = new Map(list.map(s => [s.k, s]));
       const cands = [...list.map(s => ({ k: s.k, b: s.b })), ...fu.map((x, j) => (x && x.b && !x.door && !x.sub && !have.has(10000 + j) && !exclFlags[j]) ? { k: 10000 + j, b: x.b } : null).filter(Boolean)];
-      const names = textLabels(cands.map(c => c.b), tx, scale > 0 ? scale : 1);
+      const names = textLabels(cands.map(c => c.b), tx, 1);   // 字との近さは図面の m のまま（縮尺の係数で広げない）
       names.forEach((name, i) => { if (!name) return; const c = cands[i], s = have.get(c.k);
         const t = { verdict: 'hit', category: name, context: 'text', textLabel: name };
         if (s) { if (!s.mine) Object.assign(s, t); }
