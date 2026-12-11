@@ -1,6 +1,6 @@
 /* KAKU Service Worker — オフライン対応とキャッシュ管理
  * アプリを更新したら VERSION の数字を上げてください（古いキャッシュが自動で消えます）。 */
-const VERSION = "2026-12-11.1";
+const VERSION = "2026-12-11.3";
 const CACHE = "kaku-generation-" + VERSION;
 
 /* 最初に必ず保存するもの（これが揃えばオフラインで起動できる） */
@@ -40,6 +40,7 @@ const CORE = [
   "./js/typefix.js",
   "./js/floorfill.js",
   "./js/floor-shape.js",
+  "./js/wallgap.js",
   "./vendor/polygon-clipping/polygon-clipping.mjs",
   "./vendor/polygon-clipping/licenses.html",
   "./vendor/polygon-clipping/LICENSE.md",
