@@ -1,3 +1,4 @@
+import { floorPath } from './floor-shape.js';
 /* 図面の表示：線・区画を SVG で描く。指で動かす・2本指で拡大・ホイールで拡大。区画をタップすると onTap(区画番号) */
 const COLORS = ['#ff8a3d', '#3ccf8e', '#5ab7ff', '#f3c04f', '#c084fc', '#ff6b9a', '#8bd450', '#9aa7b8'];
 export const roomColor = n => COLORS[(n || 0) % COLORS.length];
@@ -171,6 +172,8 @@ export function planView(box, plan, opt = {}) {
       const st = s ? 'var(--accent)' : m && m.s === 'hold' ? 'var(--warn)' : todo ? '#ff8a3d' : o != null && unp ? roomColor(o) : 'none';
       const dash = m && m.s === 'hold' ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : todo ? 'stroke-dasharray="5 4" vector-effect="non-scaling-stroke"' : '';
       const sw = todo ? 1.5 : o != null && unp && !s ? lw * 1.2 : lw * 2.5;
+      const floor = opt.floor?.(f);
+      if (floor) return `<path data-i="${f.i}" data-floor="continuous" d="${floorPath(floor.rings)}" fill-rule="evenodd" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" style="cursor:pointer"/>`;
       return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" style="cursor:pointer"/>`;
     }).join('') + extraFaces.map(f => {
       /* 補足区画（線から起こした区画）：ふだんは塗らない。選んだ時だけエンジン区画と同じ強調にする（むぎ sw.57） */
@@ -186,7 +189,7 @@ export function planView(box, plan, opt = {}) {
       const kind = m ? (m.s === 'join' ? 'まとめ済' : m.s === 'out' ? (m.type === 'frame' ? '図枠' : m.type === 'title' ? '表題欄' : m.type === 'sheet' ? '使わない図' : m.type === 'off' ? '区画ではない' : '表') : '？') : '';
       if (m && m.hide) return '';   // 表・表題欄・区画ではない所は、区画の字を出さない（図面の文字を下の dtexts で出す）
       if (m) return `<text x="${f.cx}" y="${-f.cy}" font-size="${fz}" data-fz="${fz}"${dz} fill="${m.s === 'out' ? 'var(--faint)' : 'var(--warn)'}" font-weight="700" pointer-events="none">${kind}<tspan x="${f.cx}" dy="1.15em" font-weight="400" font-size="0.8em">区画${f.no}</tspan></text>`;
-      return `<text x="${f.cx}" y="${-f.cy}" font-size="${fz}" data-fz="${fz}"${dz} fill="${s ? 'var(--accent)' : o != null ? roomColor(o) : 'var(--muted)'}" font-weight="700" pointer-events="none">区画${f.no}<tspan x="${f.cx}" dy="1.15em" font-weight="400" font-size="0.8em">${(Math.round(f.area * 100) / 100)}㎡</tspan></text>`;
+      return `<text x="${f.cx}" y="${-f.cy}" font-size="${fz}" data-fz="${fz}"${dz} fill="${s ? 'var(--accent)' : o != null ? roomColor(o) : 'var(--muted)'}" font-weight="700" pointer-events="none">区画${f.no}<tspan x="${f.cx}" dy="1.15em" font-weight="400" font-size="0.8em">${(Math.round((opt.floor?.(f)?.area ?? f.area) * 100) / 100)}㎡</tspan></text>`;
     }).join('') + RL.map(r => {
       /* 部屋の名前の位置：いちばん広い区画の字の位置。字の大きさもその区画に合わせて少し大きく */
       const F = r.faces.map(i => byI.get(i)).filter(Boolean); if (!F.length || F.every(f => sel.has(f.i))) return '';
@@ -282,7 +285,20 @@ export function planView(box, plan, opt = {}) {
    * 部屋サイズの補足が小さなエンジン区画の重心を含むのは普通のことで、除外すると
    * その補足の中心がタップできなくなる（大天で実測）。小さい方優先はそのまま効く */
   const wrapM = new Map(), wraps = (z) => { if (typeof z.i === 'string') return false; if (!wrapM.has(z.i)) { let k = 0; for (const o of plan.faces) { if (o !== z && o.area < z.area && pin(o.cx, o.cy, z.poly) && ++k >= 2) break; } wrapM.set(z.i, k >= 2); } return wrapM.get(z.i); };
-  const faceAt0 = (x, y) => { let best = null; for (const z of allFaces) { const P = z.poly; if (!P || P.length < 3 || (best && z.area >= best.area)) continue; if (!pin(x, y, P) || wraps(z)) continue; best = z; } return best; };
+  const faceAt0 = (x, y) => {
+    let best = null;
+    let bestArea = Infinity;
+    for (const face of allFaces) {
+      const floor = opt.floor?.(face);
+      const area = floor?.area ?? face.area;
+      if (area >= bestArea) continue;
+      const rings = floor?.rings ?? (face.poly ? [face.poly] : []);
+      if (!rings.reduce((inside, ring) => inside !== pin(x, y, ring), false) || wraps(face)) continue;
+      best = face;
+      bestArea = area;
+    }
+    return best;
+  };
   /* どの区画にも入らない所（机・棚のかたまりの中など）を押した時：上下左右に見て、8m 以内で最初に当たる区画が3方向以上で同じなら、その区画（まわりを囲んでいる部屋）を選ぶ。4方向とも何かの区画に当たれば、いちばん近い区画。建物の外を押した時は選ばない */
   const faceAround = (x, y) => {
     const dist = [];

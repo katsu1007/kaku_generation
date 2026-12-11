@@ -112,7 +112,7 @@ export function snapFaces(faces, segs, opt = {}) {
   const ix = lineIndex(segs, dominantAngle(segs));
   let n = 0;
   const out = (faces || []).map(f => {
-    if (!f || !f.poly || f.poly.length < 4 || f.hand || f.supp) return f; /* 手で囲んだ区画・線から輪で作った区画（補足区画）は、もう線に沿っているので触らない */
+    if (!f || !f.poly || f.poly.length < 4 || f.hand || f.supp || f.floor) return f; /* 手で囲んだ区画・線から輪で作った区画（補足区画）・家具の下までたどった床（f.floor）は、もう線に沿っているので触らない */
     const P = snapPoly(f.poly, ix, opt); if (P === f.poly) return f;
     n++; return { ...f, poly: P, peri: Math.round(perim(P) * 1000) / 1000 };
   });
