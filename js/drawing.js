@@ -43,7 +43,7 @@ export async function importDrawing(files) {
     dsegs: (P.dsegs || []).map(s => s.map(q3)),
     faces: P.faces.map(f => ({ i: f.i, name: f.name || '', area: f.area, peri: f.peri, ch: f.ch || 0, poly: f.poly.map(p => [q3(p[0]), q3(p[1])]) })),
     titles: (P.titles || []).slice(0, 40),
-    unit: P.unit || '', scale: P.scale || ''
+    unit: P.unit || '', scale: P.scale || '', defCH: +P.defCH || 0
   };
   orderFaces(plan); plan.order = 2;
   return { plan, message: (res && res.message) || '読み込みました' };
@@ -61,9 +61,11 @@ export function orderFaces(P) {
   P.faces = order;
 }
 
-/* 図面に書いてある天井高（面積の一番広い天井高） */
+/* 図面に書いてある天井高。「特記なき天井高 CH=…」「CH…（特記以外）」の書き込みがあればそれ（plan.defCH）、
+ * 無ければ部屋の中に書いてある天井高のうち面積の一番広い物 */
 export function planCH(plan) {
   if (!plan || !plan.faces) return 0;
+  if (+plan.defCH > 0) return +plan.defCH;
   const n = {};
   plan.faces.forEach(f => { const v = +f.ch || 0; if (v > 0) n[v] = (n[v] || 0) + Math.max(+f.area || 0, 0.01); });
   let best = 0, bn = 0;
