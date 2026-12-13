@@ -37,7 +37,7 @@
  */
 
 import { wrapsMany } from './sheets.js';
-import { textLabels } from './textlabel.js';
+import { textLabels, equipCodes } from './textlabel.js';
 
 /* 参照基準の寸法帯（mm、描画実測ベース。REFERENCE.md / TOILET_JWW.md） */
 const BASIN_ASK_LONG = 400;    /* 手洗器のうち、洗面台かどうかを人に聞く大きさ（長い辺 mm。ルール18） */
@@ -680,5 +680,9 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
      線の形で決めた器具（how）・手で直した器具には掛けない */
   { const lab = textLabels(F.map((a, i) => (a && !out[i] && !a.how && !a.edited && LABEL_TYPES.has(a.t)) ? a.b : null), texts, 1);   // 字との近さは図面の m のまま見る（縮尺の係数で広げると、大天の図面で 4m 先の字まで拾った）
     lab.forEach((name, i) => { if (name) out[i] = { shown: 'other', rule: 'labelled-object', confirm: true, reason: `すぐそばに「${name}」の文字があるため、器具ではない物として表示` }; }); }
+  /* ルール16 厨房機器の番号：すぐそばに「Z25」「C29」などの番号がある箱は厨房機器（便器・流しとして数えない。かつ 2026-12-13。js/textlabel.js）。
+     手で直した器具には掛けない */
+  { const eq = equipCodes(F.map((a, i) => (a && !(out[i] && out[i].shown === 'other') && !a.edited && LABEL_TYPES.has(a.t)) ? a.b : null), texts);
+    eq.forEach((code, i) => { if (code) out[i] = { shown: 'other', rule: 'kitchen-equipment', confirm: true, reason: `すぐそばに厨房機器の番号「${code}」があるため、厨房機器として器具の数に入れない` }; }); }
   return out;
 }

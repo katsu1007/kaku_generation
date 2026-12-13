@@ -36,3 +36,18 @@ export function textLabels(boxes = [], texts = [], f = 1) {
       if (j >= 0 && !fixIn(b)) { out[k] = out[j]; again = true; } }); }
   return out;
 }
+
+/* 厨房機器の番号（「Z25」「C29」「A12」など、英字1〜2文字＋数字）が付いた箱は、器具（便器・流しなど）ではなく厨房機器
+ * （かつ「英語に番号振ってあるのは厨房機器だね全部」・2026-12-13。食堂と厨房の給排水確認の図面で、厨房機器を流し53・便器19と数えていた）。
+ * 幅の「W900」・高さ・建具の記号（SD1・AW2 など2文字目が D/W）は番号と見ない。番号が 20 個以上・8種類以上ある図面だけ見る。
+ * 箱から 40cm 以内に番号があるか、1m 以内に番号が2つ以上ある箱に、一番近い番号を返す（無ければ null） */
+const EQUIP_CODE = /^[A-Z]{1,2}\d{1,3}$/, NOT_EQUIP = /^(W|H|D|L|R|[A-Z][DW])\d/;
+export function equipCodes(boxes = [], texts = []) {
+  const C = (texts || []).filter(t => t && (t.c || (isFinite(+t.x) && isFinite(+t.y)))).map(t => ({ s: txtOf(t), p: posOf(t) })).filter(t => EQUIP_CODE.test(t.s) && !NOT_EQUIP.test(t.s));
+  if (C.length < 20 || new Set(C.map(t => t.s)).size < 8) return (boxes || []).map(() => null);
+  return (boxes || []).map(b => { if (!b) return null;
+    const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]);
+    let best = null, n1 = 0;
+    for (const t of C) { const d = Math.hypot(Math.max(x0 - t.p[0], 0, t.p[0] - x1), Math.max(y0 - t.p[1], 0, t.p[1] - y1)); if (d <= 1) n1++; if (!best || d < best.d) best = { s: t.s, d }; }
+    return best && (best.d <= 0.4 || n1 >= 2) ? best.s : null; });
+}
