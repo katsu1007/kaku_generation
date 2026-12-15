@@ -17,6 +17,7 @@ import { mergeByFurniture } from './furnmerge.js';
 import { floorFill } from './floorfill.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
+import { dimOutFaces } from './dimline.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2457,7 +2458,10 @@ function stepRooms(ctx) {
           const s2 = p.drawing.src2 || {};
           const O = outsideFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], fixtures: p.drawing.fixtures || [], doors: s2.doors || [], regions: (p.drawing.analysis || {}).regions || [], sheets: (p.drawing.analysis || {}).sheets || [] });
           /* 寸法線でふたをされた区画（図面の描かれていない所を寸法線が閉じた所）も外す（Codex の検証・2026-12-08） */
-          const D = dimFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [] }).filter(i => !O.includes(i));
+          const D0 = dimFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [] }).filter(i => !O.includes(i));
+          /* 寸法線1本でふたをされた区画（外壁と寸法線の間の帯など。js/dimline.js・2026-12-15） */
+          const off0 = { ...(p.drawing.faceOff || {}) }; O.concat(D0).forEach(i => { off0[i] = true; });
+          const D = D0.concat(dimOutFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], off: off0 }));
           if (O.length || D.length) { const off = { ...(p.drawing.faceOff || {}) }; O.concat(D).forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
         } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
         /* 表題欄・表のマスは、区画の形が線に沿った後（上の段）でないと四角いマスと見分けられないことがある（図枠の無い図面の表題欄・2026-12-15）。
