@@ -54,7 +54,7 @@ function rectangles(H, V, minLen) {
   return out;
 }
 
-export function analyze({ segs = [], faces = [], texts = [], fixtures = [], doors = [] } = {}) {
+export function analyze({ segs = [], faces = [], texts = [], fixtures = [], doors = [], late = false } = {}) {
   const regions = [], marks = {};
   const F = faces.filter(f => f && f.poly && f.poly.length >= 3).map(f => { const box = boxOf(f.poly); return { f, box, bw: box[2] - box[0], bh: box[3] - box[1], cx: f.poly.reduce((s, q) => s + q[0], 0) / f.poly.length, cy: f.poly.reduce((s, q) => s + q[1], 0) / f.poly.length }; });
   /* 今の読み取りの区画は、広さ（area）が「中に含めた機器や小さい囲みも足した広さ」、形（poly）が「一番大きいつながりの外まわり」。
@@ -109,6 +109,7 @@ export function analyze({ segs = [], faces = [], texts = [], fixtures = [], door
   /* ---- 図枠の内側そのものの区画（建物をまるごと含む大きい区画） ---- */
   const mark = (a, s, type, why) => { const cur = marks[a.f.i]; if (cur && cur.s === 'out') return; marks[a.f.i] = { s, type, why }; };
   const stop = a => a.fx || a.dr || a.roomish.length;   // 除外を止める物が直にあるか
+  const listLike = a => new Set(a.roomish.map(t => t.t)).size >= 3;   // 部屋の名前が3つ以上（表の項目の並び）
   const stopWhy = a => [a.roomish.length ? `部屋らしい名前（${[...new Set(a.roomish.map(t => t.t))].slice(0, 3).join('・')}）` : '', a.fx ? `器具 ${a.fx} 個` : '', a.dr ? `ドア ${a.dr} か所` : ''].filter(Boolean).join('・');
   frames.forEach(r => {
     F.forEach(a => {
@@ -215,8 +216,11 @@ export function analyze({ segs = [], faces = [], texts = [], fixtures = [], door
     const fill = g.reduce((t, a) => t + a.area, 0) / (gw * gh);
     if (fill < 0.85) return;                                           // すき間なく並んでいない（格子ではない）
     const why = [`四角い区画が ${g.length} 個、すき間なく並んでいる`]; let score = 1;
-    const dirty = g.filter(stop);
+    /* 1つのマスに部屋の名前が3つ以上並ぶ（仕上表で「1階・男子更衣室・食堂・女子トイレ」と書いてあるマス）は、部屋ではなく表の項目と見る（2026-12-15） */
+    const listy = g.filter(a => !a.fx && !a.dr && listLike(a));
+    const dirty = g.filter(a => stop(a) && !(late && listy.includes(a)));
     if (!dirty.length) { score += 1; why.push('中に器具・ドア・部屋らしい名前が無い'); }
+    if (late && !dirty.length && listy.length >= 2) { score += 1; why.push(`部屋の名前が3つ以上並ぶマスが ${listy.length} 個ある（仕上表などの表の項目）`); }
     const fr = frames.find(r => inBox((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, r.box));
     const edge = fr && (Math.abs(box[0] - fr.box[0]) <= fr.w * 0.03 || Math.abs(box[2] - fr.box[2]) <= fr.w * 0.03 || Math.abs(box[1] - fr.box[1]) <= fr.h * 0.03 || Math.abs(box[3] - fr.box[3]) <= fr.h * 0.03);
     if (edge) { score += 1; why.push('図枠の辺に付いている'); }
@@ -226,6 +230,55 @@ export function analyze({ segs = [], faces = [], texts = [], fixtures = [], door
     if (score >= 3) { regions.push({ type: 'table', box: box.map(r3), conf: score, why }); g.forEach(a => mark(a, 'out', 'table', `表のマスです（${why.join('／')}）`)); }
     else if (g.length >= 6) { regions.push({ type: 'table?', box: box.map(r3), conf: score, why }); g.forEach(a => mark(a, 'hold', 'table', `表のマスかもしれません（${why.join('／')}）。図枠との位置などの根拠が足りないので、除外にはしていません`)); }
   });
+
+  /* ---- 凡例：「凡例」の文字と項目の行が3つ以上直にあり、器具・ドア・部屋らしい名前（並びを除く）の無い区画（実図面の右下の凡例の枠が部屋になっていた・2026-12-15） ---- */
+  /* 凡例・図枠の無い表題欄・品番の表（2026-12-15）は、区画の形が線に沿った後の見直し（late）の時だけ見る。
+   * 読み込みの途中で印を付けると、そのあとの段（ゾーン・区画の足し方）が変わって、凡例のある図面で貸室が外まわりの区画になった */
+  if (late) F.forEach(a => {
+    if (marks[a.f.i] || a.fx || a.dr || (a.roomish.length && !listLike(a))) return;
+    if (!a.txt.some(t => /凡例|LEGEND/i.test(t.t)) || a.txt.length < 3) return;
+    const why = ['「凡例」の文字がある', `項目の行が ${a.txt.length} 個ある`, '中に器具・ドア・部屋らしい名前が無い'];
+    regions.push({ type: 'table', box: a.box.map(r3), conf: 3, why });
+    mark(a, 'out', 'table', `凡例の枠です（${why.join('／')}）`);
+  });
+
+  /* ---- 表題欄（図枠の線が無い図面）：形が四角い区画がすき間なく並んだかたまりで、表題欄の文字が3種類以上あり、
+   * 図面の端の細い帯（図面全体の高さか幅の 25% 以内）の所。図枠が無い図面で、表題欄のマス（工事名称・図面名称・承認…）が部屋になっていた（2026-12-15）。
+   * 中に器具・ドア・短い部屋らしい名前があるマスがあれば、しない */
+  if (late) {
+    const AW = all[2] - all[0], AH = all[3] - all[1];
+    const sq = F.filter(a => !marks[a.f.i] && a.bw > 0 && a.bh > 0 && a.pa / (a.bw * a.bh) >= 0.97);
+    const adj2 = (a, b) => { const e = 0.03, ov = (p0, p1, q0, q1) => Math.min(p1, q1) - Math.max(p0, q0);
+      if ((Math.abs(a.box[2] - b.box[0]) <= e || Math.abs(b.box[2] - a.box[0]) <= e) && ov(a.box[1], a.box[3], b.box[1], b.box[3]) >= Math.min(a.bh, b.bh) * 0.8) return true;
+      if ((Math.abs(a.box[3] - b.box[1]) <= e || Math.abs(b.box[3] - a.box[1]) <= e) && ov(a.box[0], a.box[2], b.box[0], b.box[2]) >= Math.min(a.bw, b.bw) * 0.8) return true;
+      return false; };
+    const seen2 = new Set();
+    sq.forEach(s0 => {
+      if (seen2.has(s0)) return;
+      const g = [s0]; seen2.add(s0);
+      for (let k = 0; k < g.length; k++) sq.forEach(b => { if (!seen2.has(b) && adj2(g[k], b)) { seen2.add(b); g.push(b); } });
+      if (g.length < 3) return;
+      const box = boxOf(g.flatMap(a => [[a.box[0], a.box[1]], [a.box[2], a.box[3]]]));
+      const band = (box[3] - box[1]) <= AH * 0.25 || (box[2] - box[0]) <= AW * 0.25;
+      const kinds = new Set(T.filter(t => inBox(t.x, t.y, box) && TITLE_RE.test(t.t)).map(t => (t.t.match(TITLE_RE) || [''])[0].replace(/\s/g, '').toUpperCase()));
+      if (!band) return;
+      /* 表（仕上表・器具表）：マスの半分以上に品番（英字＋数字3けた以上）か部屋の名前の並び（3つ以上）があり、ほかに部屋らしい名前・器具・ドアの無いマス */
+      if (kinds.size < 3) {
+        if (g.length < 4) return;
+        const CODE = /[A-Z]{1,4}-?\d{3,}/;
+        const ev = g.filter(a => !a.fx && !a.dr && (listLike(a) || a.txt.some(t => CODE.test(t.t))));   // 品番のあるマスの「小物入れ」なども表の項目と見る
+        if (g.some(a => stop(a) && !ev.includes(a)) || ev.length < Math.max(2, Math.ceil(g.length / 2))) return;
+        const why = [`四角いマスが ${g.length} 個すき間なく並んでいる`, `品番か部屋の名前の並びがあるマスが ${ev.length} 個（仕上表・器具表の項目）`, '図面の端の細い帯'];
+        regions.push({ type: 'table', box: box.map(r3), conf: 3, why });
+        g.forEach(a => mark(a, 'out', 'table', `表のマスです（${why.join('／')}）`));
+        return;
+      }
+      if (g.some(stop)) return;
+      const why = [`表題欄の文字がある（${[...kinds].slice(0, 4).join('・')}）`, `四角いマスが ${g.length} 個すき間なく並んでいる`, '図面の端の細い帯', '中に器具・ドア・部屋らしい名前が無い'];
+      regions.push({ type: 'title', box: box.map(r3), conf: 3, why });
+      g.forEach(a => mark(a, 'out', 'title', `表題欄の中の区画です（${why.join('／')}）`));
+    });
+  }
 
   const vals = Object.values(marks);
   return { ver: VER, regions, marks, stats: { faces: F.length, frames: frames.length, tables: regions.filter(r => r.type === 'table').length, titles: regions.filter(r => r.type === 'title').length, out: vals.filter(m => m.s === 'out').length, hold: vals.filter(m => m.s === 'hold').length, candidates: R.length, notTable: tries.slice(0, 8) } };

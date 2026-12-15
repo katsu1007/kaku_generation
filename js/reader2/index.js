@@ -110,9 +110,9 @@ export function shapeMarks(faces, marks = {}) {
   return out;
 }
 
-export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], doors = [], shapes = false } = {}) {
+export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], doors = [], shapes = false, late = false } = {}) {
   const J = joinTexts(texts);
-  const A = analyzeFrame({ segs, faces, texts: J.texts, fixtures, doors });
+  const A = analyzeFrame({ segs, faces, texts: J.texts, fixtures, doors, late });
   if (shapes) { const M = shapeMarks(faces, A.marks); Object.assign(A.marks, M); A.stats.hold += Object.keys(M).length; A.stats.shapes = Object.keys(M).length; }
   const kinds = {}; J.texts.forEach(t => { const k = classify(t.t); kinds[k] = (kinds[k] || 0) + 1; });
   /* 家具・器具の札（受付カウンター・テーブルなど）が区画の名前になった物は、名前が無いのと同じに見る（日本モウルド：事務室が「受付カウンター」になっていた） */
