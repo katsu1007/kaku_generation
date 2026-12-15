@@ -9,7 +9,7 @@
 import { analyze as analyzeFrame } from './frame.js';
 import { joinTexts, classify, equipment, titleInfo, sheetTitles, labelBoxes } from './text.js';
 
-export const VER = 11;   // 11：半角カナの家具の札（受付ｶｳﾝﾀｰ）も部屋名にしない。 10：家具の札は部屋名に使わない・「〜ルーム」も部屋名。 9：家具の札（受付カウンターなど）が名前になった区画にも部屋名を提案する。 8：文字の種類に建具（fitting）を足した（むぎ sw.72）。 7：「＜A案＞」のように括弧で囲んだ案の見出しも読む・図枠の中に案の見出しが1つなら名前に付けて案（alt）にする（提案図の図面）。   // 6：横に並んだ図（現況図｜改修プラン）も分ける（splitCols）。 5：表題欄の枠が無い図面でも、見出しのかたまりから工事名称などを読む（現場トイレ）。   // 4：左右の縦線が無い図枠（上下の横線だけ。0530）も図枠と見る。3：図の分け方（sheets）・工事名称のつなぎ方を足した。古い解析は開いた時に作り直す
+export const VER = 12;   // 12：「既設図面」「計画図面」など 〜図面 の見出しでも図を分ける（左右に並んだ改修前と後の図面・2026-12-15）。 11：半角カナの家具の札（受付ｶｳﾝﾀｰ）も部屋名にしない。 10：家具の札は部屋名に使わない・「〜ルーム」も部屋名。 9：家具の札（受付カウンターなど）が名前になった区画にも部屋名を提案する。 8：文字の種類に建具（fitting）を足した（むぎ sw.72）。 7：「＜A案＞」のように括弧で囲んだ案の見出しも読む・図枠の中に案の見出しが1つなら名前に付けて案（alt）にする（提案図の図面）。   // 6：横に並んだ図（現況図｜改修プラン）も分ける（splitCols）。 5：表題欄の枠が無い図面でも、見出しのかたまりから工事名称などを読む（現場トイレ）。   // 4：左右の縦線が無い図枠（上下の横線だけ。0530）も図枠と見る。3：図の分け方（sheets）・工事名称のつなぎ方を足した。古い解析は開いた時に作り直す
 
 /* 1つの図枠の中に、今の図と改修の案が段になって並ぶ図面（三井屋：左の縦の文字「現況図」「プラン③」「プラン⑤」）を段ごとの図に分ける。
  *   見出し：図枠の中（表・表題欄の外）の短い文字で、現況図・既存図・改修前／後・計画図・プラン○・○案 の形の物
@@ -17,7 +17,7 @@ export const VER = 11;   // 11：半角カナの家具の札（受付ｶｳﾝ�
  *   見出しが縦に2つ以上並ぶ（x が 1m 以内でそろい、y が 1m 以上離れる）時だけ分ける
  *   段の境目：上と下の見出しの間で、図の幅の6割以上ある横の長い線のうち一番上（段の見出しの帯の上の線）。無ければまん中
  *   出力：[{ box, title, kind, alt }]（alt：プラン③・A案のように、同じ所の案がいくつもある物） */
-const BAND_LABEL = /^(現況図?|既存図?|改修前図?|改修後図?|計画図?|改修図|改修プラン\s*[①-⑳0-9０-９A-Za-zＡ-Ｚ]*|改修案|プラン\s*[①-⑳0-9０-９A-Za-zＡ-Ｚ]*|[A-ZＡ-Ｚ]案|案\s*[①-⑳0-9０-９A-Za-zＡ-Ｚ]+)$/;
+const BAND_LABEL = /^((?:現況|既存|改修前|改修後|計画)(?:図面?)?|既設図面?|改修図面?|改修プラン\s*[①-⑳0-9０-９A-Za-zＡ-Ｚ]*|改修案|プラン\s*[①-⑳0-9０-９A-Za-zＡ-Ｚ]*|[A-ZＡ-Ｚ]案|案\s*[①-⑳0-9０-９A-Za-zＡ-Ｚ]+)$/;
 /* 見出しのまわりの括弧（＜A案＞・【プラン①】など）を取る */
 const unBracket = s => s.replace(/^[<＜〈《【\[(（]+/, '').replace(/[>＞〉》】\])）]+$/, '');
 export function splitBands(fb, texts = [], segs = [], skip = []) {
@@ -38,7 +38,7 @@ export function splitBands(fb, texts = [], segs = [], skip = []) {
     const ys = longH.map(s => s[1]).filter(y => y < hi - 0.05 && y > lo + 0.05).sort((p, q) => q - p);
     cuts.push(ys.length ? ys[0] : (hi + lo) / 2);
   }
-  const kindOf = (t) => /現況|既存|改修前/.test(t) ? 'now' : 'plan';
+  const kindOf = (t) => /現況|既存|既設|改修前/.test(t) ? 'now' : 'plan';
   return col.map((t, k) => ({ box: [fb[0], k + 1 < col.length ? cuts[k] : fb[1], fb[2], k ? cuts[k - 1] : fb[3]], title: t.s, kind: kindOf(t.s), alt: /プラン\s*\S|案/.test(t.s) }));
 }
 /* 横に並んだ図（現況図｜改修プラン）を分ける（むぎの設計 docs/from-muse-2026-11-23.md の3・縦の段の鏡写し）。
@@ -85,7 +85,7 @@ export function splitCols(fb, texts = [], segs = [], skip = []) {
   if (ext.some(e => !e || e[0] < 1 || e[1] < 1)) return null;
   const near = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.3;
   if (!ext.every(e => near(e[0], ext[0][0]) && near(e[1], ext[0][1]))) return null;
-  const kindOf = (t) => /現況|既存|改修前/.test(t) ? 'now' : 'plan';
+  const kindOf = (t) => /現況|既存|既設|改修前/.test(t) ? 'now' : 'plan';
   return row.map((t, k) => ({ box: boxes[k], title: t.s, kind: kindOf(t.s), alt: /プラン\s*\S|案/.test(t.s) && !/^改修プラン$/.test(t.s) }));
 }
 
