@@ -1,0 +1,72 @@
+/* 寸法線を見分けて、寸法線でふたをされた区画を外す（かつ「寸法線で区画ができてしまうバグを見直す」・2026-12-15）。画面に触らない。
+ * 寸法線：長さ 1m 以上の1本の線で、
+ *   ・線の中ほど（両端から1割より内側）・線から 0.6m 以内に、線の長さと同じ数字（3% か 3cm 以内。「3,190」「3190」の形）がある
+ *   ・両端に、線をまたぐ短い線（引き出し線・矢印の斜線。線と平行でない物）が 5cm 以内を通る
+ *   ・5〜40cm 横に平行な線が線の3割以上ない（壁の2本線ではない）
+ * 寸法線でふたをされた区画：まわりの2割以上が寸法線の辺で、その辺の外 30cm に、ほかの区画（200㎡ 以下・外の印の無い物）が無い。
+ *   広さ 1.5〜200㎡、手で囲んだ区画は見ない。
+ *   （建物の外壁と寸法線の間の帯・寸法線と詳細図の間の所。今までの dimFaces は数字が2つ以上並ぶ辺だけを見ていた） */
+const pip = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+const DIM = /^\d{1,3}(,\d{3})+$|^\d{3,5}$/;
+
+export function dimSegs(segs = [], texts = []) {
+  const T = (texts || []).map(t => { const s = String((t && t.t) || '').trim(); return { s, v: +s.replace(/,/g, '') / 1000, x: +t.x, y: +t.y }; })
+    .filter(t => DIM.test(t.s) && t.v >= 0.3 && isFinite(t.x) && isFinite(t.y));
+  if (!T.length) return [];
+  const C = 2, G = new Map();
+  for (const t of T) { const k = Math.floor(t.x / C) * 100003 + Math.floor(t.y / C); let a = G.get(k); if (!a) G.set(k, a = []); a.push(t); }
+  const cand = [];
+  segs.forEach((s, i) => { if (!s) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < 1) return;
+    const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L, mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, r = L / 2 + 1;
+    for (let gx = Math.floor((mx - r) / C); gx <= Math.floor((mx + r) / C); gx++) for (let gy = Math.floor((my - r) / C); gy <= Math.floor((my + r) / C); gy++) for (const t of G.get(gx * 100003 + gy) || []) {
+      if (Math.abs(t.v - L) > Math.max(0.03, L * 0.03)) continue;
+      const u = (t.x - s[0]) * ux + (t.y - s[1]) * uy, d = Math.abs((t.x - s[0]) * -uy + (t.y - s[1]) * ux);
+      if (d <= 0.6 && u >= L * 0.1 && u <= L * 0.9) { cand.push(i); return; } } });
+  if (!cand.length) return [];
+  /* 線の索引（両端と中点の 1m のマス） */
+  const SI = new Map();
+  segs.forEach((s, k) => { if (!s) return; for (const p of [[s[0], s[1]], [s[2], s[3]], [(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]]) { const key = Math.floor(p[0]) * 100003 + Math.floor(p[1]); let a = SI.get(key); if (!a) SI.set(key, a = new Set()); a.add(k); } });
+  const near = (x, y) => { const r = new Set(); for (let gx = Math.floor(x) - 1; gx <= Math.floor(x) + 1; gx++) for (let gy = Math.floor(y) - 1; gy <= Math.floor(y) + 1; gy++) for (const k of SI.get(gx * 100003 + gy) || []) r.add(k); return r; };
+  const out = [];
+  for (const i of cand) { const s = segs[i], L = Math.hypot(s[2] - s[0], s[3] - s[1]), ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L;
+    const endOk = (x, y) => { for (const k of near(x, y)) { if (k === i) continue; const q = segs[k], dx = q[2] - q[0], dy = q[3] - q[1], l = Math.hypot(dx, dy); if (l < 0.02) continue;
+      if (Math.abs((dx * ux + dy * uy) / l) > 0.9) continue;
+      const t = Math.max(0, Math.min(1, ((x - q[0]) * dx + (y - q[1]) * dy) / (l * l))); if (Math.hypot(q[0] + dx * t - x, q[1] + dy * t - y) <= 0.05) return true; } return false; };
+    if (!endOk(s[0], s[1]) || !endOk(s[2], s[3])) continue;
+    let w = 0;
+    for (const k of near((s[0] + s[2]) / 2, (s[1] + s[3]) / 2)) { if (k === i) continue; const q = segs[k];
+      const d1 = (q[0] - s[0]) * -uy + (q[1] - s[1]) * ux, d2 = (q[2] - s[0]) * -uy + (q[3] - s[1]) * ux; if (Math.abs(d1 - d2) > 0.02 || Math.abs(d1) < 0.05 || Math.abs(d1) > 0.4) continue;
+      const t1 = (q[0] - s[0]) * ux + (q[1] - s[1]) * uy, t2 = (q[2] - s[0]) * ux + (q[3] - s[1]) * uy; w += Math.max(0, Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2))); }
+    if (w >= L * 0.3) continue;
+    out.push(i); }
+  return out;
+}
+
+/* 返す物：寸法線でふたをされた区画の i の配列（off は外の印の付いた区画 { i: true }） */
+export function dimOutFaces({ faces = [], segs = [], texts = [], off = {}, minShare = 0.2 } = {}) {
+  const ids = dimSegs(segs, texts); if (!ids.length) return [];
+  const DS = ids.map(i => segs[i]);
+  const F = faces.filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
+  const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
+  const live = F.filter(g => !off[g.i] && g.area <= 200);
+  const faceAt = (x, y, skip) => live.some(g => { if (g === skip) return false; const b = bb.get(g); return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && pip(g.poly, x, y); });
+  const out = [];
+  for (const f of F) { if (off[f.i] || f.hand || f.area < 1.5 || f.area > 200) continue;
+    const P = f.poly, b0 = bb.get(f);
+    const ds = DS.filter(s => Math.max(s[0], s[2]) >= b0[0] - 0.05 && Math.min(s[0], s[2]) <= b0[2] + 0.05 && Math.max(s[1], s[3]) >= b0[1] - 0.05 && Math.min(s[1], s[3]) <= b0[3] + 0.05);
+    if (!ds.length) continue;
+    let per = 0, dl = 0;
+    for (let k = 0; k < P.length; k++) { const a = P[k], b = P[(k + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); per += L; if (L < 0.3) continue;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; let nx = -uy, ny = ux;
+      if (pip(P, (a[0] + b[0]) / 2 + nx * 0.05, (a[1] + b[1]) / 2 + ny * 0.05)) { nx = -nx; ny = -ny; }
+      let cov = 0;
+      for (const s of ds) { const d1 = (s[0] - a[0]) * nx + (s[1] - a[1]) * ny, d2 = (s[2] - a[0]) * nx + (s[3] - a[1]) * ny; if (Math.abs(d1) > 0.03 || Math.abs(d2) > 0.03) continue;
+        const t1 = (s[0] - a[0]) * ux + (s[1] - a[1]) * uy, t2 = (s[2] - a[0]) * ux + (s[3] - a[1]) * uy; cov += Math.max(0, Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2))); }
+      if (cov < L * 0.8) continue;
+      /* 辺の外 30cm（1/4・1/2・3/4 の所）にほかの区画があれば、部屋の中を通る寸法線なので数えない */
+      let other = 0; for (const q of [0.25, 0.5, 0.75]) if (faceAt(a[0] + (b[0] - a[0]) * q + nx * 0.3, a[1] + (b[1] - a[1]) * q + ny * 0.3, f)) other++;
+      if (other >= 2) continue;
+      dl += L; }
+    if (per > 0 && dl / per >= minShare) out.push(f.i); }
+  return out;
+}
