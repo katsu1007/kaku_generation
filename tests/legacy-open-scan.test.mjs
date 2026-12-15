@@ -38,3 +38,10 @@ test('端点の片方しかない区間は補正しない', () => {
   assert.equal(run.ty, 'g');
   assert.ok(run.a[0] > 3.04 && run.len < 1);
 });
+
+test('寸法補正で従来の自動控除対象を増やさない', () => {
+  const face = { i: 1, poly: [[0, 0.015], [4, 0.015], [4, 4], [0, 4]] };
+  const segs = [[0, 0, 1, 0], [1.65, 0, 4, 0], [4, 0, 4, 4], [4, 4, 0, 4], [0, 4, 0, 0]];
+  const [run] = scan([face], segs)[1];
+  assert.ok(run.len < 0.6 && run.a[0] > 1);
+});
