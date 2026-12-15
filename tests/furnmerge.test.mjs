@@ -23,6 +23,12 @@ assert.equal(r3.merged.length, 0, '部屋名が違えばまとめない');
 // 便器にかかる家具は使わない
 const r4 = mergeByFurniture({ faces, segs: [...walls, ...desk], clusters: [{ b: [2.6, 0.5, 3.4, 3.5] }], fixtures: [{ t: 'toilet', b: [2.8, 1, 3.2, 1.6] }] });
 assert.equal(r4.merged.length, 0, '便器にかかる家具ではまとめない');
+// 向かい合うドアの印がある（ドアで仕切られた別の部屋）ならまとめない
+const doorOpen = { 0: [{ ty: 'd', a: [2.6, 3.6], b: [2.6, 3.9], n: [1, 0], len: 0.3 }], 1: [{ ty: 'd', a: [2.8, 3.6], b: [2.8, 3.9], n: [-1, 0], len: 0.3 }] };
+const r5 = mergeByFurniture({ faces, open: doorOpen, segs: [...walls, ...desk], clusters: [{ b: [2.6, 0.5, 3.4, 3.5] }] });
+assert.equal(r5.merged.length, 0, 'ドアで仕切られた区画どうしはまとめない');
+const r6 = mergeByFurniture({ faces: faces.map(f => ({ ...f, area: 5 })), open: doorOpen, segs: [...walls, ...desk], clusters: [{ b: [2.6, 0.5, 3.4, 3.5] }] });
+assert.equal(r6.merged.length, 1, '8㎡ 未満の切れ端はドアの印があってもまとめる');
 
 // 引き出し：箱いっぱいの平行な線が 5本以上・間かく 15cm 以下
 const B = [0, 0, 0.6, 0.6];

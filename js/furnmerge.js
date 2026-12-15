@@ -5,7 +5,7 @@
  * 家具の線のかたまり（js/furndetect.js の候補）の外の四角の中を、家具ではない線（壁）を越えずにマス目でたどり、
  * 同じ家具の下でつながる区画をまとめる。家具の下のマス（どの区画にも入らない所）は床として広さに足す。
  * まとめない：便器・小便器・SK・浴槽にかかる家具（ブースの仕切りとくっつくため）、違う部屋名、どちらにも便器、階段、
- * ほかの区画をいくつも囲む区画（図枠の内側）・手で囲んだ区画・200㎡ を超える区画、まとめて 500㎡ 超。
+ * ほかの区画をいくつも囲む区画（図枠の内側）・ドアで仕切られた区画どうし・手で囲んだ区画・200㎡ を超える区画、まとめて 500㎡ 超。
  * 元の区画は split に覚えるので「細かい区画に分ける」で戻せる */
 import { polyUnion } from './openmerge.js';
 
@@ -66,12 +66,15 @@ export function mergeByFurniture({ faces, open = {}, segs = [], clusters = [], f
   /* まとめる組：家具の下でつながる区画どうし */
   const parent = new Map(F.map(f => [f, f])), find = f => { while (parent.get(f) !== f) f = parent.get(f); return f; };
   const nameOf = f => String(f.name || '').trim(), hasWc = f => toilets.some(c => pip(c[0], c[1], f.poly));
-  const info = new Map(F.map(f => [f, { names: new Set(nameOf(f) ? [nameOf(f)] : []), wc: hasWc(f), area: f.area }]));
+  /* ドア：両側の区画（どちらも 8㎡ 以上）に、向かい合うドアの印（50cm 以内・向きが逆）があれば、別の部屋としてまとめない（N2 の会議室と事務所。壁ぎわの複合機の下でつながって見えた） */
+  const doorsOf = f => (open[String(f.i)] || []).filter(r => r && r.ty === 'd' && Array.isArray(r.a) && Array.isArray(r.b) && Array.isArray(r.n)).map(r => ({ m: [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2], n: r.n }));
+  const doorBetween = (ga, gb) => ga.area >= 8 && gb.area >= 8 && ga.doors.some(a => gb.doors.some(b => a.n[0] * b.n[0] + a.n[1] * b.n[1] < -0.8 && Math.hypot(a.m[0] - b.m[0], a.m[1] - b.m[1]) < 0.5));
+  const info = new Map(F.map(f => [f, { names: new Set(nameOf(f) ? [nameOf(f)] : []), wc: hasWc(f), area: f.area, doors: doorsOf(f) }]));
   for (const L of linkSets) { const fs = [...L.faces].filter(f => !bad.has(f)); if (fs.length < 2 || fs.length !== L.faces.size) continue;
     for (let k = 1; k < fs.length; k++) { const A = find(fs[0]), B = find(fs[k]); if (A === B) continue;
       const ga = info.get(A), gb = info.get(B), names = new Set([...ga.names, ...gb.names]);
-      if (names.size >= 2 || (ga.wc && gb.wc) || ga.area + gb.area > maxSum) continue;
-      parent.set(B, A); info.set(A, { names, wc: ga.wc || gb.wc, area: ga.area + gb.area }); } }
+      if (names.size >= 2 || (ga.wc && gb.wc) || ga.area + gb.area > maxSum || doorBetween(ga, gb)) continue;
+      parent.set(B, A); info.set(A, { names, wc: ga.wc || gb.wc, area: ga.area + gb.area, doors: ga.doors.concat(gb.doors) }); } }
   /* 家具の形の区画だけでできた組（机の島）は、外の四角のすぐ外（10cm の帯）のマスの6割以上が同じ区画なら、その部屋に入れる
      （広い事務室でも。手で囲んだ区画・600㎡ を超える区画・部屋の名前がぶつかる時は入れない。壁ぎわの家具は壁の向こうを数えない程度の帯） */
   { const g0 = new Map(); F.forEach(f => { const r = find(f); if (!g0.has(r)) g0.set(r, []); g0.get(r).push(f); });
@@ -85,8 +88,8 @@ export function mergeByFurniture({ faces, open = {}, segs = [], clusters = [], f
       let top = null, tn = 0; cnt.forEach((v, f) => { if (v > tn) { tn = v; top = f; } });
       if (!top || tn < n * 0.6 || top.hand || top.area > 600 || (furnFace.has(top))) continue;
       const A = find(top), Bm = find(mem[0]); if (A === Bm) continue;
-      const ga = info.get(A), gb = info.get(Bm), names = new Set([...ga.names, ...gb.names]); if (names.size >= 2 || (ga.wc && gb.wc)) continue;
-      parent.set(Bm, A); info.set(A, { names, wc: ga.wc || gb.wc, area: ga.area + gb.area }); } }
+      const ga = info.get(A), gb = info.get(Bm), names = new Set([...ga.names, ...gb.names]); if (names.size >= 2 || (ga.wc && gb.wc) || doorBetween(ga, gb)) continue;
+      parent.set(Bm, A); info.set(A, { names, wc: ga.wc || gb.wc, area: ga.area + gb.area, doors: ga.doors.concat(gb.doors) }); } }
   const groups = new Map(); F.forEach(f => { const r = find(f); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(f); });
   /* 家具の下の床（どの家具の四角にも入る同じマスは1回だけ） */
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
