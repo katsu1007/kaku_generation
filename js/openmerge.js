@@ -92,6 +92,11 @@ export function traceCells(on, W, H, x0, y0, cs, rings = false) {
   return Q.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
 }
 
+/* まとめた区画・足した区画にも番号と真ん中を付ける（無いと画面に「区画undefined」と出て、名前と広さが見えなかった・2026-12-15）。
+ * まとめた区画は、元の区画の一番小さい番号を引き継ぐ。足した区画は、今ある一番大きい番号の次 */
+const ctrOf = P => { let x = 0, y = 0; P.forEach(q => { x += q[0]; y += q[1]; }); return { cx: Math.round(x / P.length * 1000) / 1000, cy: Math.round(y / P.length * 1000) / 1000 }; };
+const nextNo = (...L) => Math.max(0, ...L.flat().map(f => +(f && f.no) || 0)) + 1;
+
 export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null }) {
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
@@ -186,8 +191,9 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
     if (keep.length) op[String(i)] = keep;
     let peri = 0; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) peri += Math.hypot(poly[a][0] - poly[b][0], poly[a][1] - poly[b][1]);
     const ch = Math.max(...mem.map(f => +f.ch || 0));
-    const nf = { i, name: mem.map(nameOf).find(Boolean) || '', area: Math.round(mem.reduce((s, f) => s + f.area, 0) * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, merged: mem.map(f => f.i), openMerged: true };
+    const nf = { i, no: Math.min(...mem.map(f => +f.no || Infinity)), ...ctrOf(poly), name: mem.map(nameOf).find(Boolean) || '', area: Math.round(mem.reduce((s, f) => s + f.area, 0) * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, merged: mem.map(f => f.i), openMerged: true };
     if (ch > 0) nf.ch = ch;
+    if (!isFinite(nf.no)) nf.no = nextNo(faces, out);
     out.push(nf); merged.push({ i, from: mem.map(f => f.i) }); split[i] = { faces: mem, open: keepOpen };
   }
   if (!merged.length) return { faces, open, merged: [], split: {} };
@@ -265,7 +271,7 @@ export function doorRooms({ faces, rings = [], doors = [] }) {
     const poly = traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && keep[j * W + i] === 1, W, H, x0, y0, cs); if (!poly) continue;
     let peri = 0; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) peri += Math.hypot(poly[a][0] - poly[b][0], poly[a][1] - poly[b][1]);
     const o = hit[0], len = Math.hypot(o.e[0] - o.c[0], o.e[1] - o.c[1]);
-    add.push({ face: { i: next++, name: '', area: Math.round(area * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, filled: true, doorRoom: true },
+    add.push({ face: { i: next++, no: nextNo(F, []), ...ctrOf(poly), name: '', area: Math.round(area * 100) / 100, peri: Math.round(peri * 1000) / 1000, poly, filled: true, doorRoom: true },
       open: [{ ty: 'd', len: Math.round(len * 100) / 100, a: o.c.map(v => Math.round(v * 1000) / 1000), b: o.e.map(v => Math.round(v * 1000) / 1000), n: o.n.map(v => -Math.round(v * 1000) / 1000) }] });
     used.push(R); F.push(add[add.length - 1].face); bb.set(add[add.length - 1].face, [x0, y0, x1, y1]);
   }
@@ -324,4 +330,11 @@ export function fillPockets({ faces, segs = [], wraps = null, maxA = 4, minTouch
       const U = polyUnion([P, Q], 0.05); if (!U) continue; P = U; A += polyA(Q); n++; }
     if (P !== f.poly) map.set(f, { ...f, poly: P, area: Math.round(A * 100) / 100, pocket: true }); });
   return { faces: (faces || []).map(f => map.get(f) || f), n };
+}
+
+/* 前に読んだ図面（番号の無い区画が保存されている案件）用：番号・真ん中の無い区画に付ける。i の順に、今ある一番大きい番号の次から */
+export function ensureFaceNos(faces) {
+  const L = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
+  L.filter(f => f.cx == null || f.cy == null).forEach(f => Object.assign(f, ctrOf(f.poly)));
+  L.filter(f => f.no == null).sort((a, b) => a.i - b.i).forEach(f => { f.no = nextNo(L); });
 }

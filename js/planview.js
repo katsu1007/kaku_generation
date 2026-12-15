@@ -1,4 +1,5 @@
 import { floorPath } from './floor-shape.js';
+import { ensureFaceNos } from './openmerge.js';
 /* 図面の表示：線・区画を SVG で描く。指で動かす・2本指で拡大・ホイールで拡大。区画をタップすると onTap(区画番号) */
 const COLORS = ['#ff8a3d', '#3ccf8e', '#5ab7ff', '#f3c04f', '#c084fc', '#ff6b9a', '#8bd450', '#9aa7b8'];
 export const roomColor = n => COLORS[(n || 0) % COLORS.length];
@@ -194,6 +195,7 @@ export function planView(box, plan, opt = {}) {
       const s = sel.has(f.i);
       return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${s ? 'var(--accent)' : 'transparent'}" fill-opacity="${s ? 0.45 : 0}" stroke="${s ? 'var(--accent)' : 'none'}" stroke-width="${lw * 2.5}" style="cursor:pointer"/>`;
     }).join('');
+    ensureFaceNos(plan.faces);   // 番号の無い区画（前の版で読んだ図面）に番号を付ける
     svg.querySelector('.labels').innerHTML = plan.faces.map(f => {
       const o = owner.get(f.i), s = sel.has(f.i);
       if (o != null && !s && roomOf.has(f.i)) return '';   // 部屋にした区画は、部屋の名前を1つだけ出す（下の roomLabels）
