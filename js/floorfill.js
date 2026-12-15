@@ -228,6 +228,9 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
       const C = comps[c], G = ids.map(i => F.find(f => f.i === i));
       const rep = { ids: ids.slice(), escaped: C.edge };
       if (C.edge) { res.groups.push(rep); continue; }   /* 図の端に出た＝建物の外とつながった：何もしない */
+      /* 名前の無い 1㎡ 未満のかけらだけの組は、床をたどらない（部屋ではない所から床を作ると、後で広い区画にまとめる時にそこだけ抜ける。
+       * N2 の打合せコーナーのテーブルの間・2026-12-15） */
+      if (G.every(f => !f.name) && G.reduce((s, f) => s + (+f.area || 0), 0) < 1) { rep.skipped = 'sliver'; res.groups.push(rep); continue; }
       /* 床：たどったマスと、それに接する線のマス（壁の面まで） */
       const mask = new Uint8Array(W * H); C.cells.forEach(k => { mask[k] = 1; });
       C.cells.forEach(k => { const x = k % W; for (const k2 of [k - 1, k + 1, k - W, k + W]) { if (k2 < 0 || k2 >= W * H) continue; if ((k2 === k - 1 && x === 0) || (k2 === k + 1 && x === W - 1)) continue; if (g[k2] === 1 && !protectedBoxes[k2]) mask[k2] = 1; } });
