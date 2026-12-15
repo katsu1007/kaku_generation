@@ -55,9 +55,16 @@ export function wallGaps({ faces = [], segs = [], boxes = [], open = {}, exclude
     const X = x => Math.floor((x - w[0]) / cs), Y = y => Math.floor((y - w[1]) / cs);
     /* -2＝通れない線、-1＝空き、0 以上＝区画の番号（F の添え字） */
     const g = new Int32Array(W * H).fill(-1);
+    /* 区画のマス：行ごとに、輪の辺との交点を一度だけ出して数える（pip と同じ式・同じ比べ方なので結果は同じ。マスごとに pip を回すより速い） */
     F.forEach((o, n) => { const b = o.bb; if (b[2] < w[0] || b[0] > w[2] || b[3] < w[1] || b[1] > w[3]) return;
-      for (let y = Math.max(0, Y(b[1])); y <= Math.min(H - 1, Y(b[3])); y++) for (let x = Math.max(0, X(b[0])); x <= Math.min(W - 1, X(b[2])); x++) {
-        const k = y * W + x; if (g[k] >= 0) continue; if (pipRings(w[0] + (x + 0.5) * cs, w[1] + (y + 0.5) * cs, o.R)) g[k] = n; } });
+      const xa = Math.max(0, X(b[0])), xb = Math.min(W - 1, X(b[2]));
+      for (let y = Math.max(0, Y(b[1])); y <= Math.min(H - 1, Y(b[3])); y++) {
+        const py = w[1] + (y + 0.5) * cs, xs = [];
+        for (const P of o.R) for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], c = P[j]; if ((a[1] > py) !== (c[1] > py)) xs.push((c[0] - a[0]) * (py - a[1]) / (c[1] - a[1]) + a[0]); }
+        if (!xs.length) continue;
+        xs.sort((p, q) => p - q);
+        let m = 0;   /* m＝px 以下の交点の数（px < 交点 の数＝xs.length - m が奇数なら中） */
+        for (let x = xa; x <= xb; x++) { const k = y * W + x; const px = w[0] + (x + 0.5) * cs; while (m < xs.length && xs[m] <= px) m++; if (g[k] >= 0) continue; if ((xs.length - m) % 2 === 1) g[k] = n; } } });
     wall.forEach(s => { if (Math.max(s[0], s[2]) < w[0] || Math.min(s[0], s[2]) > w[2] || Math.max(s[1], s[3]) < w[1] || Math.min(s[1], s[3]) > w[3]) return;
       const L = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(L / (cs * 0.4)));
       for (let k = 0; k <= n; k++) { const x = X(s[0] + (s[2] - s[0]) * k / n), y = Y(s[1] + (s[3] - s[1]) * k / n); if (x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = -2; } });
@@ -75,7 +82,7 @@ export function wallGaps({ faces = [], segs = [], boxes = [], open = {}, exclude
     if (diag) probe.forEach(([px, py]) => { const x = X(px), y = Y(py); if (x >= 0 && y >= 0 && x < W && y < H) diag.push({ probe: [px, py], v: g[y * W + x], win: w.map(v => +v.toFixed(2)) }); });
     /* 箱から 50cm 以内のマス */
     const nearBox = (x, y) => boxes.some(b => x >= b[0] - 0.5 && x <= b[2] + 0.5 && y >= b[1] - 0.5 && y <= b[3] + 0.5);
-    const seen = new Uint8Array(W * H);
+    const seen = new Uint8Array(W * H); let boxMask = null;
     for (let k0 = 0; k0 < W * H; k0++) {
       if (g[k0] !== -1 || seen[k0]) continue;
       const cells = [k0]; seen[k0] = 1; let edge = false; const touch = new Set();
@@ -91,8 +98,10 @@ export function wallGaps({ faces = [], segs = [], boxes = [], open = {}, exclude
       let use = cells;
       if (true) {   // 箱の真下のマスだけ足す。箱の外の隙間（箱の裏・脇）は壁の中のことが多く、正解付きの図面で多すぎたので足さない（2026-12-11）
         /* 建物の外・読めていない所とつながる隙間：箱の真下のマスだけ（外へは広げない） */
-        const inBox = (x, y) => boxes.some(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
-        use = cells.filter(k => inBox(w[0] + (k % W + 0.5) * cs, w[1] + (((k / W) | 0) + 0.5) * cs));
+        if (!boxMask) { boxMask = new Uint8Array(W * H);   /* 箱の真下のマス（同じ比べ方で、範囲ごとに一度だけ出す） */
+          boxes.forEach(b => { for (let y = Math.max(0, Y(b[1]) - 1); y <= Math.min(H - 1, Y(b[3]) + 1); y++) { const cy = w[1] + (y + 0.5) * cs; if (!(cy >= b[1] && cy <= b[3])) continue;
+            for (let x = Math.max(0, X(b[0]) - 1); x <= Math.min(W - 1, X(b[2]) + 1); x++) { const cx = w[0] + (x + 0.5) * cs; if (cx >= b[0] && cx <= b[2]) boxMask[y * W + x] = 1; } } }); }
+        use = cells.filter(k => boxMask[k] === 1);
         if (!use.length) { why(edge ? 'edge' : 'big'); continue; }
         why(edge ? 'edgeBox' : 'bigBox');
       } else {
@@ -115,7 +124,8 @@ export function wallGaps({ faces = [], segs = [], boxes = [], open = {}, exclude
     const o = F[n], byW = new Map(); list.forEach(c => { if (!byW.has(c.w)) byW.set(c.w, { W: c.W, H: c.H, set: new Set() }); byW.get(c.w).set.add(c.k); });
     let area = 0; const rings = [];
     byW.forEach(({ W, H, set }, w) => { area += set.size * cs * cs;
-      traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && set.has(j * W + i), W, H, w[0], w[1], cs, true).forEach(P => rings.push(P.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]))); });
+      const M = new Uint8Array(W * H); let i0 = W, j0 = H, i1 = -1, j1 = -1; set.forEach(k => { M[k] = 1; const i = k % W, j = (k - i) / W; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; });
+      traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && M[j * W + i] === 1, W, H, w[0], w[1], cs, true, [i0, j0, i1, j1]).forEach(P => rings.push(P.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]))); });
     if (area < 0.01) return;
     out[o.f.i] = { basis: gapBasis(o.f), area: Math.round(area * 1000) / 1000, rings };
   });
