@@ -2068,7 +2068,7 @@ function stepRooms(ctx) {
   const draw = () => {
     /* 解析の作りを直した後に開いた図面は、覚えておいた文字・線から解析を作り直す（読み直さなくても図の分け方・工事名称が出る） */
     { const d = p.drawing; if (d && d.plan && d.analysis && d.src2 && d.analysis.ver !== R2VER) { try {
-      const mk = (faces, shapes) => analyzeFrame({ segs: d.src2.segs.length ? d.src2.segs : d.plan.segs, faces, texts: d.src2.texts, fixtures: d.fixtures || [], doors: d.src2.doors || [], shapes });
+      const mk = (faces, shapes) => analyzeFrame({ segs: d.src2.segs.length ? d.src2.segs : d.plan.segs, faces, texts: d.src2.texts, fixtures: d.fixtures || [], doors: d.src2.doors || [], shapes, late: true });
       if (d.reader === 'v2' && d.v1) { d.analysis = mk(d.plan.faces, true); d.v1.analysis = mk(d.v1.faces, false); }
       else { d.analysis = mk(d.plan.faces, false); if (d.v2 && d.v2.faces) d.v2.analysis = mk(d.v2.faces, true); }
       touch(p); rebaseUndo(p); } catch (e) { console.warn('解析を作り直せませんでした', e); } } }   // 自動で直しただけなので、元に戻すの控えには積まない
@@ -2460,6 +2460,17 @@ function stepRooms(ctx) {
           const D = dimFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [] }).filter(i => !O.includes(i));
           if (O.length || D.length) { const off = { ...(p.drawing.faceOff || {}) }; O.concat(D).forEach(i => { off[i] = true; }); p.drawing.faceOff = off; }
         } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
+        /* 表題欄・表のマスは、区画の形が線に沿った後（上の段）でないと四角いマスと見分けられないことがある（図枠の無い図面の表題欄・2026-12-15）。
+         * 最後の区画でもう一度見て、まだ印の無い区画に「表題欄・表」の除外の印だけ足す（ほかの印・名前・ゾーンは変えない） */
+        if (cad && p.drawing.analysis && p.drawing.plan && p.drawing.plan.faces) { try {
+          const A2 = analyzeFrame({ segs: res.longSegs && res.longSegs.length ? res.longSegs : res.plan.segs, faces: p.drawing.plan.faces, texts: res.texts || [], fixtures: allFixtures, doors: res.doorList || [], late: true });
+          const A = p.drawing.analysis, M = A.marks || (A.marks = {}), ids = new Set(p.drawing.plan.faces.map(f => String(f.i)));
+          const add = Object.entries(A2.marks || {}).filter(([i, m]) => m && m.s === 'out' && (m.type === 'title' || m.type === 'table') && ids.has(i) && !M[i] && !(p.drawing.faceOff || {})[i]);
+          if (add.length) { add.forEach(([i, m]) => { M[i] = m; });
+            const used = new Set(add.map(([, m]) => m.why));
+            (A2.regions || []).filter(r => (r.type === 'title' || r.type === 'table') && !(A.regions || []).some(o => o.type === r.type && JSON.stringify(o.box) === JSON.stringify(r.box))).forEach(r => { (A.regions || (A.regions = [])).push(r); });
+            if (A.stats) A.stats.out = (A.stats.out || 0) + add.length; }
+        } catch (e2) { console.warn('表題欄・表の見直しに失敗', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
          * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、
