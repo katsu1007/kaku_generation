@@ -56,8 +56,12 @@ export function overlapArea(A, B) {
       const p = R[i], q = R[(i + 1) % R.length];
       const dx = q[0] - p[0], dy = q[1] - p[1];
       const ts = [0, 1];
+      /* 速くするため：外の四角が離れている辺どうしは交わらないので測らない（交わる所の値は前と同じ。並べ直すので順も関係ない） */
+      const mg = 1e-6 + 1e-8 * (Math.abs(dx) + Math.abs(dy)), px0 = Math.min(p[0], q[0]) - mg, px1 = Math.max(p[0], q[0]) + mg, py0 = Math.min(p[1], q[1]) - mg, py1 = Math.max(p[1], q[1]) + mg;
       for (let k = 0; k < S.length; k++) {
         const r = S[k], g = S[(k + 1) % S.length];
+        const eg = 1e-8 * (Math.abs(g[0] - r[0]) + Math.abs(g[1] - r[1]));
+        if (Math.max(r[0], g[0]) + eg < px0 || Math.min(r[0], g[0]) - eg > px1 || Math.max(r[1], g[1]) + eg < py0 || Math.min(r[1], g[1]) - eg > py1) continue;
         const ex = g[0] - r[0], ey = g[1] - r[1];
         const den = dx * ey - dy * ex; if (Math.abs(den) < 1e-15) continue;
         const rx = r[0] - p[0], ry = r[1] - p[1];
@@ -318,6 +322,29 @@ export function supplementFaces({ segs = [], faces = [], fixtures = [], texts = 
     return Math.max(0, ov);
   };
 
+  /* 速くするため、軽い 3.5)（根拠の点）を先に行う。どれも輪ごとの絞り込みなので、順を変えても残る輪は同じ */
+  /* 3.5) 根拠のある輪だけ残す。根拠の点は roomjudge と同じ定義：
+   * 器具の中心、部屋名として分類できる文字（会社名スタンプは除く）、ドアの中心と先端。
+   * 「中にある」場合だけを根拠にする（縁から 0.5m 以内の近さは入れない）。
+   * 近さまで入れると、既に取れている図面で、洗面台の近くの階段・シャフトのような
+   * 付属の囲みまで補足に上がってしまう（実測：ジェイテクトで 3 件）。近さの根拠は、
+   * 残った輪を見分ける時（roomjudge の 3・4 段目）に今まで通り効く */
+  {
+    const pts = [];
+    (fixtures || []).forEach(f => { if (f && f.b) pts.push([(f.b[0] + f.b[2]) / 2, (f.b[1] + f.b[3]) / 2]); });
+    (doors || []).forEach(d => { if (!d) return; if (d.c) pts.push(d.c); if (d.m) pts.push(d.m); });
+    if (texts && texts.length) {
+      const joined = joinTexts(texts.map(t => t && { t: t.t != null ? t.t : t.s, x: +t.x, y: +t.y }).filter(Boolean)).texts;
+      for (const t of joined) {
+        if (classify(t.t) !== 'room' || t.t === '事務所棟' || /一級建築士|建築士事務所/.test(t.t)) continue;
+        pts.push([t.x, t.y]);
+      }
+    }
+    rings = rings.filter(r => pts.some(([px, py]) =>
+      px >= r.box[0] && px <= r.box[2] && py >= r.box[1] && py <= r.box[3] && pipPt([px, py], r.poly)));
+    if (!rings.length) return [];
+  }
+
   /* 2) 表・ラベル帯の中の輪は、見分けの対象にしない（除外して残す） */
   const rectPoly = b => [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
   rings = rings.filter(r => {
@@ -358,28 +385,6 @@ export function supplementFaces({ segs = [], faces = [], fixtures = [], texts = 
     return homeless.some(([x, y]) => x >= r.box[0] && x <= r.box[2] && y >= r.box[1] && y <= r.box[3] && pipPt([x, y], r.poly));
   });
   if (!rings.length) return [];
-
-  /* 3.5) 根拠のある輪だけ残す。根拠の点は roomjudge と同じ定義：
-   * 器具の中心、部屋名として分類できる文字（会社名スタンプは除く）、ドアの中心と先端。
-   * 「中にある」場合だけを根拠にする（縁から 0.5m 以内の近さは入れない）。
-   * 近さまで入れると、既に取れている図面で、洗面台の近くの階段・シャフトのような
-   * 付属の囲みまで補足に上がってしまう（実測：ジェイテクトで 3 件）。近さの根拠は、
-   * 残った輪を見分ける時（roomjudge の 3・4 段目）に今まで通り効く */
-  {
-    const pts = [];
-    (fixtures || []).forEach(f => { if (f && f.b) pts.push([(f.b[0] + f.b[2]) / 2, (f.b[1] + f.b[3]) / 2]); });
-    (doors || []).forEach(d => { if (!d) return; if (d.c) pts.push(d.c); if (d.m) pts.push(d.m); });
-    if (texts && texts.length) {
-      const joined = joinTexts(texts.map(t => t && { t: t.t != null ? t.t : t.s, x: +t.x, y: +t.y }).filter(Boolean)).texts;
-      for (const t of joined) {
-        if (classify(t.t) !== 'room' || t.t === '事務所棟' || /一級建築士|建築士事務所/.test(t.t)) continue;
-        pts.push([t.x, t.y]);
-      }
-    }
-    rings = rings.filter(r => pts.some(([px, py]) =>
-      px >= r.box[0] && px <= r.box[2] && py >= r.box[1] && py <= r.box[3] && pipPt([px, py], r.poly)));
-    if (!rings.length) return [];
-  }
 
   /* 4) 補足どうしの重なりは小さい方を残す（内側の輪が本命） */
   /* 輪どうしの重なりも実形（穴引き）で測る */

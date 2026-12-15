@@ -1477,7 +1477,10 @@ function KF_build(ents,P,fac,roles){roles=roles||{};const m=1/1000;
     /* 器具の外形（3.6m以下）の内側に離れて入っているまとまり（鉢など）は、その器具に入れる */
     const bbx=g=>g.reduce((b,o)=>[Math.min(b[0],o.b[0]),Math.min(b[1],o.b[1]),Math.max(b[2],o.b[2]),Math.max(b[3],o.b[3])],[Infinity,Infinity,-Infinity,-Infinity]);
     let GS=Object.values(G).map(g=>({g,b:bbx(g)}));GS.sort((p,q)=>(q.b[2]-q.b[0])*(q.b[3]-q.b[1])-(p.b[2]-p.b[0])*(p.b[3]-p.b[1]));
-    for(let i=GS.length-1;i>=0;i--){const a=GS[i].b;const k=GS.findIndex((o,j)=>j<i&&o.g[0].ly===GS[i].g[0].ly&&Math.max(o.b[2]-o.b[0],o.b[3]-o.b[1])<=3.6&&o.b[0]<=a[0]&&o.b[1]<=a[1]&&o.b[2]>=a[2]&&o.b[3]>=a[3]);if(k>=0){GS[k].g.push(...GS[i].g);GS.splice(i,1)}}
+    /* 速くするため：入れ先になれる物（3.6m以下）を 1m のマスに入れ、左下の角のマスにある物だけ見る。i より前の並びは途中で変わらないので、元の一番前の物と同じ（結果は前と同じ） */
+    {const cg=new Map(),ly0=GS.map(o=>o.g[0].ly);GS.forEach((o,j)=>{if(!(Math.max(o.b[2]-o.b[0],o.b[3]-o.b[1])<=3.6))return;for(let x=Math.floor(o.b[0]);x<=Math.floor(o.b[2]);x++)for(let y=Math.floor(o.b[1]);y<=Math.floor(o.b[3]);y++){const kk=x+':'+y;let L=cg.get(kk);if(!L)cg.set(kk,L=[]);L.push(j)}});
+    const dst=GS.map((_,i)=>{const a=GS[i].b,L=cg.get(Math.floor(a[0])+':'+Math.floor(a[1]));if(!L)return -1;for(const j of L){if(j>=i)break;const o=GS[j];if(ly0[j]===ly0[i]&&o.b[0]<=a[0]&&o.b[1]<=a[1]&&o.b[2]>=a[2]&&o.b[3]>=a[3])return j}return -1});
+    for(let i=GS.length-1;i>=0;i--){const k=dst[i];if(k>=0){GS[k].g.push(...GS[i].g);GS.splice(i,1)}}}
     const mk=g=>{let b=[Infinity,Infinity,-Infinity,-Infinity],cv=0,circ=0,burn=0;g.forEach(o=>{if(o.circ&&o.r>=.05&&o.r<=.14)burn++;b=[Math.min(b[0],o.b[0]),Math.min(b[1],o.b[1]),Math.max(b[2],o.b[2]),Math.max(b[3],o.b[3])];cv+=o.cv;circ+=o.circ});
       /* 曲線の無い器具（四角と多角形だけで描いた衛生器具）：衛生・設備の層にあって、中に別の形（槽・ボウル）を抱えている物だけ候補にする */
       const rect=!cv&&KF_SAN.test(g[0].ly||'')&&g.length>=2,rb=rect?KF_rbowls(g):0;if(rect){burn=g.filter(o=>o.cl&&Math.abs((o.b[2]-o.b[0])-(o.b[3]-o.b[1]))<.03&&(o.b[2]-o.b[0])>=.12&&(o.b[2]-o.b[0])<=.3).length}
@@ -1623,9 +1626,21 @@ function KF_lines(P){if(P._kfl)return P._kfl;const G={};P.segs.forEach(s=>{const
   return P._kfl=out}
 function KF_wallAt(b,side,P,maxd,x){return KF_wallAt1(b,side,P,maxd,x&&x.t==='sink')}
 function KF_wallAt1(b,side,P,maxd,strict){const [nx,ny]=KF_SIDES[side],hor=!!ny;const pos=hor?(ny>0?b[3]:b[1]):(nx>0?b[2]:b[0]);const lo=hor?b[0]:b[1],hi=hor?b[2]:b[3];let best=null;
-  const L=KF_lines(P);L.forEach(l=>{if(l.h!==hor)return;const ov=Math.min(hi,l.z)-Math.max(lo,l.a);if(ov<(hi-lo)*.3)return;const d=(l.at-pos)*(hor?ny:nx);if(d<-.03||d>maxd)return;
+  const L=KF_lines(P),X=KF_linesIx(L),sg=hor?ny:nx;
+  /* 速くするため：線を向きごとに位置（at）で並べた索引から、距離の条件に入る線だけを、元の順のまま見る（結果は前と同じ） */
+  const A=hor?X.h:X.v,lo2=sg>0?pos-.03-1e-6:pos-maxd-1e-6,hi2=sg>0?pos+maxd+1e-6:pos+.03+1e-6;let k0=0,k1=A.length;
+  while(k0<k1){const m=(k0+k1)>>1;if(L[A[m]].at<lo2)k0=m+1;else k1=m}
+  const C=[];for(let k=k0;k<A.length&&L[A[k]].at<=hi2;k++)C.push(A[k]);C.sort((a,b)=>a-b);
+  C.forEach(j=>{const l=L[j];if(l.h!==hor)return;const ov=Math.min(hi,l.z)-Math.max(lo,l.a);if(ov<(hi-lo)*.3)return;const d=(l.at-pos)*(hor?ny:nx);if(d<-.03||d>maxd)return;
     /* 壁の線：器具より十分長いか、壁の厚みぶん離れた平行な線（壁のもう片面）がある */
-    if(l.z-l.a<.6)return;if((strict||l.z-l.a<hi-lo+.15)&&!L.some(m=>m!==l&&m.h===hor&&Math.abs(m.at-l.at)>=.04&&Math.abs(m.at-l.at)<=.32&&Math.min(l.z,m.z)-Math.max(l.a,m.a)>=(l.z-l.a)*.5))return;if(!best||d<best.d-.02||(Math.abs(d-best.d)<=.02&&l.z-l.a>best.len))best={d,at:l.at,len:l.z-l.a}});return best}
+    if(l.z-l.a<.6)return;if((strict||l.z-l.a<hi-lo+.15)&&!KF_pair(L,X,l))return;if(!best||d<best.d-.02||(Math.abs(d-best.d)<=.02&&l.z-l.a>best.len))best={d,at:l.at,len:l.z-l.a}});return best}
+/* KF_lines の線を、向きごとに位置の順に並べた番号の索引（線の配列に覚える） */
+function KF_linesIx(L){if(L._ix)return L._ix;const h=[],v=[];L.forEach((l,i)=>(l.h?h:v).push(i));const by=(a,b)=>L[a].at-L[b].at||a-b;h.sort(by);v.sort(by);return L._ix={h,v,pr:new Map()}}
+/* 壁の厚みぶん離れた平行な線（壁のもう片面）があるか。線ごとに覚える（前の L.some と同じ条件） */
+function KF_pair(L,X,l){if(X.pr.has(l))return X.pr.get(l);const A=l.h?X.h:X.v,lo=l.at-.32-1e-6;let k0=0,k1=A.length;
+  while(k0<k1){const m=(k0+k1)>>1;if(L[A[m]].at<lo)k0=m+1;else k1=m}
+  let r=false;for(let k=k0;k<A.length&&L[A[k]].at<=l.at+.32+1e-6;k++){const m=L[A[k]];if(m!==l&&m.h===l.h&&Math.abs(m.at-l.at)>=.04&&Math.abs(m.at-l.at)<=.32&&Math.min(l.z,m.z)-Math.max(l.a,m.a)>=(l.z-l.a)*.5){r=true;break}}
+  X.pr.set(l,r);return r}
 function KF_cands(t,b){const w=b[2]-b[0],h=b[3]-b[1],tall=h>=w;if(t==='toilet')return tall?['N','S']:['E','W'];if(t==='counter'||t==='kitchen'||t==='bath')return tall?['E','W']:['N','S'];return['N','S','E','W']}
 function KF_orient(x,P){if(x.L)return;let best=null;KF_cands(x.t,x.b).forEach(sd=>{const w=KF_wallAt(x.b,sd,P,.35,x);if(w&&(!best||w.d<best.w.d-.02||(Math.abs(w.d-best.w.d)<=.02&&(w.len||0)>(best.w.len||0))))best={sd,w}});  /* 両側とも同じくらい近い時は、長く続く壁の方 */x.back=best?best.sd:null;x.bd=best?Math.round(best.w.d*1000)/1000:null;x.side=x.side||KF_freeSide(x,P)}
 /* 便器の横のコンセントは、壁が長く続く側（仕切りから遠い側）にする */

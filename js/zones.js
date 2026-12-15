@@ -112,13 +112,14 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
   /* 1) 線を端点の近さで集まりに分け、家具サイズの集まりを壁から外す */
   const uf = new Int32Array(segs.length).map((_, i) => i);
   const find = x => uf[x] === x ? x : (uf[x] = find(uf[x]));
+  /* マスは x の番号 → y の番号 → 線の番号（文字のキーを作らない分だけ速い。入る順・中身は前と同じ） */
   const grid = new Map();
-  const gk = (x, y) => `${Math.round(x / 0.045)},${Math.round(y / 0.045)}`;
-  segs.forEach((s, i) => { for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) { const k = gk(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } });
+  const cellAt = (ax, ay) => { const m = grid.get(ax); return m ? m.get(ay) : undefined; };
+  segs.forEach((s, i) => { for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) { const ax = Math.round(x / 0.045) + 0, ay = Math.round(y / 0.045) + 0; let m = grid.get(ax); if (!m) grid.set(ax, m = new Map()); let a = m.get(ay); if (!a) m.set(ay, a = []); a.push(i); } });
   segs.forEach((s, i) => {
     for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) {
       const ax = Math.round(x / 0.045), ay = Math.round(y / 0.045);
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of grid.get(`${ax + a},${ay + b}`) || []) {
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of cellAt(ax + a + 0, ay + b + 0) || []) {
         if (j <= i) continue; const t = segs[j];
         const d = Math.min(Math.hypot(s[0] - t[0], s[1] - t[1]), Math.hypot(s[0] - t[2], s[1] - t[3]), Math.hypot(s[2] - t[0], s[3] - t[1]), Math.hypot(s[2] - t[2], s[3] - t[3]));
         if (d <= 0.045) { const ri = find(i), rj = find(j); if (ri !== rj) uf[rj] = ri; }

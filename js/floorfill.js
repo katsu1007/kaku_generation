@@ -127,6 +127,9 @@ function bridge(outer, holes) {
  * 戻り：{ faces, open, split, merged：新しい区画の i、groups：まとめごとの報告 } */
 export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs = 0.03, clusters = null } = {}) {
   const res = { faces, open, split: {}, merged: [], groups: [] };
+  /* 速くするため：外の四角の外の点は、多角形の中に入らない（pip と同じ答え）。四角は多角形ごとに覚える（この呼び出しの間だけ） */
+  const bbM = new Map();
+  const pipB = (x, y, P) => { let b = bbM.get(P); if (!b) { b = bbOf(P); bbM.set(P, b); } if (x < b[0] - 1e-9 || x > b[2] + 1e-9 || y < b[1] - 1e-9 || y > b[3] + 1e-9) return false; return pip(x, y, P); };
   const F = faces.filter(f => f && f.poly && f.poly.length >= 3 && Number.isInteger(f.i));
   if (!F.length || !segs.length) return res;
   const wet = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]);
@@ -143,9 +146,12 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
   segs.forEach((s, i) => { if (sure.some(b => inB(s, b))) furn[i] = 1; });
   /* 島の中の線。ただし、島の外へのびる長い線（1.5m 以上・壁）に端が 3cm 以内で付く線（壁の小口・袖壁）は家具にしない */
   const longOut = segs.filter(s => Math.hypot(s[2] - s[0], s[3] - s[1]) >= 1.5);
+  /* 速くするため：線の外の四角から 3.1cm より離れた点は、線からも 3cm より離れている（結果は同じ） */
+  const loB = longOut.map(t => [Math.min(t[0], t[2]) - 0.031, Math.min(t[1], t[3]) - 0.031, Math.max(t[0], t[2]) + 0.031, Math.max(t[1], t[3]) + 0.031]);
+  const nearT = (x, y, j) => x >= loB[j][0] && x <= loB[j][2] && y >= loB[j][1] && y <= loB[j][3];
   const dS = (x, y, t) => { const dx = t[2] - t[0], dy = t[3] - t[1], l2 = dx * dx + dy * dy; let u = l2 ? ((x - t[0]) * dx + (y - t[1]) * dy) / l2 : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - t[0] - u * dx, y - t[1] - u * dy); };
   segs.forEach((s, i) => { if (furn[i]) return; const o = isl.find(o => inB(s, o.b)); if (!o) return;
-    const wallT = longOut.some(t => !inB(t, o.b) && (dS(s[0], s[1], t) <= 0.03 || dS(s[2], s[3], t) <= 0.03)); if (!wallT) furn[i] = 2; });
+    const wallT = longOut.some((t, j) => (nearT(s[0], s[1], j) || nearT(s[2], s[3], j)) && !inB(t, o.b) && (dS(s[0], s[1], t) <= 0.03 || dS(s[2], s[3], t) <= 0.03)); if (!wallT) furn[i] = 2; });
   /* 壁に付いた箱の線は外さない（箱の下は足さない） */
   segs.forEach((s, i) => { if (furn[i] && wb.some(o => inB(s, o.b, 0.02))) furn[i] = 0; });
   /* ふさぐ開口：扉はいつも。扉の無い開口は、どちらの端も家具の線から 6cm より離れている物 */
@@ -228,7 +234,7 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
       /* 前の輪郭の中は、壁に付いた箱の下（床か決められない所）を除いて床のまま残す。家具の線で囲まれてたどれない所（カウンター前の椅子など）を減らさない */
       { let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity; G.forEach(f => f.poly.forEach(p => { bx0 = Math.min(bx0, p[0]); by0 = Math.min(by0, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); }));
         for (let yy = Math.max(0, Y(by0)); yy <= Math.min(H - 1, Y(by1)); yy++) for (let xx = Math.max(0, X(bx0)); xx <= Math.min(W - 1, X(bx1)); xx++) { const k = yy * W + xx; if (mask[k] || protectedBoxes[k]) continue;
-          const x = ox + (xx + 0.5) * cs, y = oy + (yy + 0.5) * cs; if (wb.some(o => x >= o.b[0] && x <= o.b[2] && y >= o.b[1] && y <= o.b[3])) continue; if (G.some(f => pip(x, y, f.poly))) mask[k] = 1; } }
+          const x = ox + (xx + 0.5) * cs, y = oy + (yy + 0.5) * cs; if (wb.some(o => x >= o.b[0] && x <= o.b[2] && y >= o.b[1] && y <= o.b[3])) continue; if (G.some(f => pipB(x, y, f.poly))) mask[k] = 1; } }
       const loops = loopsOf(mask, W, H, ox, oy, cs); if (!loops.length) continue;
       const outer = loops.reduce((m, l) => Math.abs(l.a) > Math.abs(m.a) ? l : m, loops[0]);
       /* 中の穴：器具（水まわり）か壁に付いた箱が入る穴だけ穴のまま。ほかの穴（机・棚の線で囲まれた所）は、前と同じく床に入れる（囲まれた所も床にする） */
@@ -239,9 +245,9 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
       const HP = holes.map(h => sArea(h.P) > 0 ? h.P.slice().reverse() : h.P);
       const area = pArea(P) - HP.reduce((s, h) => s + pArea(h), 0);
       /* 前の輪郭との差（マスで数える）：増えた所＝新しい床で前の輪郭の外、減った所＝前の輪郭の中で新しい床の外 */
-      let inc = 0, dec = 0; const oldIn = (x, y) => G.some(f => pip(x, y, f.poly));
+      let inc = 0, dec = 0; const oldIn = (x, y) => G.some(f => pipB(x, y, f.poly));
       /* 床に入れた穴をマスにも塗る（輪郭と同じ所を数える） */
-      if (filled.length) for (let k = 0; k < W * H; k++) { if (mask[k]) continue; const x = ox + ((k % W) + 0.5) * cs, y = oy + (((k / W) | 0) + 0.5) * cs; if (filled.some(h => pip(x, y, h.P)) && !holes.some(h => pip(x, y, h.P))) mask[k] = 2; }
+      if (filled.length) for (let k = 0; k < W * H; k++) { if (mask[k]) continue; const x = ox + ((k % W) + 0.5) * cs, y = oy + (((k / W) | 0) + 0.5) * cs; if (filled.some(h => pipB(x, y, h.P)) && !holes.some(h => pipB(x, y, h.P))) mask[k] = 2; }
       /* 家具のそば（家具の線から 50cm 以内）で増えた所 */
       if (!B.fz) { B.fz = new Uint8Array(W * H); const R = Math.ceil(0.5 / cs); segs.forEach((s, i) => { if (!furn[i]) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(L / cs));
           for (let k = 0; k <= n; k++) { const x = X(s[0] + (s[2] - s[0]) * k / n), y = Y(s[1] + (s[3] - s[1]) * k / n); if (x < 0 || y < 0 || x >= W || y >= H || B.fz[y * W + x] === 2) continue; B.fz[y * W + x] = 2; } });
