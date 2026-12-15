@@ -18,6 +18,7 @@ import { floorFill } from './floorfill.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
 import { dimOutFaces, innerDimSegs } from './dimline.js';
+import { absorbIslands } from './islands.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2455,6 +2456,11 @@ function stepRooms(ctx) {
           const sg = p.drawing.plan.segs || [];
           const S = snapFaces(p.drawing.plan.faces, sg); if (S.n) { p.drawing.plan = { ...p.drawing.plan, faces: S.faces }; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('区画の形を線に沿わせられませんでした', e2); } }
+        /* 机の島の中の細かい区画を、まわりの部屋（事務所など）にまとめる。家具の下も床にする（js/islands.js・2026-12-15）。元は split に覚える */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const AI = absorbIslands({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, fixtures: allFixtures || [] });
+          if (AI.merged.length) { p.drawing.plan = { ...p.drawing.plan, faces: AI.faces, split: { ...(p.drawing.plan.split || {}), ...AI.split } }; p.drawing.open = AI.open; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('机の島の区画をまとめられませんでした', e2); } }
         /* 建物の外の区画（図枠の内側の大きい区画・外壁の外の帯）を「区画ではない」にする（js/outside.js。かつ「外も区画になってるのやめたい」）。
          * 名前・器具・ドアのある区画はしない。人が「元に戻す」で戻せる */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
