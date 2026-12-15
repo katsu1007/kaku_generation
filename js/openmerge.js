@@ -56,10 +56,11 @@ export function polyUnion(polys, gap = 0.3) {
 }
 
 /* マス（on(i,j) が真のマス）の外まわりをなぞって形にする（外まわりの輪が2つ以上なら null） */
-export function traceCells(on, W, H, x0, y0, cs, rings = false) {
-  /* ふちの辺を集めて輪にする（左手に中） */
+export function traceCells(on, W, H, x0, y0, cs, rings = false, bb = null) {
+  /* ふちの辺を集めて輪にする（左手に中）。bb＝[i0,j0,i1,j1]：中のマスがある範囲（渡すと、その範囲だけ見る。結果は同じで速い） */
   const nxt = new Map(), key = (i, j) => i * 65536 + j;
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { if (!on(i, j)) continue;
+  const ja = bb ? Math.max(0, bb[1]) : 0, jb = bb ? Math.min(H - 1, bb[3]) : H - 1, ia = bb ? Math.max(0, bb[0]) : 0, ib = bb ? Math.min(W - 1, bb[2]) : W - 1;
+  for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) { if (!on(i, j)) continue;
     if (!on(i, j - 1)) nxt.set(key(i, j), key(i + 1, j));
     if (!on(i + 1, j)) nxt.set(key(i + 1, j) + 0.5, key(i + 1, j + 1));
     if (!on(i, j + 1)) nxt.set(key(i + 1, j + 1) + 0.25, key(i, j + 1));
@@ -326,7 +327,8 @@ export function fillPockets({ faces, segs = [], wraps = null, maxA = 4, minTouch
   if (!add.size) return { faces, n: 0 };
   let n = 0; const map = new Map();
   add.forEach((list, k) => { const f = F[k]; let P = f.poly, A = +f.area || 0;
-    for (const inC of list) { const Q = traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && inC.has(j * W + i), W, H, x0, y0, cs); if (!Q) continue;
+    for (const inC of list) { let i0 = W, j0 = H, i1 = -1, j1 = -1; for (const c of inC) { const ci = c % W, cj = (c - ci) / W; if (ci < i0) i0 = ci; if (ci > i1) i1 = ci; if (cj < j0) j0 = cj; if (cj > j1) j1 = cj; }
+      const Q = traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && inC.has(j * W + i), W, H, x0, y0, cs, false, [i0, j0, i1, j1]); if (!Q) continue;
       const U = polyUnion([P, Q], 0.05); if (!U) continue; P = U; A += polyA(Q); n++; }
     if (P !== f.poly) map.set(f, { ...f, poly: P, area: Math.round(A * 100) / 100, pocket: true }); });
   return { faces: (faces || []).map(f => map.get(f) || f), n };
