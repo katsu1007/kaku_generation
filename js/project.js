@@ -17,7 +17,7 @@ import { mergeByFurniture } from './furnmerge.js';
 import { floorFill } from './floorfill.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
-import { dimOutFaces } from './dimline.js';
+import { dimOutFaces, innerDimSegs } from './dimline.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2297,7 +2297,10 @@ function stepRooms(ctx) {
             if (B.merged.length) { res.plan = { ...res.plan, faces: B.faces, split: { ...(res.plan.split || {}), ...B.split } }; res.open = B.open; }
           } catch (e2) { console.warn('部屋の中の箱をまとめられませんでした', e2); }
           /* 壁の線が無い境目で割れた区画をまとめる（机の列で割れた事務室など。js/openmerge.js）。元は split に覚える */
-          try { const O = mergeOpen({ faces: res.plan.faces, open: res.open || {}, segs: res.plan.segs || [], doors: res.doorList || [], fixtures: res.fixtures || [], texts: res.texts || [] });
+          try { let segsM = res.plan.segs || [];
+            /* 部屋の中を通る寸法線（内のり寸法など）は、区画の境目の線と見ない（寸法線で割れた部屋をまとめる。js/dimline.js・2026-12-15） */
+            try { const di = new Set(innerDimSegs(segsM, res.texts || [], res.plan.faces)); if (di.size) segsM = segsM.filter((s, k) => !di.has(k)); } catch (e3) { console.warn('部屋の中の寸法線を見分けられませんでした', e3); }
+            const O = mergeOpen({ faces: res.plan.faces, open: res.open || {}, segs: segsM, doors: res.doorList || [], fixtures: res.fixtures || [], texts: res.texts || [] });
             if (O.merged.length) { res.plan = { ...res.plan, faces: O.faces, split: { ...(res.plan.split || {}), ...O.split } }; res.open = O.open; }
           } catch (e2) { console.warn('線の無い境目の区画をまとめられませんでした', e2); }
           /* 家具の下でつながる区画をまとめる（ラウンジ・机の島。家具の下も床に入れる。js/furnmerge.js）。元は split に覚える */

@@ -70,3 +70,48 @@ export function dimOutFaces({ faces = [], segs = [], texts = [], off = {}, minSh
     if (per > 0 && dl / per >= minShare) out.push(f.i); }
   return out;
 }
+
+/* 部屋の中を通る寸法線（2026-12-15）：部屋の内のり寸法などで、線の上（15cm 以内・中ほど）に長さとぴったり同じ数字（1cm 以内）があり、
+ * 壁の2本線ではなく、少なくとも片方の端が壁（2本線）の線に 5cm 以内で突き当たる線。
+ * そのうち、線の両側（15cm）がちがう区画（どちらも 200㎡ 以下）で、その境目が 2m 以上続く線だけ返す（区画をまとめる時に境目の線と見ない）。
+ * 返す物：segs の番号の配列 */
+export function innerDimSegs(segs = [], texts = [], faces = [], { minRun = 2 } = {}) {
+  const T = (texts || []).map(t => { const s = String((t && t.t) || '').trim(); return { s, v: +s.replace(/,/g, '') / 1000, x: +t.x, y: +t.y }; })
+    .filter(t => DIM.test(t.s) && t.v >= 1 && isFinite(t.x) && isFinite(t.y));
+  if (!T.length) return [];
+  const C = 2, G = new Map();
+  for (const t of T) { const k = Math.floor(t.x / C) * 100003 + Math.floor(t.y / C); let a = G.get(k); if (!a) G.set(k, a = []); a.push(t); }
+  const SI = new Map();
+  segs.forEach((s, k) => { if (!s) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(L));
+    for (let j = 0; j <= n; j++) { const key = Math.floor(s[0] + (s[2] - s[0]) * j / n) * 100003 + Math.floor(s[1] + (s[3] - s[1]) * j / n); let a = SI.get(key); if (!a) SI.set(key, a = new Set()); a.add(k); } });
+  const near = (x, y) => { const r = new Set(); for (let gx = Math.floor(x) - 1; gx <= Math.floor(x) + 1; gx++) for (let gy = Math.floor(y) - 1; gy <= Math.floor(y) + 1; gy++) for (const k of SI.get(gx * 100003 + gy) || []) r.add(k); return r; };
+  const pairShare = k => { const s = segs[k], L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < 0.05) return 0; const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L; let w = 0;
+    for (const j of near((s[0] + s[2]) / 2, (s[1] + s[3]) / 2)) { if (j === k) continue; const q = segs[j];
+      const d1 = (q[0] - s[0]) * -uy + (q[1] - s[1]) * ux, d2 = (q[2] - s[0]) * -uy + (q[3] - s[1]) * ux; if (Math.abs(d1 - d2) > 0.02 || Math.abs(d1) < 0.05 || Math.abs(d1) > 0.4) continue;
+      const t1 = (q[0] - s[0]) * ux + (q[1] - s[1]) * uy, t2 = (q[2] - s[0]) * ux + (q[3] - s[1]) * uy; w += Math.max(0, Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2))); }
+    return w / L; };
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0 && f.area <= 200);
+  const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
+  const faceAt = (x, y) => { let best = null; for (const f of F) { const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(f.poly, x, y) && (!best || f.area < best.area)) best = f; } return best; };
+  const out = [];
+  segs.forEach((s, i) => { if (!s) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < minRun) return;
+    const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L, mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, r = L / 2 + 1;
+    let hit = false;
+    for (let gx = Math.floor((mx - r) / C); gx <= Math.floor((mx + r) / C) && !hit; gx++) for (let gy = Math.floor((my - r) / C); gy <= Math.floor((my + r) / C) && !hit; gy++) for (const t of G.get(gx * 100003 + gy) || []) {
+      if (Math.abs(t.v - L) > 0.01) continue;
+      const u = (t.x - s[0]) * ux + (t.y - s[1]) * uy, d = Math.abs((t.x - s[0]) * -uy + (t.y - s[1]) * ux);
+      if (d <= 0.15 && u >= L * 0.1 && u <= L * 0.9) { hit = true; break; } }
+    if (!hit || pairShare(i) >= 0.3) return;
+    const wallEnd = (x, y) => { for (const k of near(x, y)) { if (k === i) continue; const q = segs[k], dx = q[2] - q[0], dy = q[3] - q[1], l = Math.hypot(dx, dy);
+      if (l < 0.3 || Math.abs((dx * ux + dy * uy) / l) > 0.2) continue;
+      const t = Math.max(0, Math.min(1, ((x - q[0]) * dx + (y - q[1]) * dy) / (l * l))); if (Math.hypot(q[0] + dx * t - x, q[1] + dy * t - y) > 0.05) continue;
+      if (pairShare(k) >= 0.3) return true; } return false; };
+    if (!wallEnd(s[0], s[1]) && !wallEnd(s[2], s[3])) return;
+    /* 両側の区画がちがう所の長さ */
+    const nx = -uy, ny = ux, runs = new Map(); const n = Math.max(4, Math.round(L / 0.25));
+    for (let j = 0; j < n; j++) { const q = (j + 0.5) / n, x = s[0] + (s[2] - s[0]) * q, y = s[1] + (s[3] - s[1]) * q;
+      const a = faceAt(x + nx * 0.15, y + ny * 0.15), b = faceAt(x - nx * 0.15, y - ny * 0.15); if (!a || !b || a === b) continue;
+      const key = a.i < b.i ? a.i + '|' + b.i : b.i + '|' + a.i; runs.set(key, (runs.get(key) || 0) + L / n); }
+    if ([...runs.values()].some(v => v >= minRun)) out.push(i); });
+  return out;
+}
