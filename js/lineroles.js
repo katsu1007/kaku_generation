@@ -21,6 +21,9 @@ export function furnitureLines(segs, use = () => true, opt = {}) {
     if ((b - a + 1) * (d - c + 1) > 900) return out; for (let gx = a; gx <= b; gx++) for (let gy = c; gy <= d; gy++) { const v = grid.get(gx * 100003 + gy); if (v) v.forEach(j => out.add(j)); } return out; };
   /* 1. 壁の候補（どちらの線も 90cm 以上。机の引き出し・棚板の短い平行な線を壁と見ないため） */
   const wall = new Uint8Array(N);
+  /* 速くするため：外接する四角が 3.1cm より離れている2本（点と線）は、距離も必ず 3cm を超えるので測らない（結果は同じ） */
+  const bx0 = new Float64Array(N), by0 = new Float64Array(N), bx1 = new Float64Array(N), by1 = new Float64Array(N);
+  for (let i = 0; i < N; i++) { const s = segs[i]; bx0[i] = Math.min(s[0], s[2]); bx1[i] = Math.max(s[0], s[2]); by0[i] = Math.min(s[1], s[3]); by1[i] = Math.max(s[1], s[3]); }
   for (let i = 0; i < N; i++) { if (!ok[i] || L[i] < 0.9) continue; const s = segs[i], ux = (s[2] - s[0]) / L[i], uy = (s[3] - s[1]) / L[i];
     for (const j of near(i)) { if (j === i || !ok[j] || L[j] < 0.9) continue; const t = segs[j];
       if (Math.abs(ux * (t[3] - t[1]) - uy * (t[2] - t[0])) / L[j] > 0.03) continue;
@@ -30,7 +33,8 @@ export function furnitureLines(segs, use = () => true, opt = {}) {
   /* 1b. 間仕切り：壁の候補に両端が付いている線（3cm 以内）は壁と同じに扱う。薄い2本線（軽い間仕切り・ガラス）や1本線の仕切りも、
    *     壁と壁の間を区切っていれば残す（机・棚は壁から浮いているか、片方しか付いていない）。付いた線からさらに広げる（4回まで） */
   const segD0 = (x, y, t) => { const dx = t[2] - t[0], dy = t[3] - t[1], l2 = dx * dx + dy * dy; let u = l2 ? ((x - t[0]) * dx + (y - t[1]) * dy) / l2 : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - t[0] - u * dx, y - t[1] - u * dy); };
-  const touchW = (x, y, i) => { for (const j of near(i)) { if (j === i || !wall[j]) continue; if (segD0(x, y, segs[j]) <= 0.03) return true; } return false; };
+  const far = (x, y, j) => x < bx0[j] - 0.031 || x > bx1[j] + 0.031 || y < by0[j] - 0.031 || y > by1[j] + 0.031;
+  const touchW = (x, y, i) => { for (const j of near(i)) { if (j === i || !wall[j] || far(x, y, j)) continue; if (segD0(x, y, segs[j]) <= 0.03) return true; } return false; };
   for (let it = 0; it < 4; it++) { let ch = false;
     for (let i = 0; i < N; i++) { if (!ok[i] || wall[i] || L[i] < 0.3) continue; const s = segs[i];
       if (touchW(s[0], s[1], i) && touchW(s[2], s[3], i)) { wall[i] = 2; ch = true; } }
@@ -41,6 +45,7 @@ export function furnitureLines(segs, use = () => true, opt = {}) {
   const segD = (x, y, t) => { const dx = t[2] - t[0], dy = t[3] - t[1], l2 = dx * dx + dy * dy; let u = l2 ? ((x - t[0]) * dx + (y - t[1]) * dy) / l2 : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - t[0] - u * dx, y - t[1] - u * dy); };
   for (let i = 0; i < N; i++) { if (!ok[i] || wall[i]) continue; const s = segs[i];
     for (const j of near(i)) { if (j === i || !ok[j] || wall[j]) continue; const t = segs[j];
+      if (bx0[j] > bx1[i] + 0.031 || bx0[i] > bx1[j] + 0.031 || by0[j] > by1[i] + 0.031 || by0[i] > by1[j] + 0.031) continue;
       if (segD(s[0], s[1], t) <= 0.03 || segD(s[2], s[3], t) <= 0.03 || segD(t[0], t[1], s) <= 0.03 || segD(t[2], t[3], s) <= 0.03) { const a = fd(i), b = fd(j); if (a !== b) par[a] = b; } } }
   const G = new Map(); for (let i = 0; i < N; i++) { if (!ok[i] || wall[i]) continue; const r = fd(i); let v = G.get(r); if (!v) G.set(r, v = []); v.push(i); }
   /* 3. 家具のかたまり */
@@ -52,7 +57,7 @@ export function furnitureLines(segs, use = () => true, opt = {}) {
     if (hi >= SPAN || hi < 0.25) return;
     if (lo <= 0.45 && hi >= 1.5) return;                       // 細長い物（壁の切れ端・窓・建具枠・ブースの仕切り1枚）
     /* 2本の別々の壁の線の間をつなぐかたまり（扉・引き戸・建具枠・間仕切り）は残す。付く所が 50cm 以上離れた別の壁の線 2本以上（机は1本の壁に寄せるだけ） */
-    { const hits = []; ids.forEach(i => { const t = segs[i]; [[t[0], t[1]], [t[2], t[3]]].forEach(([x, y]) => { for (const j of near(i)) { if (j === i || !wall[j]) continue; if (segD0(x, y, segs[j]) <= 0.03) { hits.push([j, x, y]); break; } } }); });
+    { const hits = []; ids.forEach(i => { const t = segs[i]; [[t[0], t[1]], [t[2], t[3]]].forEach(([x, y]) => { for (const j of near(i)) { if (j === i || !wall[j] || far(x, y, j)) continue; if (segD0(x, y, segs[j]) <= 0.03) { hits.push([j, x, y]); break; } } }); });
       if (hits.some((a, k) => hits.some((b, m) => m > k && a[0] !== b[0] && Math.hypot(a[1] - b[1], a[2] - b[2]) >= 0.5))) return; }
     /* 壁に付いた線の少ない小さいかたまり（6本以下）は袖壁・小便器の仕切り・壁の端の小口（机は椅子や引き出しの線が多い） */
     if (ids.length <= 6 && ids.some(i => { const t = segs[i]; return touchW(t[0], t[1], i) || touchW(t[2], t[3], i); })) return;

@@ -268,10 +268,13 @@ export function detectFurniture(segs, fixtures = [], doors = []) {
   const finish = cands => {
   if (cands.length) {
     const inset = 0.02;
+    /* 速くするため：候補を 1m のマスに入れて、線の真ん中のマスにある候補だけを見る（数えるだけなので順は関係なく、結果は同じ） */
+    const cg = new Map();
+    cands.forEach(c => { for (let gx = Math.floor(c.b[0]); gx <= Math.floor(c.b[2]); gx++) for (let gy = Math.floor(c.b[1]); gy <= Math.floor(c.b[3]); gy++) { const k = gx + ':' + gy; let a = cg.get(k); if (!a) cg.set(k, a = []); a.push(c); } });
     for (let i = 0; i < n; i++) {
       const s = S[i];
       const mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
-      for (const c of cands) {
+      for (const c of cg.get(Math.floor(mx) + ':' + Math.floor(my)) || []) {
         if (mx < c.b[0] || mx > c.b[2] || my < c.b[1] || my > c.b[3]) continue;
         if (c.of) { /* 斜めの物：回した座標で、外の四角の中にすっぽり入る線を数える（十字の印は縦横の物だけで見る） */
           const o = c.of, ins = (x, y) => { const u = x * o.c + y * o.sn, v = -x * o.sn + y * o.c; return u > o.u0 + inset && u < o.u1 - inset && v > o.v0 + inset && v < o.v1 - inset; };
