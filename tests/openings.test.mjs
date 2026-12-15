@@ -115,3 +115,22 @@ test('入力が空でも落ちない', () => {
   assert.deepEqual(detectOpenings({}), { runs: {}, candidates: [] });
   assert.deepEqual(detectOpenings({ segs: [], faces: [], open: {}, doors: [] }), { runs: {}, candidates: [] });
 });
+
+test('壁の両面が外側へ続く四辺枠は確認候補になり、自動控除しない', () => {
+  const frame = [[1, 0, 2.6, 0], [1, -0.16, 2.6, -0.16],
+    [1, 0, 1, -0.16], [2.6, 0, 2.6, -0.16]];
+  const wall = [[0, 0, 1, 0], [2.6, 0, 5, 0],
+    [0, -0.16, 1, -0.16], [2.6, -0.16, 5, -0.16]];
+  const faces = [rect(1, 0, 0.02, 5, 3)];
+  const result = detectOpenings({ segs: [...frame, ...wall], faces });
+  assert.deepEqual(result.runs, {});
+  assert.deepEqual(result.candidates.map(c => [c.ev, c.len]), [['wall-frame', 1.6]]);
+  const panels = [[0.7, -0.045, 1.82, -0.045], [0.7, -0.075, 1.82, -0.075],
+    [1.78, -0.115, 2.9, -0.115], [1.78, -0.085, 2.9, -0.085]];
+  assert.deepEqual(detectOpenings({ segs: [...frame, ...wall, ...panels], faces }).candidates.map(c => [c.ev, c.len]),
+    [['wall-frame', 1.6]]);
+  assert.equal(detectOpenings({ segs: frame, faces }).candidates.length, 0);
+  assert.equal(detectOpenings({ segs: [...frame, ...wall], faces: [rect(1, -1, -1, 6, 3)] }).candidates.length, 0);
+  const open = { 1: [{ ty: 'd', a: [1, 0.02], b: [2.6, 0.02], len: 1.6 }] };
+  assert.notEqual(detectOpenings({ segs: [...frame, ...wall], faces, open }).candidates.some(c => c.ev === 'wall-frame'), true);
+});
