@@ -85,23 +85,98 @@ final class Store: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// 新しいKAKUの保存（IndexedDB）の控え：保存のたびにページから全部が届くので、ファイルに書いておく。
-/// 起動の時に window.__kakuDB として戻し、ブラウザ側の保存が消えていたらページが自分で戻す
+/// 新しいKAKUの保存（IndexedDB）の控え。起動の時に window.__kakuDB として戻し、ブラウザ側の保存が消えていたらページが自分で戻す。
+/// 2026-12-17 から案件ごとに別のファイル（kaku-db/p/<id>.json）に書く。前は保存のたびに全部の案件（図面の線ごと）が届いて、
+/// 1つのファイル（kaku-db.json）に書き直していたので、案件が増えると重くなっていた。
+/// ページから届くもの（辞書）：
+///   {t:"reset", projects:[{id, json}], kv:json} … 全部を入れ替える（切り替えた最初の1回・バックアップを入れ替えた時）
+///   {t:"p", id, json} … 案件1つを書く ／ {t:"d", id} … 案件1つを消す ／ {t:"kv", json} … 設定など
+/// 前の形（全部をまとめた文字）が届いた時は、前と同じく kaku-db.json に書く
 final class DBStore: NSObject, WKScriptMessageHandler {
-    static var file: URL {
+    /// 書く順番を守る（前は同時に書いていたので、古い中身が後から書かれて残ることがあった）
+    static let queue = DispatchQueue(label: "com.katsu.kakugen.db")
+    static var base: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("kaku-db.json")
+        return dir
+    }
+    static var file: URL { base.appendingPathComponent("kaku-db.json") }
+    static var dir: URL { base.appendingPathComponent("kaku-db", isDirectory: true) }
+    static var ready: Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent("ok").path) }
+    static func name(_ id: String) -> String {
+        let ok = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        return (id.addingPercentEncoding(withAllowedCharacters: ok) ?? "x") + ".json"
+    }
+    static func valid(_ s: String?) -> Data? {
+        guard let s = s, let d = s.data(using: .utf8), (try? JSONSerialization.jsonObject(with: d)) != nil else { return nil }
+        return d
     }
     static func loadSaved() -> String {
+        let fm = FileManager.default
+        if ready {
+            var parts: [String] = []
+            let pdir = dir.appendingPathComponent("p", isDirectory: true)
+            for u in (try? fm.contentsOfDirectory(at: pdir, includingPropertiesForKeys: nil)) ?? [] where u.pathExtension == "json" {
+                if let d = try? Data(contentsOf: u), (try? JSONSerialization.jsonObject(with: d)) is [String: Any],
+                   let s = String(data: d, encoding: .utf8) { parts.append(s) }
+            }
+            var kv = "{}"
+            if let d = try? Data(contentsOf: dir.appendingPathComponent("kv.json")), (try? JSONSerialization.jsonObject(with: d)) is [String: Any],
+               let s = String(data: d, encoding: .utf8) { kv = s }
+            return "{\"v\":2,\"projects\":[" + parts.joined(separator: ",") + "],\"kv\":" + kv + "}"
+        }
         if let d = try? Data(contentsOf: file), let s = String(data: d, encoding: .utf8),
            (try? JSONSerialization.jsonObject(with: d)) != nil { return s }
         return "null"
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let json = message.body as? String, let data = json.data(using: .utf8),
-              (try? JSONSerialization.jsonObject(with: data)) != nil else { return }
-        DispatchQueue.global(qos: .utility).async { try? data.write(to: DBStore.file, options: .atomic) }
+        if let json = message.body as? String {
+            guard let data = DBStore.valid(json) else { return }
+            DBStore.queue.async { try? data.write(to: DBStore.file, options: .atomic) }
+            return
+        }
+        guard let m = message.body as? [String: Any], let t = m["t"] as? String else { return }
+        DBStore.queue.async { DBStore.apply(t, m) }
+    }
+    static func apply(_ t: String, _ m: [String: Any]) {
+        let fm = FileManager.default
+        let pdir = dir.appendingPathComponent("p", isDirectory: true)
+        switch t {
+        case "reset":
+            guard let ps = m["projects"] as? [[String: Any]], let kv = valid(m["kv"] as? String) else { return }
+            // 別の場所に全部書いてから入れ替える（途中で止まっても前の控えが残る）
+            let tmp = base.appendingPathComponent("kaku-db.tmp", isDirectory: true)
+            let old = base.appendingPathComponent("kaku-db.old", isDirectory: true)
+            try? fm.removeItem(at: tmp)
+            do {
+                let ptmp = tmp.appendingPathComponent("p", isDirectory: true)
+                try fm.createDirectory(at: ptmp, withIntermediateDirectories: true)
+                for p in ps {
+                    guard let id = p["id"] as? String, let d = valid(p["json"] as? String) else { continue }
+                    try d.write(to: ptmp.appendingPathComponent(name(id)), options: .atomic)
+                }
+                try kv.write(to: tmp.appendingPathComponent("kv.json"), options: .atomic)
+                try Data().write(to: tmp.appendingPathComponent("ok"))
+                try? fm.removeItem(at: old)
+                if fm.fileExists(atPath: dir.path) { try fm.moveItem(at: dir, to: old) }
+                try fm.moveItem(at: tmp, to: dir)
+                try? fm.removeItem(at: old)
+                try? fm.removeItem(at: file)
+            } catch {
+                try? fm.removeItem(at: tmp)
+                if !fm.fileExists(atPath: dir.path) && fm.fileExists(atPath: old.path) { try? fm.moveItem(at: old, to: dir) }
+            }
+        case "p":
+            guard ready, let id = m["id"] as? String, let d = valid(m["json"] as? String) else { return }
+            try? d.write(to: pdir.appendingPathComponent(name(id)), options: .atomic)
+        case "d":
+            guard ready, let id = m["id"] as? String else { return }
+            try? fm.removeItem(at: pdir.appendingPathComponent(name(id)))
+        case "kv":
+            guard ready, let d = valid(m["json"] as? String) else { return }
+            try? d.write(to: dir.appendingPathComponent("kv.json"), options: .atomic)
+        default: break
+        }
     }
 }
 
