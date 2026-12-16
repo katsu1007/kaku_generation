@@ -41,4 +41,18 @@ const wall3 = [[3, 3, 3, 10], [2.85, 2.85, 2.85, 10], [3, 3, 4.7, 3], [5.3, 3, 7
 const r4 = wallFill({ faces: [W, ...cells], segs: [...walls, ...desks, ...wall3] });
 assert.equal(r4.merged.length, 0, '60cm の開口からは広げない');
 
+// 柱の角：部屋の隅に柱（50cm 角・2本線）があっても、柱のまわりの角は斜めに欠けない（床は 140 − 柱 0.25㎡ ほど）
+const col = [...box(0, 9.5, 0.5, 10), ...box(0, 9.35, 0.65, 10)];
+const Wc = { ...W, poly: [[0, 0], [14, 0], [14, 10], [7, 10], [7, 3], [3, 3], [3, 8.5], [1.5, 8.5], [1.5, 10], [0, 10]].filter((p, k) => k !== 9).concat([[0, 8.5]]) };
+const rc = wallFill({ faces: [Wc, ...cells], segs: [...walls, ...desks, ...col] });
+assert.equal(rc.merged.length, 1);
+assert.ok(rc.faces[0].area > 139.45, '柱の角が欠けない: ' + rc.faces[0].area);
+
+// 窓ぎわの棚（奥行 50cm・手前が2本線）の下も床にする
+const shelf = [...box(9, 9.5, 13, 10), [9, 9.35, 13, 9.35]];
+const Ws = { ...W, poly: [[0, 0], [14, 0], [14, 10], [13.5, 10], [13.5, 8.5], [8.5, 8.5], [8.5, 10], [7, 10], [7, 3], [3, 3], [3, 10], [0, 10]] };
+const rs = wallFill({ faces: [Ws, ...cells], segs: [...walls, ...desks, ...shelf], furn: [{ b: [9, 9.5, 13, 10], closed: true, n: 5 }] });
+assert.equal(rs.merged.length, 1);
+assert.ok(rs.faces[0].area > 139.5, '棚の下も床: ' + rs.faces[0].area);
+
 console.log('wallfill ok');
