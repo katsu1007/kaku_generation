@@ -52,6 +52,11 @@ test('classify：EV・PS・建具略号は fitting で、部屋（room）にな�
     assert.equal(classify(s), 'fitting', s);
 });
 
+test('classify：エントランス・書庫は部屋名（むぎの 2026-12-13 のお願い）', () => {
+  for (const s of ['エントランス', '書庫', '書庫室', 'エントランスホール']) assert.equal(classify(s), 'room', s);
+  assert.equal(classify('倉庫'), 'room');
+});
+
 test('classify：従来の分類は奪わない（部屋名・器具名・WC）', () => {
   assert.equal(classify('事務室'), 'room');
   assert.equal(classify('WC'), 'room');
