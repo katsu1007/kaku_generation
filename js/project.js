@@ -21,6 +21,7 @@ import { dimOutFaces, innerDimSegs } from './dimline.js';
 import { absorbIslands } from './islands.js';
 import { wallFill } from './wallfill.js';
 import { closeRooms } from './roomclose.js';
+import { edgeFill } from './edgefill.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2463,16 +2464,26 @@ function stepRooms(ctx) {
           const AI = absorbIslands({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, fixtures: allFixtures || [] });
           if (AI.merged.length) { p.drawing.plan = { ...p.drawing.plan, faces: AI.faces, split: { ...(p.drawing.plan.split || {}), ...AI.split } }; p.drawing.open = AI.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('机の島の区画をまとめられませんでした', e2); } }
+        /* 区画をまとめた時、ゾーン（部屋の候補の範囲・名前）に入っていた元の区画を、まとめた区画に付け替える（書庫室の名前が消えた・2026-12-16） */
+        const reZone = list => { const to = new Map(); (list || []).forEach(m => (m.from || []).forEach(k => to.set(k, m.i))); if (!to.size) return;
+          /* 部屋名の提案（analysis.names、区画の番号ごと）も付け替える。まとめた中で最初に名前のあった物 */
+          const A = p.drawing.analysis; if (A && A.names) { const nm = { ...A.names }; to.forEach((ni, k) => { const v = nm[k] != null ? nm[k] : nm[String(k)]; if (v != null && nm[ni] == null) nm[ni] = v; }); p.drawing.analysis = { ...A, names: nm }; }
+          if ((p.drawing.zones || []).length) p.drawing.zones = p.drawing.zones.map(z => { const fs = z.faces || []; if (!fs.some(i => to.has(i))) return z; return { ...z, faces: [...new Set(fs.map(i => to.has(i) ? to.get(i) : i))] }; }); };
         /* 線と扉で閉じた小さい部屋（会議室など）を、中の家具の線を越えて1つの部屋にし、入り込んだ隣の区画を削る（js/roomclose.js・2026-12-16）。元は split に覚える */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const CR = closeRooms({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, doors: p.drawing.doors || [], fixtures: allFixtures || [] });
-          if (CR.merged.length) { p.drawing.plan = { ...p.drawing.plan, faces: CR.faces, split: { ...(p.drawing.plan.split || {}), ...CR.split } }; p.drawing.open = CR.open; res.plan = p.drawing.plan; }
+          if (CR.merged.length) { reZone(CR.merged.flatMap(m => [m].concat((m.cut || []).map(j => ({ i: j, from: (CR.split[j] || { faces: [] }).faces.map(f => f.i) }))))); p.drawing.plan = { ...p.drawing.plan, faces: CR.faces, split: { ...(p.drawing.plan.split || {}), ...CR.split } }; p.drawing.open = CR.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('閉じた部屋をまとめられませんでした', e2); } }
         /* 壁で囲まれた中を、机・椅子の線を越えて1つの部屋の床にする（机の島の間の通路が区画の穴になっていた。js/wallfill.js・2026-12-16）。元は split に覚える */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const WF = wallFill({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [], furn: p.drawing.furn || [] });
-          if (WF.merged.length) { p.drawing.plan = { ...p.drawing.plan, faces: WF.faces, split: { ...(p.drawing.plan.split || {}), ...WF.split } }; p.drawing.open = WF.open; res.plan = p.drawing.plan; }
+          if (WF.merged.length) { reZone(WF.merged); p.drawing.plan = { ...p.drawing.plan, faces: WF.faces, split: { ...(p.drawing.plan.split || {}), ...WF.split } }; p.drawing.open = WF.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('壁の内側の床をまとめられませんでした', e2); } }
+        /* 大きい部屋と窓・外壁の間の小さい所（窓台の帯・窓ぎわの棚の箱）を、その部屋の床に足す（js/edgefill.js・2026-12-16）。元は split に覚える */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const EF = edgeFill({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [] });
+          if (EF.merged.length) { reZone(EF.merged); p.drawing.plan = { ...p.drawing.plan, faces: EF.faces, split: { ...(p.drawing.plan.split || {}), ...EF.split } }; p.drawing.open = EF.open; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('窓ぎわの小さい所を部屋に足せませんでした', e2); } }
         /* 建物の外の区画（図枠の内側の大きい区画・外壁の外の帯）を「区画ではない」にする（js/outside.js。かつ「外も区画になってるのやめたい」）。
          * 名前・器具・ドアのある区画はしない。人が「元に戻す」で戻せる */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
