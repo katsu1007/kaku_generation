@@ -78,7 +78,7 @@ export function wallBoxes(clusters = [], segs = []) {
 }
 
 /* マスの集まりの外まわりと穴をたどる（マスのふちに沿った輪）。戻り：[{ P, a（符号付きの広さ） }] */
-function loopsOf(mask, W, H, ox, oy, cs) {
+export function loopsOf(mask, W, H, ox, oy, cs) {
   const E = new Map(), key = (x, y) => x + ',' + y, add = (a, b) => { const k = key(a[0], a[1]); if (!E.has(k)) E.set(k, []); E.get(k).push(b); };
   const m = (x, y) => x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (!mask[y * W + x]) continue;
@@ -105,7 +105,7 @@ function simplify(P, tol) {
   return A.slice(0, -1).concat(B.slice(0, -1)).map(p => [r3(p[0]), r3(p[1])]);
 }
 /* 穴を外まわりに細い切り込みでつないで、1本の輪にする（図面の表示は穴を持たないため。広さは穴を引いた物になる） */
-function bridge(outer, holes) {
+export function bridge(outer, holes) {
   let R = outer.slice();
   for (const h of holes.slice().sort((p, q) => Math.max(...q.map(v => v[0])) - Math.max(...p.map(v => v[0])))) {
     /* 穴のいちばん右の点から、輪のいちばん近い頂点へつなぐ */
