@@ -18,8 +18,8 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
   const inBox = (q, b) => q[0] >= b[0] && q[1] >= b[1] && q[2] <= b[2] && q[3] <= b[3];
   /* ① 図枠の内側 */
-  /* 窓ぎわの足し込み（edgefill.js）で増えた分は数えない（足し込みで 300㎡ を越えて、まわりの部屋が外になった。N1 の事務所・2026-12-16） */
-  const a0 = f => (f.edgeFill && Number.isFinite(f.edgeFill.a0) ? f.edgeFill.a0 : f.area);
+  /* 窓ぎわの足し込み・線の無い所のまとめ（edgefill.js）で増えた分は数えない（足し込みで 300㎡ を越えて、まわりの部屋が外になった。N1 の事務所・2026-12-16） */
+  const a0 = f => [f.joinOpen, f.edgeFill].map(e => e && e.a0).find(Number.isFinite) ?? f.area;
   const wrap = new Set(F.filter(f => a0(f) > 300 && F.filter(h => h !== f && h.area >= 10 && inBox(bb.get(h), bb.get(f))).length >= 3));
   const out = new Set();
   if (!wrap.size) return hullOutside(F, bb, fixtures, doors, regions, sheets, why);

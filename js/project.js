@@ -21,7 +21,7 @@ import { dimOutFaces, innerDimSegs } from './dimline.js';
 import { absorbIslands } from './islands.js';
 import { wallFill } from './wallfill.js';
 import { closeRooms } from './roomclose.js';
-import { edgeFill } from './edgefill.js';
+import { edgeFill, joinOpen } from './edgefill.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2484,6 +2484,13 @@ function stepRooms(ctx) {
           const EF = edgeFill({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [] });
           if (EF.merged.length) { reZone(EF.merged); p.drawing.plan = { ...p.drawing.plan, faces: EF.faces, split: { ...(p.drawing.plan.split || {}), ...EF.split } }; p.drawing.open = EF.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('窓ぎわの小さい所を部屋に足せませんでした', e2); } }
+        /* 線の無い所で大きい部屋にくっついた、名前の無い小さい区画を、その部屋にまとめる（js/edgefill.js の joinOpen・N2 の窓ぎわ・2026-12-16） */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          for (let pass = 0; pass < 3; pass++) {
+            const JO = joinOpen({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [], doors: res.doorList || [] });
+            if (!JO.merged.length) break;
+            reZone(JO.merged); p.drawing.plan = { ...p.drawing.plan, faces: JO.faces, split: { ...(p.drawing.plan.split || {}), ...JO.split } }; p.drawing.open = JO.open; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('線の無い所の区画をまとめられませんでした', e2); } }
         /* 建物の外の区画（図枠の内側の大きい区画・外壁の外の帯）を「区画ではない」にする（js/outside.js。かつ「外も区画になってるのやめたい」）。
          * 名前・器具・ドアのある区画はしない。人が「元に戻す」で戻せる */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
