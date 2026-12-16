@@ -1,11 +1,12 @@
 /* 壁で囲まれた中を、机・椅子の線を越えて1つの部屋の床にする（かつ「壁の内側は全部床」・N2 の事務所の机の島・2026-12-16）。画面に触らない。
  *
  * 机がずらっと並ぶ事務所では、机・椅子の線で床が細かく割れ、通路はどの区画にも入らず、まわりの大きい区画の「穴」になる。
- * 大きい区画 W（100〜600㎡。机の並ぶ広い所。更衣室の奥のシャワー室などはまとめない）のまわり・穴に、名前・扉・便器の無い区画が 4 つ以上ある時だけ見る。
- * 壁（平行な線が 6〜40cm 離れて並ぶ 2 本線）と扉、残す区画（名前・扉・便器・手で囲んだ・30㎡ 超）だけを仕切りにして、W から床を広げる。
+ * 大きい区画 W（100〜600㎡。机の並ぶ広い所。更衣室の奥のシャワー室などはまとめない）のまわり・穴に、名前・便器の無い区画が 4 つ以上ある時だけ見る。
+ * 壁（平行な線が 6〜40cm 離れて並ぶ 2 本線）と扉、残す区画（名前・便器・手で囲んだ・200㎡ 超）だけを仕切りにして、W から床を広げる。
  *   幅 90cm 未満の通り道（扉の開口・壁のすき間）は越えない（仕切りから 45cm を超える所だけで広げて、45cm 戻す）。
  *   W の外の四角の外へは広げない。外へ漏れようとした所が 0.5㎡ を超える時・700㎡ を超える時は、壁が閉じていないとみて何もしない。
- * 広げた床に中の半分以上が入った区画（名前・扉・便器の無い 30㎡ 以下）が 4 つ以上あれば W にまとめ、輪郭・広さを広げた床から出す。
+ * 広げた床に中の半分以上が入った区画（名前・便器の無い 200㎡ 以下。外への扉があっても、W との間に壁・扉が無ければ同じ部屋）が 4 つ以上あれば W にまとめる。
+ * 輪郭・広さは、広げた床と、まとめた区画の元の形を合わせた所から出す（元より床を減らさない。N1 の貸室の窓ぎわ）。
  * 穴は、残す区画か水まわりの器具が入る物だけ穴のまま（ほかは床）。元の区画は split に覚える（「分ける」で戻せる）。
  * レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from }], split } */
@@ -52,7 +53,7 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
   const named = f => !!String(f.name || '').trim();
   const hasWc = f => wc.some(c => pip(c[0], c[1], f.poly));
   const bb = new Map(F.map(f => [f, bbOf(f.poly)]));
-  const keep = f => f.hand || named(f) || hasDoor(f) || hasWc(f) || f.area > 30;
+  const keep = f => f.hand || named(f) || hasWc(f) || f.area > 200;
   const doors = []; Object.values(open || {}).forEach(rs => (rs || []).forEach(r => { if (r && r.ty === 'd' && r.a && r.b) doors.push([r.a[0], r.a[1], r.b[0], r.b[1]]); }));
   const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
   let next = Math.max(0, ...F.map(f => f.i)) + 1;
@@ -112,6 +113,9 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
     if (abs.length < 4) { if (why) why.push({ ...rep, abs: abs.length, skipped: 'few' }); continue; }
     /* 床の輪郭：床のマスと、それに接する壁のマス（壁の面まで） */
     const mask = new Uint8Array(GW * GH); for (let h = 0; h < q.length; h++) mask[q[h]] = 1;
+    /* まとめた区画と W の中は、床が届かなかった所（窓台の2本線と壁の間など）も床に入れる（元の区画より床を減らさない） */
+    for (const o of [W, ...abs]) { const q2 = bbOf(o.poly), x0 = Math.max(0, X(q2[0])), x1 = Math.min(GW - 1, X(q2[2])), y0 = Math.max(0, Y(q2[1])), y1 = Math.min(GH - 1, Y(q2[3]));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = y * GW + x; if (!mask[k] && g[k] !== 2 && pip(ox + (x + 0.5) * cs, oy + (y + 0.5) * cs, o.poly)) mask[k] = 1; } }
     for (let h = 0; h < q.length; h++) { const k = q[h]; for (const k2 of [k - 1, k + 1, k - GW, k + GW]) if (g[k2] === 1) mask[k2] = 1; }
     const loops = loopsOf(mask, GW, GH, ox, oy, cs); if (!loops.length) continue;
     const outer = loops.reduce((m, l) => Math.abs(l.a) > Math.abs(m.a) ? l : m, loops[0]);
