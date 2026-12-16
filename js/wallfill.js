@@ -53,7 +53,7 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
   const named = f => !!String(f.name || '').trim();
   const hasWc = f => wc.some(c => pip(c[0], c[1], f.poly));
   const bb = new Map(F.map(f => [f, bbOf(f.poly)]));
-  const keep = f => f.hand || named(f) || hasWc(f) || f.area > 200;
+  const keep = f => f.hand || f.roomClose || named(f) || hasWc(f) || f.area > 200;   /* roomClose：線と扉で閉じた部屋（js/roomclose.js） */
   const doors = []; Object.values(open || {}).forEach(rs => (rs || []).forEach(r => { if (r && r.ty === 'd' && r.a && r.b) doors.push([r.a[0], r.a[1], r.b[0], r.b[1]]); }));
   const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
   let next = Math.max(0, ...F.map(f => f.i)) + 1;
