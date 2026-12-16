@@ -7,6 +7,7 @@
  *   W の外の四角の外へは広げない。外へ漏れようとした所が 0.5㎡ を超える時・700㎡ を超える時は、壁が閉じていないとみて何もしない。
  * 広げた床に中の半分以上が入った区画（名前・便器の無い 200㎡ 以下。外への扉があっても、W との間に壁・扉が無ければ同じ部屋）が 4 つ以上あれば W にまとめる。
  * 輪郭・広さは、広げた床と、まとめた区画の元の形を合わせた所から出す（元より床を減らさない。N1 の貸室の窓ぎわ）。
+ * 床を広げた後、壁ぎわの細長い家具（棚・カウンター）の下と、柱・壁の角の取り残し（横にも縦にも 50cm 以内で床に届くマス）も床にする。
  * 穴は、残す区画か水まわりの器具が入る物だけ穴のまま（ほかは床）。元の区画は split に覚える（「分ける」で戻せる）。
  * レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from }], split } */
@@ -43,7 +44,7 @@ export function wallSegs(segs = [], box = null) {
   return wall;
 }
 
-export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], cs = 0.05, why = null } = {}) {
+export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], furn = [], cs = 0.05, why = null } = {}) {
   const F = (faces || []).filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
   const none = { faces, open, merged: [], split: {} };
   if (F.length < 5 || !segs.length) return none;
@@ -103,6 +104,25 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
     for (let h = 0; h < q.length; h++) { const k = q[h];
       for (const k2 of [k - 1, k + 1, k - GW, k + GW]) { if (k2 < 0 || k2 >= N || R[k2] || g[k2] || !inBox(k2)) continue; const d2 = dd[k] + 1; if (d2 > rr + 1) continue; dd[k2] = d2; R[k2] = 1; q.push(k2); } }
     seeds.forEach(k => { if (!R[k]) { R[k] = 1; q.push(k); } });
+    /* 壁ぎわの細長い家具（棚・カウンター。幅 30〜70cm・長さが幅の2倍以上）の下と、その手前のすき間も床にする（N2 の窓ぎわの棚。棚の手前の2本線を壁と見てしまう） */
+    for (const fu of furn || []) { if (!fu || !fu.closed || !fu.b || fu.n > 40) continue; const fb = fu.b, w = fb[2] - fb[0], h = fb[3] - fb[1], sh = Math.min(w, h), lo = Math.max(w, h);
+      if (sh < 0.3 || sh > 0.7 || lo < sh * 2 || fb[0] < b[0] - 0.7 || fb[2] > b[2] + 0.7 || fb[1] < b[1] - 0.7 || fb[3] > b[3] + 0.7) continue;
+      const hor = w >= h, A = hor ? [fb[0], fb[2]] : [fb[1], fb[3]], C = hor ? [fb[1], fb[3]] : [fb[0], fb[2]];
+      const at = (u, v) => { const x = X(hor ? u : v), y = Y(hor ? v : u); return x >= 0 && y >= 0 && x < GW && y < GH ? y * GW + x : -1; };
+      const frac = (v0, v1) => { let n = 0, m = 0; for (let u = A[0] + cs / 2; u < A[1]; u += cs) for (let v = v0; v <= v1; v += cs) { const k = at(u, v); if (k < 0) continue; n++; if (R[k]) m++; } return n ? m / n : 0; };
+      const lowF = frac(C[0] - 0.3, C[0] - 0.05), highF = frac(C[1] + 0.05, C[1] + 0.3);
+      if (Math.max(lowF, highF) < 0.25 || Math.min(lowF, highF) > 0.05) continue;
+      { const far = lowF > highF ? [C[1] + 0.05, C[1] + 0.25] : [C[0] - 0.25, C[0] - 0.05]; let n = 0, m = 0; for (let u = A[0] + cs / 2; u < A[1]; u += cs) for (let v = far[0]; v <= far[1]; v += cs) { const k = at(u, v); if (k < 0) continue; n++; if (g[k] === 2) m++; } if (n && m > n * 0.05) continue; }
+      /* 手前（床の側 30cm）から奥へ、家具の奥半分にある線（奥の壁）の手前までを床にする */
+      const fr = lowF > highF ? -1 : 1, back = fr < 0 ? C[1] : C[0], front = fr < 0 ? C[0] : C[1];
+      for (let u = A[0] + cs / 2; u < A[1]; u += cs) { const col = [];
+        for (let v = front + fr * 0.3; fr < 0 ? v < back : v > back; v -= fr * cs) { const k = at(u, v); if (k < 0 || g[k] === 2) break; if (g[k] === 1 && Math.abs(v - back) < sh / 2) break; if (!R[k]) col.push(k); }
+        col.forEach(k => { R[k] = 1; q.push(k); }); } }
+    /* 角の取り残し：横にも縦にも 50cm 以内で床に届く、床でないマスを床にする（柱・壁の角が斜めに欠ける所。エレベーターの中・机の間のように、片方の向きでしか床に届かない所は入れない） */
+    { const reach = 0.5 / cs, add = [];
+      const hit = (k, dk, sx) => { let x = k % GW; for (let t = 1; t <= reach; t++) { const k2 = k + dk * t; x += sx; if (k2 < 0 || k2 >= N || x < 0 || x >= GW) return false; if (R[k2]) return true; if (g[k2]) return false; } return false; };
+      for (let k = 0; k < N; k++) { if (R[k] || g[k] || !inBox(k)) continue; if ((hit(k, 1, 1) || hit(k, -1, -1)) && (hit(k, GW, 0) || hit(k, -GW, 0))) add.push(k); }
+      add.forEach(k => { R[k] = 1; q.push(k); }); }
     const wPA = pArea(W.poly), rA = q.length * cs * cs;
     const rep = { W: W.i, area: r2(W.area), poly: r2(wPA), near: near.length, filled: r2(rA), leak };
     if (leak * cs * cs > 0.5 || rA > 700) { if (why) why.push({ ...rep, skipped: rA > 700 ? 'tooBig' : 'leak' }); continue; }

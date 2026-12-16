@@ -2470,7 +2470,7 @@ function stepRooms(ctx) {
         } catch (e2) { console.warn('閉じた部屋をまとめられませんでした', e2); } }
         /* 壁で囲まれた中を、机・椅子の線を越えて1つの部屋の床にする（机の島の間の通路が区画の穴になっていた。js/wallfill.js・2026-12-16）。元は split に覚える */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
-          const WF = wallFill({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [] });
+          const WF = wallFill({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [], furn: p.drawing.furn || [] });
           if (WF.merged.length) { p.drawing.plan = { ...p.drawing.plan, faces: WF.faces, split: { ...(p.drawing.plan.split || {}), ...WF.split } }; p.drawing.open = WF.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('壁の内側の床をまとめられませんでした', e2); } }
         /* 建物の外の区画（図枠の内側の大きい区画・外壁の外の帯）を「区画ではない」にする（js/outside.js。かつ「外も区画になってるのやめたい」）。
