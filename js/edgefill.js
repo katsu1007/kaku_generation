@@ -116,3 +116,77 @@ export function edgeFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
   if (!merged.length) return none;
   return { faces: (faces || []).filter(f => !taken.has(f)).concat(out), open: op, merged, split };
 }
+
+/* 線の無い所で大きい部屋にくっついている、名前の無い小さい区画を、その部屋にまとめる（N2 の窓ぎわ・2026-12-16）。
+ * 窓ぎわの足し込み・壁ぎわの足し込みで部屋が広がると、間に線の無い隣の区画とくっつくことがある（前は少しすき間があったので、まとめていなかった）。
+ *   ・小さい区画：名前が無い・手で作っていない・広さ 1.5〜15㎡・中に器具もドアも無い
+ *   ・大きい部屋：20㎡ 以上で、小さい区画の 2 倍以上。足し込みで広がった部屋だけ
+ *   ・小さい区画のふちのうち、線をはさまずに（10cm 以内で）その部屋に接している所が 1m 以上、かつまわりの 15% 以上
+ * 1 回で 1 つの部屋に 1 つだけまとめる（呼ぶ側でくり返す）。返す物：{ faces, open, merged: [{ i, from }], split } */
+export function joinOpen({ faces = [], segs = [], open = {}, fixtures = [], doors = [], cs = 0.05, why = null } = {}) {
+  const F = (faces || []).filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
+  const none = { faces, open, merged: [], split: {} };
+  if (F.length < 2 || !segs.length) return none;
+  const named = f => !!String(f.name || '').trim();
+  const bb = new Map(F.map(f => [f, bbOf(f.poly)]));
+  const pts = [...(fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]), ...(doors || []).filter(d => d && d.c).map(d => d.c)];
+  /* 大きい部屋は、足し込み（窓ぎわ・壁ぎわ）で広がった物だけ（広がってくっついた所だけを見る。もとから接していた区画は今まで通り） */
+  const big = F.filter(f => f.area >= 20 && (f.edgeFill || f.wallFill || f.joinOpen));
+  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  let next = Math.max(0, ...F.map(f => f.i)) + 1;
+  const segIn = box => segs.filter(s => s && !(Math.max(s[0], s[2]) < box[0] || Math.min(s[0], s[2]) > box[2] || Math.max(s[1], s[3]) < box[1] || Math.min(s[1], s[3]) > box[3]));
+  const lineCells = (g, GW, GH, ox, oy, box) => { for (const s of segIn(box)) { const L = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(L / (cs * 0.4)));
+    for (let k = 0; k <= n; k++) { const x = Math.floor((s[0] + (s[2] - s[0]) * k / n - ox) / cs), y = Math.floor((s[1] + (s[3] - s[1]) * k / n - oy) / cs); if (x >= 0 && y >= 0 && x < GW && y < GH) g[y * GW + x] = 1; } } };
+  const cands = F.filter(f => !f.hand && !named(f) && f.area >= 1.5 && f.area <= 15 && !pts.some(c => pip(c[0], c[1], f.poly))).sort((a, b) => b.area - a.area);
+  for (const S of cands) {
+    if (taken.has(S)) continue;
+    const b = bb.get(S), ox = b[0] - 0.3, oy = b[1] - 0.3, GW = Math.ceil((b[2] - b[0] + 0.6) / cs), GH = Math.ceil((b[3] - b[1] + 0.6) / cs), N = GW * GH;
+    if (N > 2e6) continue;
+    const box = [ox, oy, ox + GW * cs, oy + GH * cs];
+    const near = big.filter(o => o !== S && o.area >= S.area * 2 && !taken.has(o) && (() => { const q = bb.get(o); return q[2] >= box[0] && q[0] <= box[2] && q[3] >= box[1] && q[1] <= box[3]; })());
+    if (!near.length) continue;
+    /* 0＝区画の外・1＝線・2＝S・3 以上＝となりの大きい区画（near の順） */
+    const g = new Uint8Array(N);
+    near.forEach((o, k) => fillScan(g, GW, GH, ox, oy, cs, o.poly, 3 + Math.min(k, 250)));
+    fillScan(g, GW, GH, ox, oy, cs, S.poly, 2);
+    lineCells(g, GW, GH, ox, oy, box);
+    const cnt = new Map(); let tot = 0;
+    for (let k = 0; k < N; k++) { if (g[k] !== 2) continue; const x = k % GW, y = (k / GW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k1 = (y + dy) * GW + x + dx; if (x + dx < 0 || y + dy < 0 || x + dx >= GW || y + dy >= GH || g[k1] === 2) continue;
+        tot++; for (let t = 1; t <= 2; t++) { const xx = x + dx * t, yy = y + dy * t; if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) break; const v = g[yy * GW + xx]; if (v === 1) break; if (v >= 3) { cnt.set(v, (cnt.get(v) || 0) + 1); break; } } } }
+    let bv = 0, bn = 0; cnt.forEach((n, v) => { if (n > bn) { bn = n; bv = v; } });
+    if (!bv || bn * cs < 1.0 || bn < tot * 0.15) continue;
+    const B = near[bv - 3];
+    /* 2 つを合わせた形 */
+    const q = bb.get(B), ux = Math.min(q[0], b[0]) - 0.2, uy = Math.min(q[1], b[1]) - 0.2, UW = Math.ceil((Math.max(q[2], b[2]) - Math.min(q[0], b[0]) + 0.4) / cs), UH = Math.ceil((Math.max(q[3], b[3]) - Math.min(q[1], b[1]) + 0.4) / cs);
+    if (UW * UH > 8e6) continue;
+    const m = new Uint8Array(UW * UH); fillScan(m, UW, UH, ux, uy, cs, B.poly, 1); fillScan(m, UW, UH, ux, uy, cs, S.poly, 2);
+    const ln = new Uint8Array(UW * UH); lineCells(ln, UW, UH, ux, uy, [b[0] - 0.3, b[1] - 0.3, b[2] + 0.3, b[3] + 0.3]);
+    /* 間の線の無いすき間（2 マスまで）もつなぐ */
+    const fillK = [];
+    for (let y = Math.max(0, Math.floor((b[1] - 0.2 - uy) / cs)); y <= Math.min(UH - 1, Math.floor((b[3] + 0.2 - uy) / cs)); y++) for (let x = Math.max(0, Math.floor((b[0] - 0.2 - ux) / cs)); x <= Math.min(UW - 1, Math.floor((b[2] + 0.2 - ux) / cs)); x++) {
+      const k = y * UW + x; if (m[k] || ln[k]) continue; let hasS = false, hasB = false;
+      for (let d = -2; d <= 2; d++) { for (const kk of [y * UW + x + d, (y + d) * UW + x]) { if (kk < 0 || kk >= UW * UH) continue; if (m[kk] === 2) hasS = true; if (m[kk] === 1) hasB = true; } }
+      if (hasS && hasB) fillK.push(k); }
+    fillK.forEach(k => { m[k] = 3; });
+    for (let k = 0; k < m.length; k++) if (m[k]) m[k] = 1;
+    const loops = loopsOf(m, UW, UH, ux, uy, cs); if (!loops.length) continue;
+    const outer = loops.reduce((a, l) => Math.abs(l.a) > Math.abs(a.a) ? l : a, loops[0]);
+    let P = outer.P; if (sArea(P) < 0) P = P.slice().reverse();
+    if (pArea(P) < (B.area + S.area) * 0.9) continue;   /* つながらなかった */
+    const holes = loops.filter(l => l !== outer && Math.sign(l.a) !== Math.sign(outer.a) && pip(l.P[0][0], l.P[0][1], outer.P)).map(h => sArea(h.P) > 0 ? h.P.slice().reverse() : h.P);
+    const ring = holes.length ? bridge(P, holes) : P;
+    const mem = [B, S], i = next++, keepOpen = {};
+    mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) keepOpen[k] = op[k]; });
+    delete op[String(S.i)];
+    if (op[String(B.i)]) { op[String(i)] = op[String(B.i)]; delete op[String(B.i)]; }
+    const add = fillK.length * cs * cs;
+    const nf = { ...B, i, poly: ring.map(p => [r3(p[0]), r3(p[1])]), area: r2(B.area + S.area + add), peri: r3(pLen(P)), merged: mem.map(f => f.i), joinOpen: { from: mem.map(f => f.i), open: r2(bn * cs), a0: [B.joinOpen, B.edgeFill].map(e => e && e.a0).find(Number.isFinite) ?? B.area } };
+    if (!pip(nf.cx, nf.cy, nf.poly)) { const c = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0]); nf.cx = r3(c[0]); nf.cy = r3(c[1]); }
+    delete nf.floor; delete nf.edgeFill;
+    out.push(nf); merged.push({ i, from: mem.map(f => f.i) }); split[i] = { faces: mem, open: keepOpen };
+    if (why) why.push({ B: B.i, S: S.i, i, open: r2(bn * cs), tot: r2(tot * cs), area: r2(nf.area) });
+  }
+  if (!merged.length) return none;
+  return { faces: (faces || []).filter(f => !taken.has(f)).concat(out), open: op, merged, split };
+}
