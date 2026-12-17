@@ -2,3 +2,4 @@
 tests/e2e/shots/
 tests/e2e/out/
 __pycache__/
+tests/visual3d/out/
