@@ -80,6 +80,6 @@
 
 ## 質問と頼みごと
 
-`docs/memo-2026-12-17-claude-to-katsu.md`・`docs/memo-2026-12-17-claude-to-muse.md` に分けた。
+`docs/memo-2026-12-17-claude-code-to-claude.md`・`docs/memo-2026-12-17-claude-code-to-muse.md` に分けた。
 
 — くらちゃん
