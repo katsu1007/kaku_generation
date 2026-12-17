@@ -21,6 +21,7 @@ import { dimOutFaces, innerDimSegs } from './dimline.js';
 import { absorbIslands } from './islands.js';
 import { wallFill } from './wallfill.js';
 import { closeRooms } from './roomclose.js';
+import { splitByNames, rezoneCut } from './namesplit.js';
 import { edgeFill } from './edgefill.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
@@ -2469,6 +2470,12 @@ function stepRooms(ctx) {
           /* 部屋名の提案（analysis.names、区画の番号ごと）も付け替える。まとめた中で最初に名前のあった物 */
           const A = p.drawing.analysis; if (A && A.names) { const nm = { ...A.names }; to.forEach((ni, k) => { const v = nm[k] != null ? nm[k] : nm[String(k)]; if (v != null && nm[ni] == null) nm[ni] = v; }); p.drawing.analysis = { ...A, names: nm }; }
           if ((p.drawing.zones || []).length) p.drawing.zones = p.drawing.zones.map(z => { const fs = z.faces || []; if (!fs.some(i => to.has(i))) return z; return { ...z, faces: [...new Set(fs.map(i => to.has(i) ? to.get(i) : i))] }; }); };
+        /* 部屋名が2つ以上ある区画（「玄関ホール・廊下」など）を、扉の無い開口で、開口の両側に続く壁の線の続きで区切る（js/namesplit.js・2026-12-17）。元は plan.cut に覚える */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const NS = splitByNames({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, segs: p.drawing.plan.segs || [], texts: (p.drawing.src2 || {}).texts || res.texts || [], off: p.drawing.faceOff || {} });
+          if (Object.keys(NS.cut).length) { p.drawing.plan = { ...p.drawing.plan, faces: NS.faces, cut: { ...(p.drawing.plan.cut || {}), ...NS.cut } }; p.drawing.open = NS.open; res.plan = p.drawing.plan;
+            if ((p.drawing.zones || []).length) p.drawing.zones = rezoneCut(p.drawing.zones, NS.cut, NS.faces); }
+        } catch (e2) { console.warn('部屋名が2つある区画を分けられませんでした', e2); } }
         /* 線と扉で閉じた小さい部屋（会議室など）を、中の家具の線を越えて1つの部屋にし、入り込んだ隣の区画を削る（js/roomclose.js・2026-12-16）。元は split に覚える */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const CR = closeRooms({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, doors: p.drawing.doors || [], fixtures: allFixtures || [] });
