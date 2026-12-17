@@ -311,8 +311,16 @@ export function detectOpenings({ segs = [], faces = [], open = {}, doors = [], p
   });
 
   /* ---------- 振り分け ---------- */
+  const runKeys = new Map();
   const pushRun = (fi, n, ty, a, b, len, ev) => {
-    (runs[fi] = runs[fi] || []).push({ ty, len: q3(len), a: [q3(a[0]), q3(a[1])], b: [q3(b[0]), q3(b[1])], n, src: 'open2', ev });
+    const start = a.map(q3), end = b.map(q3);
+    const key = [ty, ...[start.join(','), end.join(',')].sort()].join('|');
+    if (!runKeys.has(fi)) runKeys.set(fi, new Set());
+    const seen = runKeys.get(fi);
+    /* CAD の重複線は同じ面で一度だけ控除する。壁の反対側の面には別の控除を残す。 */
+    if (seen.has(key)) return;
+    seen.add(key);
+    (runs[fi] = runs[fi] || []).push({ ty, len: q3(len), a: start, b: end, n, src: 'open2', ev });
   };
   /* 候補は「面の辺に乗る物」だけに限る。面の内側の線（家具・器具・仕上げの線）は
    * 実図面では候補の形をいくらでも作るため、辺に乗らない物は出さない。
