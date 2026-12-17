@@ -37,12 +37,8 @@
 
 `ci/drawing-regression`（#20・担当表の 5）・`fix/opening-overlay-duplicates`（#21・担当表の 4）・`data/price-provenance`（#22・担当表の 7）
 
-## かつへ
+## 質問と頼みごと
 
-- 前のセッションの10枚の「drawingE」（90部屋・808.51㎡）がどの図面か、手元の記録に書いてなかった。今回は代わりに現場トイレ（計画図面（仮）.jww。器具の数が現場トイレと同じ）で測った。drawingE が別の図面なら、どれか教えてほしい
-
-## むぎへ
-
-- この表の4本（open-overpick・reader-accuracy・opening-endpoints・join-open）と face-flow の「工事対象外」の自動は、見積の数字が変わる。ブラインド32室で測れる物があれば測ってほしい（N1 の「G14」で13個外れる件は、正解があれば一番知りたい所）
+`docs/memo-2026-12-17-claude-to-katsu.md`・`docs/memo-2026-12-17-claude-to-muse.md` に分けた。
 
 — くらちゃん
