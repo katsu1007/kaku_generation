@@ -25,6 +25,13 @@ const room2 = { ...room, poly: [[2.1, 0], [4, 0], [4, 2.0], [3.0, 2.0], [3.0, 2.
 const w2 = roomHoles([room2, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [big]);
 assert.ok(w2.area < 0.45, `0.5㎡ を超える器具の所は数えない ${w2.area}`);
 
+// 長い洗面カウンター（0.5㎡ を超える）の下は数える（2026-12-21 かつの答え）。同じ形で器具が浴槽なら上の通り数えない
+const longCounter = { t: 'counter', b: [3.0, 2.0, 4.0, 2.8] };
+const w3 = roomHoles([room2, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [longCounter]);
+assert.ok(w3.area >= w2.area + 0.5, `長い洗面カウンターの下は数える ${w3.area}（浴槽なら ${w2.area}）`);
+const dry3 = roomHoles([{ ...room2, name: '事務室' }, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [longCounter]);
+assert.equal(dry3.area, 0, '水まわりでない部屋のカウンターは今まで通り');
+
 // 1つの区画だけの部屋では、部屋のまわりの線のマスを数えない（区画と区画の間だけ）
 const solo = roomHoles([{ i: 9, name: 'トイレ', poly: [[0, 0], [2, 0], [2, 2], [0, 2]], area: 4 }], [], box(0, 0, 2, 2), []);
 assert.equal(solo.area, 0, '区画1つの部屋のまわりは数えない');

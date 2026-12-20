@@ -98,6 +98,8 @@ export function groupGeom(faces) {
  * 机の線で囲まれた所（机の下）も穴になる。器具（便器・洗面台など）が入っている所と、床に面していない所（壁で囲まれた別の小部屋）は穴にしない。壁の2本線の間（壁の厚み）は細いので穴にしない（30cm 幅が取れない所は捨てる）。0.3㎡ 未満の穴も捨てる。
  * 戻り：{ area（穴の広さ ㎡）, cs（マスの大きさ m）, runs: [[x0, x1, y], …]（穴を横に並んだマスの帯で。絵に出す用） } */
 const WET_FIX = new Set(['toilet', 'urinal', 'counter', 'sink', 'slop', 'trough', 'bath']);
+/* 大きくても下を床に数える器具（洗面台・ステンレスの長い流し） */
+const WET_UNDER = new Set(['counter', 'trough']);
 const WET_NAME = /トイレ|便所|WC|洗面|浴室|脱衣|シャワー|化粧室|手洗|風呂/i;
 const pipH = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 export function roomHoles(faces, others = [], segs = [], fixtures = []) {
@@ -167,7 +169,8 @@ export function roomHoles(faces, others = [], segs = [], fixtures = []) {
     sizes.push(cnt); ok.push(fat && cnt * cs * cs >= 0.3); thin.push(wet && !fat && n3 >= cnt * 0.6); }
   /* 水まわりの部屋だけ（2026-12-19）：
    *   ①区画と区画の間の細い帯（ブースの仕切り・ブースの前の帯。まとめた区画を広げて縮めた所が6割以上で、まわりに区画が2つ以上ある物）も床に数える
-   *   ②器具の所（器具の外の四角に半分以上が入るかたまり）は、器具1つ分の合計が 0.5㎡ 以下なら床に数える（積算で 0.5㎡ 以下の欠けは引かない考え方）。大きい器具（浴槽など）の所は今まで通り数えない
+   *   ②器具の所（器具の外の四角に半分以上が入るかたまり）は、器具1つ分の合計が 0.5㎡ 以下なら床に数える（積算で 0.5㎡ 以下の欠けは引かない考え方）。
+   *     洗面台・長い流しの下は、0.5㎡ を超えても床に数える（2026-12-21 かつの答え：長い洗面カウンターの下も水回りの部屋の床）。浴槽など、ほかの大きい器具の所は今まで通り数えない
    * 水まわりでない部屋は今まで通り */
   const fixKeep = new Set();
   if (wet) {
@@ -177,7 +180,7 @@ export function roomHoles(faces, others = [], segs = [], fixtures = []) {
       const c0 = Math.max(0, Math.floor((bx0 - x0) / cs)), c1 = Math.min(W - 1, Math.floor((bx1 - x0) / cs)), r0 = Math.max(0, Math.floor((by0 - y0) / cs)), r1 = Math.min(H - 1, Math.floor((by1 - y0) / cs)); if (c0 > c1 || r0 > r1) return;
       const inB = new Map(); for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const L = lab[r * W + c]; if (L) inB.set(L, (inB.get(L) || 0) + 1); }
       const Ls = [...inB].filter(([L, n]) => n * 2 >= sizes[L]).map(([L]) => L); if (!Ls.length) return;
-      const A = Ls.reduce((s2, L) => s2 + sizes[L], 0) * cs * cs; Ls.forEach(L => { fixL.add(L); ok[L] = A <= 0.5; if (ok[L]) fixKeep.add(L); }); });
+      const A = Ls.reduce((s2, L) => s2 + sizes[L], 0) * cs * cs; const keep = A <= 0.5 || WET_UNDER.has(x.t); Ls.forEach(L => { fixL.add(L); ok[L] = keep; if (keep) fixKeep.add(L); }); });
     /* 細い帯はマスごとに見る：まわり 3マスに別の区画が2つ以上ある所だけ（部屋のまわりの壁の線のマスは数えない） */
     const left = new Int32Array(sizes.length);
     for (let id = 0; id < W * H; id++) { const L = lab[id]; if (!L || !thin[L] || fixL.has(L)) continue; const r = (id / W) | 0, c = id - r * W; let a = 0, two = false;
