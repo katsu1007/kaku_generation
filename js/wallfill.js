@@ -11,7 +11,7 @@
  * 穴は、残す区画か水まわりの器具が入る物だけ穴のまま（ほかは床）。元の区画は split に覚える（「分ける」で戻せる）。
  * レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from }], split } */
-import { loopsOf, bridge } from './floorfill.js';
+import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
@@ -145,10 +145,10 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], furn
     const HP = holes.map(h => sArea(h.P) > 0 ? h.P.slice().reverse() : h.P);
     const area = pArea(P) - HP.reduce((s, h) => s + pArea(h), 0);
     const ring = HP.length ? bridge(P, HP) : P;
-    const i = next++, mem = [W, ...abs], keepOpen = {};
-    mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) keepOpen[k] = op[k]; });
-    abs.forEach(f => { delete op[String(f.i)]; });
-    if (op[String(W.i)]) { op[String(i)] = op[String(W.i)]; delete op[String(W.i)]; }
+    const i = next++, mem = [W, ...abs], keepOpen = {}, runs = [];
+    mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; runs.push(...op[k]); } delete op[k]; });
+    /* 開口：W とまとめた区画の開口のうち、新しい部屋のふち（外まわり・残した穴）にある物を残す。前は W の分だけ残して、まとめた区画の外へのドアが消え、部屋の中になった開口は残っていた（2026-12-19） */
+    { const kr = keepEdgeRuns(runs, [P, ...HP]); if (kr.length) op[String(i)] = kr; }
     let sx = 0, sy = 0; P.forEach(p => { sx += p[0]; sy += p[1]; });
     const nf = { ...W, i, poly: ring.map(p => [r3(p[0]), r3(p[1])]), area: r2(area), peri: r3(pLen(P)), cx: r3(sx / P.length), cy: r3(sy / P.length), merged: mem.map(f => f.i), islands: abs.length, wallFill: { from: mem.map(f => f.i), before: r2(W.area + abs.reduce((s, f) => s + f.area, 0)) } };
     if (!pip(nf.cx, nf.cy, nf.poly)) { const k = q[(q.length / 2) | 0]; nf.cx = r3(ox + ((k % GW) + 0.5) * cs); nf.cy = r3(oy + (((k / GW) | 0) + 0.5) * cs); }

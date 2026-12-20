@@ -10,7 +10,7 @@
  * まとめた部屋には roomClose の印を付ける（後の wallFill で、ほかの部屋にまとめない）。元の区画は split に覚える。
  * レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from, cut }], split } */
-import { loopsOf, bridge } from './floorfill.js';
+import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
@@ -133,8 +133,10 @@ export function closeRooms({ faces = [], segs = [], open = {}, doors = [], fixtu
     if (part.length && cuts.length !== part.length) { if (why) why.push({ ...rep, skipped: 'cut' }); continue; }
     /* 部屋の3割を超えて重なる区画がある時は、区画どうしが重なっている所（大きい区画の形が中の部屋を囲んでいる）とみて何もしない */
     if (cuts.some(c => c.lost > area * 0.3)) { if (why) why.push({ ...rep, skipped: 'overlap', cut: cuts.map(c => [c.o.i, c.lost]) }); continue; }
-    const i = next++, keepOpen = {};
-    inn.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) keepOpen[k] = op[k]; delete op[k]; });
+    const i = next++, keepOpen = {}, runs = [];
+    inn.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; runs.push(...op[k]); } delete op[k]; });
+    /* まとめた部屋の開口：元の区画の開口のうち、部屋のふちにある物を残す（前は全部消えていて、会議室のドアが壁から引かれなかった・2026-12-19） */
+    { const kr = keepEdgeRuns(runs, [P]); if (kr.length) op[String(i)] = kr; }
     let sx = 0, sy = 0; P.forEach(p => { sx += p[0]; sy += p[1]; });
     const base = inn.find(named) || inn.reduce((m, f) => f.area > m.area ? f : m, inn[0]);
     const nf = { ...base, i, poly: P.map(p => [r3(p[0]), r3(p[1])]), area: r2(area), peri: r3(pLen(P)), cx: r3(sx / P.length), cy: r3(sy / P.length), merged: inn.map(f => f.i), islands: inn.length - 1, roomClose: { from: inn.map(f => f.i), before: r2(inn.reduce((s, f) => s + f.area, 0)) } };
