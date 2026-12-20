@@ -1,0 +1,32 @@
+// 水まわりの部屋の床（roomHoles）：ブースの仕切り・ブースの前の帯・壁に付いた小さい器具の所を床に数える（形の決まりの確かめだけ。読み取りの点数ではない）
+import assert from 'node:assert/strict';
+import { roomHoles } from '../js/drawing.js';
+
+const box = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+// 部屋 x 0〜4・y 0〜4。下にブース2つ（x 0〜1.0 と 1.05〜2.05、y 0〜1.5）。ブースの前の帯 y 1.5〜1.6。右の壁に小便器（x 3.6〜4.0・y 2.0〜2.4）
+const room = { i: 1, name: '男子便所', poly: [[2.1, 0], [4, 0], [4, 2.0], [3.6, 2.0], [3.6, 2.4], [4, 2.4], [4, 4], [0, 4], [0, 1.6], [2.1, 1.6]] };
+room.area = 16 - 2.1 * 1.6 - 0.16;
+const boothA = { i: 2, name: '', poly: [[0, 0], [1.0, 0], [1.0, 1.5], [0, 1.5]], area: 1.5 };
+const boothB = { i: 3, name: '', poly: [[1.05, 0], [2.05, 0], [2.05, 1.5], [1.05, 1.5]], area: 1.5 };
+const segs = [...box(0, 0, 4, 4), [1.0, 0, 1.0, 1.5], [1.05, 0, 1.05, 1.5], [2.05, 0, 2.05, 1.5], [2.1, 0, 2.1, 1.6], [0, 1.5, 2.05, 1.5], [0, 1.6, 2.1, 1.6], ...box(3.6, 2.0, 4.0, 2.4)];
+const urinal = { t: 'urinal', b: [3.6, 2.0, 4.0, 2.4] };
+
+const wet = roomHoles([room, boothA, boothB], [], segs, [urinal]);
+const missing = 16 - room.area - boothA.area - boothB.area;   // どの区画にも入っていない所（帯・仕切り・小便器）
+assert.ok(wet.area >= missing * 0.6 && wet.area <= missing + 0.1, `水まわり：帯・仕切り・小便器の所を床に数える ${wet.area}（欠け ${missing.toFixed(2)}）`);
+
+// 名前が水まわりでない部屋は今まで通り（細い所・器具の所は数えない）
+const dry = roomHoles([{ ...room, name: '事務室' }, boothA, boothB], [], segs, [urinal]);
+assert.equal(dry.area, 0, '水まわりでない部屋は今まで通り');
+
+// 大きい器具（0.5㎡ を超える物）の所は数えない
+const big = { t: 'bath', b: [3.0, 2.0, 4.0, 2.8] };
+const room2 = { ...room, poly: [[2.1, 0], [4, 0], [4, 2.0], [3.0, 2.0], [3.0, 2.8], [4, 2.8], [4, 4], [0, 4], [0, 1.6], [2.1, 1.6]] };
+const w2 = roomHoles([room2, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [big]);
+assert.ok(w2.area < 0.45, `0.5㎡ を超える器具の所は数えない ${w2.area}`);
+
+// 1つの区画だけの部屋では、部屋のまわりの線のマスを数えない（区画と区画の間だけ）
+const solo = roomHoles([{ i: 9, name: 'トイレ', poly: [[0, 0], [2, 0], [2, 2], [0, 2]], area: 4 }], [], box(0, 0, 2, 2), []);
+assert.equal(solo.area, 0, '区画1つの部屋のまわりは数えない');
+
+console.log('wetholes ok');
