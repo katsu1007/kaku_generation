@@ -77,6 +77,39 @@ test('キュー：並びは器具（要確認→類似・明細に効く物か�
   assert.deepEqual(flat.map(i => [i.kind, i.key]), [['fx', 3], ['fx', 4], ['fx', 5], ['face', 11], ['face', 12], ['face', 10]]);
 });
 
+test('キュー：2回の読みで割れた区画（v2diff）は区画の先頭に、確定でも出る。印が無ければ並びは今まで通り', () => {
+  const faces = [
+    faceE(10, { judge: 'room', why: ['ゾーン'], area: 9 }),                    // 類似・広い
+    faceE(11, { judge: 'unknown', why: [], area: 1 }),                         // 要確認
+    faceE(12, { judge: 'room', why: ['名前'], area: 4, v2diff: true }),         // 確定だが割れた
+    faceE(13, { judge: 'room', why: ['ゾーン'], area: 2, v2diff: true }),       // 類似・割れた
+    faceE(14, { judge: 'room', why: ['名前'], area: 6 }),                      // 確定・割れていない（出ない）
+  ];
+  const q = buildReviewQueue({ fixNames: FN, countableTypes: COUNTABLE, fixtures: [], furn: [], faces });
+  const flat = q.rows.flatMap(r => r.type === 'item' ? [r.item] : r.items);
+  assert.deepEqual(flat.map(i => i.key), [13, 12, 11, 10]);
+  assert.match(flat[0].reason, /読み直すと/);
+  assert.equal(flat.find(i => i.key === 10).diff, false);
+  /* 印を全部外すと、今までの並び（状態順・広い順）と同じ */
+  const q0 = buildReviewQueue({ fixNames: FN, countableTypes: COUNTABLE, fixtures: [], furn: [], faces: faces.map(f => ({ ...f, v2diff: undefined })) });
+  assert.deepEqual(q0.rows.flatMap(r => r.type === 'item' ? [r.item] : r.items).map(i => i.key), [11, 10, 13]);
+});
+
+test('キュー：割れた印は補足区画には効かず、割れた物と割れていない物は束ねない', () => {
+  const q = buildReviewQueue({
+    fixNames: FN, countableTypes: COUNTABLE, fixtures: [], furn: [],
+    faces: [
+      faceE(20, { judge: 'room', why: ['ゾーン'], area: 3, v2diff: true }),
+      faceE(21, { judge: 'room', why: ['ゾーン'], area: 2 }),
+      faceE(22, { judge: 'room', why: ['名前'], area: 5, supp: true, v2diff: true }),
+    ],
+  });
+  const flat = q.rows.flatMap(r => r.type === 'item' ? [r.item] : r.items);
+  assert.equal(flat[0].key, 20);
+  assert.equal(flat.find(i => i.key === 22).diff, false);
+  assert.ok(q.rows.every(r => r.type === 'item'));   // 20 と 21 は同じ状態・同じ根拠でも束ねない
+});
+
 test('キュー：同じ署名は束ねる。反対証拠（接戦・大きさの印）は見出しに残る', () => {
   const booth = k => fxE(k, { shown: 'toilet', category: 'キッチン・洗濯設備', score: 0.98, tfShown: true, tfRule: 'booth-toilet' });
   const q = buildReviewQueue({

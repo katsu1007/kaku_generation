@@ -1013,7 +1013,7 @@ function reviewCtx(p) {
     const b = poly.length >= 3 ? [Math.min(...poly.map(q => q[0])), Math.min(...poly.map(q => q[1])), Math.max(...poly.map(q => q[0])), Math.max(...poly.map(q => q[1]))] : null;
     return { i: f.i, supp, judge: rj ? rj.map[f.i] : undefined, why: rj ? (rj.why[f.i] || []) : [], area: f.area || 0,
       name: f.name || (supp ? '' : (zoneNameOf.get(f.i) || '')), b,
-      decision: faceDecision(R, f.i), off: notRoom(f), inRoom: roomFaces.has(f.i) };
+      decision: faceDecision(R, f.i), off: notRoom(f), inRoom: roomFaces.has(f.i), v2diff: !supp && !!f.v2diff && !d.v1 };
   });
   return { fixtures, furn, faces, fixNames: FIX_NAMES, countableTypes: Object.keys(FIX_ITEMS) };
 }
@@ -2599,6 +2599,9 @@ function stepRooms(ctx) {
             ['area', 'peri', 'poly', 'cx', 'cy', 'ch', 'name'].forEach(k => { if (f1[k] !== undefined) f2[k] = f1[k]; });
             if (f2.xc !== undefined) delete f2.xc;
             const k2 = String(f2.i), r1 = O1[String(f1.i)]; if (r1 && r1.length) op2[k2] = r1; else delete op2[k2]; });
+          /* 2回の読みで割れた区画（ずらし読み・むぎ 2026-12-20）：2回目の読みに同じ所（上の「同じ所」の決まり）が無い今の区画に印を付ける。
+           * 確認リストで先に出すだけで、区画の形・広さ・見積には使わない。手で囲んだ区画には付けない */
+          V1.forEach(o => { if (!o || !o.poly || o.poly.length < 3) return; if (!used.has(o.i) && !o.hand) o.v2diff = true; else delete o.v2diff; });
           p.drawing.v2 = { faces: P2.faces, open: op2, openDrop: drop, same, roles: res.roles || {}, single: res.single || 0, analysis: analyzeFrame({ segs: res.longSegs && res.longSegs.length ? res.longSegs : res.plan.segs, faces: P2.faces, texts: res.texts || [], fixtures: allFixtures, doors: res.doorList || [], shapes: true }) }; } catch (e2) { console.warn('探し直した区画の解析に失敗', e2); } }
         if (cad && /\.jww$/i.test(cad.name)) {
           const d = p.drawing;
