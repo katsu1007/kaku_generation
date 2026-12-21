@@ -8,7 +8,7 @@
  *   ・水まわりの器具が中に無い
  * 元の区画は split に覚える（「分ける」で戻せる）。レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from, add }], split } */
-import { loopsOf, bridge } from './floorfill.js';
+import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
 
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
 const pArea = P => Math.abs(sArea(P));
@@ -102,10 +102,10 @@ export function edgeFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
     let P = outer.P; if (sArea(P) < 0) P = P.slice().reverse();
     const holes = loops.filter(l => l !== outer && Math.sign(l.a) !== Math.sign(outer.a) && pip(l.P[0][0], l.P[0][1], outer.P)).map(h => sArea(h.P) > 0 ? h.P.slice().reverse() : h.P);
     const ring = holes.length ? bridge(P, holes) : P;
-    const mem = [B, ...from], i = next++, keepOpen = {};
-    mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) keepOpen[k] = op[k]; });
-    [...from].forEach(f => { delete op[String(f.i)]; });
-    if (op[String(B.i)]) { op[String(i)] = op[String(B.i)]; delete op[String(B.i)]; }
+    const mem = [B, ...from], i = next++, keepOpen = {}, runs = [];
+    mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; runs.push(...op[k]); } delete op[k]; });
+    /* 開口：B と足した小さい区画の開口のうち、新しい部屋のふちにある物を残す（wallfill.js と同じ・2026-12-19） */
+    { const kr = keepEdgeRuns(runs, [P, ...holes]); if (kr.length) op[String(i)] = kr; }
     const fromA = [...from].reduce((s, f) => s + f.area, 0), add = addN * cs * cs;
     const nf = { ...B, i, poly: ring.map(p => [r3(p[0]), r3(p[1])]), area: r2(B.area + add), peri: r3(pLen(P)), merged: mem.map(f => f.i), edgeFill: { from: mem.map(f => f.i), add: r2(add), smallA: r2(fromA), a0: B.area } };
     if (!pip(nf.cx, nf.cy, nf.poly)) { const c = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0]); nf.cx = r3(c[0]); nf.cy = r3(c[1]); }

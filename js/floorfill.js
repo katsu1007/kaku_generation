@@ -125,6 +125,19 @@ export function bridge(outer, holes) {
 /* faces：plan.faces、segs：plan.segs（[[x1,y1,x2,y2],…]）、fixtures：器具、open：区画ごとの開口（drawing.open）。cs：マスの大きさ（m）
  * 開口は壁と同じに扱う（前の読み取りが壁の端どうしを見えない線でふさいで区画を分けた所）。ただし扉の無い開口で、端が家具の線に付いている物（机と壁の間のすき間）はふさがない
  * 戻り：{ faces, open, split, merged：新しい区画の i、groups：まとめごとの報告 } */
+/* 区画をまとめた時の開口の引き継ぎ（js/roomclose.js・wallfill.js・edgefill.js で使う。2026-12-19）。
+ * まとめた区画ぜんぶの開口のうち、新しい部屋のふち（外まわりと残した穴のふち）から tol 以内の物だけ残す。
+ * まとめた区画どうしの境目の開口（部屋の中になった物）は外す。両方の区画にあった同じ開口は1つにする。
+ * 端の座標の無い開口は、場所が分からないのでそのまま残す（前の作りと同じ）。js/openmerge.js の mergeOpen と同じ考え方 */
+export function keepEdgeRuns(runs, loops, tol = 0.3) {
+  const L = (loops || []).filter(P => P && P.length >= 2);
+  const dist = (x, y) => { let m = Infinity; for (const P of L) for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const p = P[b], q = P[a], dx = q[0] - p[0], dy = q[1] - p[1], LL = dx * dx + dy * dy; let t = LL ? ((x - p[0]) * dx + (y - p[1]) * dy) / LL : 0; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - p[0] - t * dx, y - p[1] - t * dy)); } return m; };
+  const seen = new Set();
+  return (runs || []).filter(r => { if (!r) return false; if (!Array.isArray(r.a) || !Array.isArray(r.b)) return true;
+    const mx = (r.a[0] + r.b[0]) / 2, my = (r.a[1] + r.b[1]) / 2; if (L.length && dist(mx, my) > tol) return false;
+    const k = r.ty + Math.round(mx * 5) + ',' + Math.round(my * 5); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
 export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs = 0.03, clusters = null } = {}) {
   const res = { faces, open, split: {}, merged: [], groups: [] };
   /* 速くするため：外の四角の外の点は、多角形の中に入らない（pip と同じ答え）。四角は多角形ごとに覚える（この呼び出しの間だけ） */
