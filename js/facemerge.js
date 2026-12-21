@@ -319,7 +319,7 @@ export function promoteSupp({ faces, open = {}, split: split0 = {}, polyFaces = 
 
 /* 印だけの突き合わせ。互いに最も重なる面を対応させ、ブースの小片全部に印を付けない。
  * 相手が消えた所、わずかにかすった所、同率で相手を特定できない所は判定しない。 */
-export function markReviewGaps(faces, whole) {
+export function markReviewGaps(faces, whole, { append = false } = {}) {
   const valid = f => !f.hand && Number.isFinite(f.area) && f.area > 0 && f.poly?.length >= 3;
   const best = new Map();
   function record(f, other, area) {
@@ -329,7 +329,7 @@ export function markReviewGaps(faces, whole) {
   }
   const candidates = whole.filter(valid).map(f => ({ f, pt: inPt(f.poly), box: bbOf(f.poly) }));
   for (const f of faces) {
-    delete f.v2diff;
+    if (!append || f.hand) delete f.v2diff;
     if (!valid(f)) continue;
     const pt = inPt(f.poly), bounds = bbOf(f.poly);
     for (const { f: g, pt: q, box } of candidates) {

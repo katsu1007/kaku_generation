@@ -2,6 +2,7 @@
  * 前のKAKU（old/）の読み取りの部分を、画面に出さずに裏で動かして結果だけもらう。
  * 読み取りの精度を変えないため、前のKAKUのコードには手を入れない（テスト図面22枚と実図面で同じ結果になることを確かめてある）。
  * 前のKAKUの保存場所には、作業用の案件と図面を残さない（読み終わったら消す）。 */
+import { furnitureComponents } from './lineroles.js';
 import { stitchTexts } from './textstitch.js';
 import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
 
@@ -254,6 +255,27 @@ export async function readWithFixtures(file, opt = {}) {
               out.reviewFaces = (E.__kxP2?.faces || []).map(f => ({ area: f.area, poly: f.poly }));
             } finally { E.__kxP2 = null; E.__kxFurn = original; }
           }
+        }
+        /* 家具のかたまりだけを外した別の読み。rgSingleLines や RG.segOff による
+         * 小区画の吸収を混ぜない。元の手修正と通常の計算結果は必ず復元する。 */
+        const keep = new Set();
+        keyOf.forEach((key, i) => { if (useK.has(key)) keep.add(i); });
+        const ignored = E.eval('new Set(RG.userOff || [])');
+        const ids = furnitureComponents(raw, keep, ignored);
+        if (ids.length) {
+          E.__kxComponents = ids;
+          try {
+            out.furnitureFaces = E.eval(`(() => {
+              const saved = RG;
+              try {
+                RG = { ...saved, userOff: new Set(saved.userOff || []) };
+                for (const i of window.__kxComponents) RG.userOff.add(i);
+                rgCompute();
+                const plan = KakuEngine.plan();
+                return (plan?.faces || []).map(f => ({ area: f.area, poly: f.poly }));
+              } finally { RG = saved; }
+            })()`);
+          } finally { delete E.__kxComponents; }
         }
       } catch (e) { console.warn('区画の探し直しに失敗', e); }
     }

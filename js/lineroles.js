@@ -161,3 +161,52 @@ export function reviewLines({ segs, groups }, fixtures, off) {
   });
   return [...result];
 }
+
+/* 確認専用。エンジンの端点（m、1mm丸め）が一致する線を連結し、
+ * 2本以上の連結成分全体が幅・高さとも2.6m以内なら外す。孤立した1本は残す。層名は使わない。
+ * 手で「使う」にした線につながる部分も、まとめて残す。 */
+export function furnitureComponents({ segs, groups }, keep = new Set(), ignored = new Set()) {
+  const ends = new Map(), parent = new Int32Array(segs.length).fill(-1);
+  function root(i) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+  function connect(i, x, y) {
+    const key = x + ',' + y;
+    const j = ends.get(key);
+    if (j === undefined) ends.set(key, i);
+    else parent[root(i)] = root(j);
+  }
+  segs.forEach(([x, y, u, v, g], i) => {
+    if (!groups[g]?.on || ignored.has(i) || (x === u && y === v)) return;
+    parent[i] = i;
+    connect(i, x, y);
+    connect(i, u, v);
+  });
+  const boxes = new Map();
+  segs.forEach(([x, y, u, v, g], i) => {
+    if (parent[i] < 0) return;
+    const k = root(i);
+    let b = boxes.get(k);
+    if (!b) {
+      b = { left: x, right: x, bottom: y, top: y, count: 0, keep: false };
+      boxes.set(k, b);
+    }
+    b.count++;
+    b.left = Math.min(b.left, x, u);
+    b.right = Math.max(b.right, x, u);
+    b.bottom = Math.min(b.bottom, y, v);
+    b.top = Math.max(b.top, y, v);
+    if (keep.has(g) || b.right - b.left > 2.6 + 1e-9 || b.top - b.bottom > 2.6 + 1e-9) b.keep = true;
+  });
+  const ids = [];
+  for (let i = 0; i < parent.length; i++) {
+    if (parent[i] < 0) continue;
+    const box = boxes.get(root(i));
+    if (box.count > 1 && !box.keep) ids.push(i);
+  }
+  return ids;
+}

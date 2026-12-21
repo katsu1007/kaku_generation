@@ -2587,6 +2587,11 @@ function stepRooms(ctx) {
           try { markReviewGaps(res.plan.faces, res.reviewFaces || res.v2.faces); }
           catch (e2) { console.warn('確認用の面積比較に失敗', e2); }
         }
+        /* PR #32 の印を残し、家具の読みでも同じ条件で割れた面を追加する。 */
+        if (cad && res.furnitureFaces?.length) {
+          try { markReviewGaps(res.plan.faces, res.furnitureFaces, { append: true }); }
+          catch (e2) { console.warn('家具を外した面積比較に失敗', e2); }
+        }
         if (cad && res.v2) { try { const P2 = { faces: res.v2.faces }; orderFacesOf(P2);
           /* 扉の無い開口は「区画の辺に壁の線が無い所」で決めるので、区画の形が壁の線に沿っていないと、辺のほとんどが開口になる。
            * 開口が周りの3割以上になる区画は、形が合っていないと見て、扉の無い開口を引かない（分からない物を引かない。ドアは残す） */
