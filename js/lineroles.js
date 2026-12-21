@@ -120,3 +120,44 @@ export function lockerLines(segs, use = () => true, opt = {}) {
   scan(H, true); scan(V, false);
   return [...out];
 }
+
+/* 確認リスト専用。壁を横切る線は器具の線と見なさず、両端が同じ器具内にある時だけ外す。
+ * ブース専用層以外では便器のそばで両端が対応する厚さ4cm以下の二重線だけを仕切りとする。 */
+export function reviewLines({ segs, groups }, fixtures, off) {
+  const wet = new Set(['toilet', 'urinal', 'sink', 'slop', 'counter', 'trough', 'bath', 'kitchen']);
+  const boxes = [], toilets = [];
+  for (const f of fixtures) {
+    if (!f?.b || !wet.has(f.t)) continue;
+    const [x, y, u, v] = f.b;
+    boxes.push([Math.min(x,u), Math.min(y,v), Math.max(x,u), Math.max(y,v)]);
+    if (f.t === 'toilet') toilets.push([(x+u)/2, (y+v)/2]);
+  }
+  const booth = groups.map(g => /ブース|BOOTH/i.test((g.layer || '').normalize('NFKC')));
+  if (!boxes.length && !booth.some(Boolean)) return [];
+  const result = new Set(), near = new Map();
+  const key = (x,y) => Math.floor(x/.05) + ',' + Math.floor(y/.05);
+  segs.forEach(([x,y,u,v,g], i) => {
+    if (!groups[g]?.on || off.has(g)) return;
+    const left = Math.min(x,u), right = Math.max(x,u), bottom = Math.min(y,v), top = Math.max(y,v);
+    if (booth[g] || boxes.some(([l,b,r,t]) => left >= l && right <= r && bottom >= b && top <= t)) {
+      result.add(i); return;
+    }
+    if (!toilets.some(([a,b]) => Math.hypot((x+u)/2-a, (y+v)/2-b) <= 2.5)) return;
+    const dx = u-x, dy = v-y, len = Math.hypot(dx,dy);
+    if (len < .05) return;
+    for (let a=-1; a<=1; a++) for (let b=-1; b<=1; b++) {
+      for (const [j,p,q,r,s] of near.get(key(x+a*.05,y+b*.05)) || []) {
+        const width = Math.abs(dx*(q-y)-dy*(p-x))/len;
+        if (width < .001 || width > .040001 || Math.hypot(p-x,q-y) > .040001 || Math.hypot(r-u,s-v) > .040001) continue;
+        if (Math.hypot(p-x-r+u,q-y-s+v) > .002) continue;
+        result.add(i); result.add(j);
+      }
+    }
+    for (const pair of [[i,x,y,u,v],[i,u,v,x,y]]) {
+      const k = key(pair[1],pair[2]);
+      if (!near.has(k)) near.set(k, []);
+      near.get(k).push(pair);
+    }
+  });
+  return [...result];
+}
