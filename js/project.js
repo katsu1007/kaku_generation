@@ -8,10 +8,10 @@ import { workChecks } from './workcheck.js';
 import { makerLinks } from './makers.js';
 import { analyzeAll as analyzeFrame, VER as R2VER } from './reader2/index.js';
 import { groupRoles, ROLE } from './reader2/lines.js';
-import { furnitureLines, lockerLines } from './lineroles.js';
+import { furnitureLines, lockerLines, reviewLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts } from './reader2/text.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
-import { mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
+import { markReviewGaps, mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
 import { mergeOpen, doorSectors, doorRooms, fillPockets } from './openmerge.js';
 import { mergeByFurniture } from './furnmerge.js';
 import { floorFill } from './floorfill.js';
@@ -2284,7 +2284,10 @@ function stepRooms(ctx) {
               try { const lk = lockerLines(raw.segs, i => { const gi = raw.segs[i][4]; return gi >= 0 && raw.groups[gi] && raw.groups[gi].on && !offG.has(gi); }, { keepBoxes: (out.fixtures || []).filter(x => x && x.b && x.t !== 'other' && x.t !== 'counter').map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]) });
                 out.lockerLines = lk.length; if (lk.length) furn = [...new Set([...furn, ...lk])]; } catch (e3) { console.warn('ロッカーの列を見分けられませんでした', e3); }
               out.furnLines = furn.length;
-              return { groups: [...offG], segs: furn };
+              const rg = { groups: [...offG], segs: furn };
+              try { rg.review = reviewLines(raw, out.fixtures || [], offG); }
+              catch (e3) { console.warn('確認用の線の判定に失敗', e3); }
+              return rg;
             } catch (e2) { console.warn('線の役割を見分けられませんでした', e2); return []; } } });
           /* 家具で割れた区画をまとめる：試しの区画（家具の線を外して壁の線だけで探した区画）1つの中に、今の区画が2つ以上入る所だけ置き換える（js/facemerge.js）。
            * 元の区画は plan.split に覚えるので「分ける」で戻せる */
@@ -2579,6 +2582,11 @@ function stepRooms(ctx) {
          * 輪郭の照合で拾って判断済みにする（drawing.review に auto:'template' で残る）。
          * 確認の判断の引き継ぎの後に置く */
         if (cad) { try { const pool = (res.allSegs && res.allSegs.length) ? res.allSegs : [...(res.plan.segs || []), ...(res.plan.dsegs || [])]; applyTemplatePropagation(p, pool); } catch (e2) { console.warn('型の伝播に失敗', e2); } }
+        /* 従来の5%以内の数字の引き継ぎとは独立に、上書き前の面積を比較する */
+        if (cad && (res.reviewFaces || res.v2)) {
+          try { markReviewGaps(res.plan.faces, res.reviewFaces || res.v2.faces); }
+          catch (e2) { console.warn('確認用の面積比較に失敗', e2); }
+        }
         if (cad && res.v2) { try { const P2 = { faces: res.v2.faces }; orderFacesOf(P2);
           /* 扉の無い開口は「区画の辺に壁の線が無い所」で決めるので、区画の形が壁の線に沿っていないと、辺のほとんどが開口になる。
            * 開口が周りの3割以上になる区画は、形が合っていないと見て、扉の無い開口を引かない（分からない物を引かない。ドアは残す） */
@@ -2599,9 +2607,6 @@ function stepRooms(ctx) {
             ['area', 'peri', 'poly', 'cx', 'cy', 'ch', 'name'].forEach(k => { if (f1[k] !== undefined) f2[k] = f1[k]; });
             if (f2.xc !== undefined) delete f2.xc;
             const k2 = String(f2.i), r1 = O1[String(f1.i)]; if (r1 && r1.length) op2[k2] = r1; else delete op2[k2]; });
-          /* 2回の読みで割れた区画（ずらし読み・むぎ 2026-12-20）：2回目の読みに同じ所（上の「同じ所」の決まり）が無い今の区画に印を付ける。
-           * 確認リストで先に出すだけで、区画の形・広さ・見積には使わない。手で囲んだ区画には付けない */
-          V1.forEach(o => { if (!o || !o.poly || o.poly.length < 3) return; if (!used.has(o.i) && !o.hand) o.v2diff = true; else delete o.v2diff; });
           p.drawing.v2 = { faces: P2.faces, open: op2, openDrop: drop, same, roles: res.roles || {}, single: res.single || 0, analysis: analyzeFrame({ segs: res.longSegs && res.longSegs.length ? res.longSegs : res.plan.segs, faces: P2.faces, texts: res.texts || [], fixtures: allFixtures, doors: res.doorList || [], shapes: true }) }; } catch (e2) { console.warn('探し直した区画の解析に失敗', e2); } }
         if (cad && /\.jww$/i.test(cad.name)) {
           const d = p.drawing;
