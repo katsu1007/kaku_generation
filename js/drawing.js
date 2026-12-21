@@ -186,10 +186,11 @@ export function roomHoles(faces, others = [], segs = [], fixtures = [], opt = {}
       const inB = new Map(); for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const L = lab[r * W + c]; if (L) inB.set(L, (inB.get(L) || 0) + 1); }
       const Ls = [...inB].filter(([L, n]) => n * 2 >= sizes[L]).map(([L]) => L); if (!Ls.length) return;
       const A = Ls.reduce((s2, L) => s2 + sizes[L], 0) * cs * cs; const keep = A <= 0.5 || WET_UNDER.has(x.t); Ls.forEach(L => { fixL.add(L); ok[L] = keep; if (keep) { fixKeep.add(L); wetAdd.add(L); } else wetAdd.delete(L); }); });
-    /* 細い帯はマスごとに見る：まわり 3マスに別の区画が2つ以上ある所だけ（部屋のまわりの壁の線のマスは数えない） */
-    const left = new Int32Array(sizes.length);
+    /* 細い帯はマスごとに見る：まわり 24cm（3マス以上）に別の区画が2つ以上ある所だけ（部屋のまわりの壁の線のマスは数えない）。
+     * 前は 3マス（12cm）で、幅 18cm ほどの帯（大便器のブースと小便器の間）の、片方の区画に近い列を捨てていた（kaku_generation・2026-12-22） */
+    const left = new Int32Array(sizes.length), RB = Math.max(3, Math.round(0.24 / cs));
     for (let id = 0; id < W * H; id++) { const L = lab[id]; if (!L || !thin[L] || fixL.has(L)) continue; const r = (id / W) | 0, c = id - r * W; let a = 0, two = false;
-      for (let dr = -3; dr <= 3 && !two; dr++) for (let dc = -3; dc <= 3; dc++) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue; const v = fid[rr * W + cc]; if (!v) continue; if (!a) a = v; else if (v !== a) { two = true; break; } }
+      for (let dr = -RB; dr <= RB && !two; dr++) for (let dc = -RB; dc <= RB; dc++) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue; const v = fid[rr * W + cc]; if (!v) continue; if (!a) a = v; else if (v !== a) { two = true; break; } }
       if (two) left[L]++; else lab[id] = 0; }
     for (let L = 1; L < sizes.length; L++) if (thin[L] && !fixL.has(L) && !left[L]) ok[L] = false;
     /* ③区画の形が角を切った所（線で仕切られていないのに、区画の形の外になった所。給湯室の流し台の脇など）：
