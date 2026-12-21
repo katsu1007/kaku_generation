@@ -100,9 +100,9 @@ export function groupGeom(faces) {
 const WET_FIX = new Set(['toilet', 'urinal', 'counter', 'sink', 'slop', 'trough', 'bath']);
 /* 大きくても下を床に数える器具（洗面台・ステンレスの長い流し） */
 const WET_UNDER = new Set(['counter', 'trough']);
-const WET_NAME = /トイレ|便所|WC|洗面|浴室|脱衣|シャワー|化粧室|手洗|風呂/i;
+const WET_NAME = /トイレ|便所|WC|洗面|浴室|脱衣|シャワー|化粧室|手洗|風呂|給湯|湯沸/i;
 const pipH = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-/* opt.gaps：部屋の区画ごとの「壁ぎわのすき間」（js/wallgap.js の floorGapOf）の輪 { i：区画の番号, rings }。そこはもう床に足してあるので、水まわりの部屋では穴に数えない */
+/* opt.name：部屋の名前（水まわりの部屋か見る用）。opt.gaps：部屋の区画ごとの「壁ぎわのすき間」（js/wallgap.js の floorGapOf）の輪 { i：区画の番号, rings }。そこはもう床に足してあるので、水まわりの部屋では穴に数えない */
 export function roomHoles(faces, others = [], segs = [], fixtures = [], opt = {}) {
   const F = faces.filter(f => f && f.poly && f.poly.length >= 3);
   if (!F.length) return { area: 0, cs: 0, runs: [] };
@@ -127,7 +127,8 @@ export function roomHoles(faces, others = [], segs = [], fixtures = [], opt = {}
   const gapI = new Map();   // 区画の番号 → すき間の広さ
   /* 水まわりの部屋（60㎡ 以下で、区画の名前がトイレ・便所・洗面・浴室など）か。マスごとに、どの区画か（細い帯が区画と区画の間か見る用） */
   /* 図面の器具は、実図面では机・椅子・ソファを便器・浴槽と見間違えていることが多い（社長室・応接室に「浴槽」「小便器」）ので、器具では決めず、区画の名前で決める */
-  const wet = F.reduce((s2, f) => s2 + (+f.area || 0), 0) <= 60 && F.some(f => WET_NAME.test(String(f.name || '').normalize('NFKC')));
+  /* 部屋の名前（opt.name。ゾーンから作った部屋は、区画に名前が無くてもゾーンの名前がある）も見る（kaku_generation・2026-12-21） */
+  const wet = F.reduce((s2, f) => s2 + (+f.area || 0), 0) <= 60 && (F.some(f => WET_NAME.test(String(f.name || '').normalize('NFKC'))) || WET_NAME.test(String(opt.name || '').normalize('NFKC')));
   const fid = wet ? new Int32Array(W * H) : null;
   if (wet) F.forEach((f, k) => { let py0 = Infinity, py1 = -Infinity; f.poly.forEach(q => { if (q[1] < py0) py0 = q[1]; if (q[1] > py1) py1 = q[1]; });
     for (let r = Math.max(0, Math.floor((py0 - y0) / cs)); r <= Math.min(H - 1, Math.ceil((py1 - y0) / cs)); r++) for (let c = 0; c < W; c++) { const id = r * W + c; if (g[id] === 1 && !fid[id] && pipH(x0 + (c + 0.5) * cs, y0 + (r + 0.5) * cs, f.poly)) fid[id] = k + 1; } });
@@ -191,6 +192,12 @@ export function roomHoles(faces, others = [], segs = [], fixtures = [], opt = {}
       for (let dr = -3; dr <= 3 && !two; dr++) for (let dc = -3; dc <= 3; dc++) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= H || cc >= W) continue; const v = fid[rr * W + cc]; if (!v) continue; if (!a) a = v; else if (v !== a) { two = true; break; } }
       if (two) left[L]++; else lab[id] = 0; }
     for (let L = 1; L < sizes.length; L++) if (thin[L] && !fixL.has(L) && !left[L]) ok[L] = false;
+    /* ③区画の形が角を切った所（線で仕切られていないのに、区画の形の外になった所。給湯室の流し台の脇など）：
+     *   細くて上の決まりで捨てた穴のうち、線をはさまずに部屋の床のマスにじかに 30cm 以上接していて、0.05㎡ 以上の物は床に数える（kaku_generation・2026-12-21） */
+    const touch = new Int32Array(sizes.length);
+    for (let id = 0; id < W * H; id++) { const L = lab[id]; if (!L || ok[L] || fixL.has(L)) continue; const r = (id / W) | 0, c = id - r * W;
+      if ((c > 0 && g[id - 1] === 1) || (c < W - 1 && g[id + 1] === 1) || (r > 0 && g[id - W] === 1) || (r < H - 1 && g[id + W] === 1)) touch[L]++; }
+    for (let L = 1; L < sizes.length; L++) if (!ok[L] && !fixL.has(L) && touch[L] * cs >= 0.3 && sizes[L] * cs * cs >= 0.05) { ok[L] = true; wetAdd.add(L); }
   }
   /* 部屋の床に面していない穴（壁で囲まれた別の小部屋・パイプスペースなど）は数えない。
      穴のまわり 5マスのうち、線と細い所（壁の厚み）以外のマスの 3割以上がまとめた区画（床）である物だけ。机は机の縁の線の向こうがすぐ床 */

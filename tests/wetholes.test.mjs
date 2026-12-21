@@ -46,4 +46,16 @@ assert.ok(wGap.area <= wet.area - 0.12 && wGap.area >= wet.area - 0.2, `すき�
 const solo = roomHoles([{ i: 9, name: 'トイレ', poly: [[0, 0], [2, 0], [2, 2], [0, 2]], area: 4 }], [], box(0, 0, 2, 2), []);
 assert.equal(solo.area, 0, '区画1つの部屋のまわりは数えない');
 
+// 区画に名前が無くても、部屋の名前（ゾーンの名前など・opt.name）が水まわりなら同じに数える（給湯室・2026-12-21）
+const nn = roomHoles([{ ...room2, name: '' }, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [longCounter], { name: '給湯室' });
+assert.ok(Math.abs(nn.area - w3.area) <= 0.011, `部屋の名前で水まわりと見る ${nn.area}（区画の名前なら ${w3.area}）`);
+const nd = roomHoles([{ ...room2, name: '' }, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [longCounter], { name: '事務室' });
+assert.equal(nd.area, 0, '部屋の名前が水まわりでなければ今まで通り');
+
+// 区画の形が角を切った所（線で仕切られていないのに形の外になった所）は、水まわりの部屋では床に数える
+const cut = { i: 7, name: '', poly: [[0, 0], [2.4, 0], [2.4, 1.8], [1.8, 2.4], [0, 2.4]], area: 5.76 - 0.18 };
+const wc = roomHoles([cut], [], box(0, 0, 2.4, 2.4), [], { name: '給湯室' });
+assert.ok(wc.area >= 0.12 && wc.area <= 0.22, `角の欠けを床に数える ${wc.area}（欠け 0.18）`);
+assert.equal(roomHoles([cut], [], box(0, 0, 2.4, 2.4), [], { name: '会議室' }).area, 0, '水まわりでない部屋は今まで通り');
+
 console.log('wetholes ok');
