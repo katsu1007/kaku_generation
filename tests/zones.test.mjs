@@ -142,3 +142,33 @@ test('器具のある小部屋の並び（ブース）は表と見ない', () =>
   let booths = 0; for (let k = 10; k < i; k++) if (used.has(k)) booths++;
   assert.ok(booths >= 4, `ブースがゾーンから外れてしまった（入ったのは ${booths} 件）`);
 });
+
+/* 2026-12-21（kaku_generation）：壁で囲まれた小さい部屋の名前は、隣の広い部屋に移さない */
+test('壁で囲まれた小さい浴室・便所の名前は、その部屋のゾーンになる（廊下に移らない）', () => {
+  const hall = room(0, 0, 8, 3), bath = room(0, 3, 2, 1.3), wc = room(2, 3, 0.9, 1.1);
+  const zones = computeZones({
+    segs: [...hall.segs, ...bath.segs, ...wc.segs],
+    faces: [F(1, { ...hall.face, area: 24, name: '廊下' }), F(2, { ...bath.face, area: 2.6, name: '浴室' }), F(3, { ...wc.face, area: 0.99, name: 'WC' })],
+    texts: [{ t: '廊下', x: 4, y: 1.5 }, { t: '浴室', x: 1, y: 3.65 }, { t: 'WC', x: 2.45, y: 3.55 }],
+    doors: []
+  });
+  const z = n => zones.find(q => q.faces.includes(n));
+  assert.equal(z(2).name, '浴室');
+  assert.equal(z(3).name, 'WC');
+  assert.equal(z(1).name, '廊下');
+  assert.deepEqual(z(1).faces, [1]);
+});
+
+test('寝室とつながったWIC（名前の付いた区画）は、寝室とは別のゾーンになる', () => {
+  /* 4m×4m の寝室の右上に、扉の無いWIC（1.2m×2m）。WICの区画には名前があるが、文字は部屋名の種にならない */
+  const bed = room(0, 0, 4, 4), segs = [...bed.segs, [2.8, 4, 2.8, 2.6], [2.8, 2.0, 4, 2.0]];
+  const zones = computeZones({
+    segs,
+    faces: [F(1, { poly: [[0, 0], [4, 0], [4, 2], [2.8, 2], [2.8, 4], [0, 4]], cx: 1.6, cy: 1.6, area: 13.6, name: '主寝室' }), F(2, { poly: [[2.8, 2], [4, 2], [4, 4], [2.8, 4]], cx: 3.4, cy: 3, area: 2.4, name: 'WIC' })],
+    texts: [{ t: '主寝室', x: 1.5, y: 1.5 }, { t: 'WIC', x: 3.4, y: 3 }],
+    doors: []
+  });
+  const z = n => zones.find(q => q.faces.includes(n));
+  assert.equal(z(1).name, '主寝室');
+  assert.equal(z(2).name, 'WIC');
+});
