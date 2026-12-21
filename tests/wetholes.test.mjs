@@ -21,7 +21,7 @@ assert.equal(dry.area, 0, '水まわりでない部屋は今まで通り');
 
 // 大きい器具（0.5㎡ を超える物）の所は数えない
 const big = { t: 'bath', b: [3.0, 2.0, 4.0, 2.8] };
-const room2 = { ...room, poly: [[2.1, 0], [4, 0], [4, 2.0], [3.0, 2.0], [3.0, 2.8], [4, 2.8], [4, 4], [0, 4], [0, 1.6], [2.1, 1.6]] };
+const room2 = { ...room, poly: [[2.1, 0], [4, 0], [4, 2.0], [3.0, 2.0], [3.0, 2.8], [4, 2.8], [4, 4], [0, 4], [0, 1.6], [2.1, 1.6]], area: 16 - 2.1 * 1.6 - 0.8 };
 const w2 = roomHoles([room2, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [big]);
 assert.ok(w2.area < 0.45, `0.5㎡ を超える器具の所は数えない ${w2.area}`);
 
@@ -31,6 +31,16 @@ const w3 = roomHoles([room2, boothA, boothB], [], [...segs.slice(0, 10), ...box(
 assert.ok(w3.area >= w2.area + 0.5, `長い洗面カウンターの下は数える ${w3.area}（浴槽なら ${w2.area}）`);
 const dry3 = roomHoles([{ ...room2, name: '事務室' }, boothA, boothB], [], [...segs.slice(0, 10), ...box(3.0, 2.0, 4.0, 2.8)], [longCounter]);
 assert.equal(dry3.area, 0, '水まわりでない部屋のカウンターは今まで通り');
+
+// 区画の広さに、形の外の器具の所が既に入っている時は、二重に数えない（平屋住宅のトイレ・2026-12-21）
+const wDbl = roomHoles([{ ...room, area: room.area + 0.16 }, boothA, boothB], [], segs, [urinal]);
+assert.ok(Math.abs(wDbl.area - Math.max(0, wet.area - 0.16)) <= 0.011, `広さに入っている分は引く ${wDbl.area}（元 ${wet.area}）`);
+const dDbl = roomHoles([{ ...room, name: '事務室', area: room.area + 0.16 }, boothA, boothB], [], segs, [urinal]);
+assert.equal(dDbl.area, 0, '水まわりでない部屋は今まで通り');
+
+// 壁ぎわのすき間（もう床に足してある所）は穴に数えない
+const wGap = roomHoles([room, boothA, boothB], [], segs, [urinal], { gaps: [{ i: 1, rings: [[[3.6, 2.0], [4, 2.0], [4, 2.4], [3.6, 2.4]]] }] });
+assert.ok(wGap.area <= wet.area - 0.12 && wGap.area >= wet.area - 0.2, `すき間の所は数えない ${wGap.area}（元 ${wet.area}）`);
 
 // 1つの区画だけの部屋では、部屋のまわりの線のマスを数えない（区画と区画の間だけ）
 const solo = roomHoles([{ i: 9, name: 'トイレ', poly: [[0, 0], [2, 0], [2, 2], [0, 2]], area: 4 }], [], box(0, 0, 2, 2), []);
