@@ -1,0 +1,82 @@
+name: Verify KAKU on pull requests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  javascript:
+    name: JavaScript tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all Node test suites
+        run: git ls-files -z -- 'tests/*.test.mjs' | xargs -0 node --test
+
+  drawings:
+    name: Drawing regression (28 DXF)
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check fixture access settings
+        env:
+          FIXTURE_TOKEN: ${{ secrets.GAISAN_FIXTURES_READ_TOKEN }}
+          FIXTURE_REF: ${{ vars.GAISAN_FIXTURES_REF }}
+        run: |
+          if [[ -z "$FIXTURE_TOKEN" ]]; then
+            echo "::error::Set the repository secret GAISAN_FIXTURES_READ_TOKEN."
+            exit 1
+          fi
+          if [[ ! "$FIXTURE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Set GAISAN_FIXTURES_REF to the full commit SHA of the approved fixture set."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          path: pr
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - name: Checkout pinned fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: katsu1007/gaisan
+          ref: ${{ vars.GAISAN_FIXTURES_REF }}
+          token: ${{ secrets.GAISAN_FIXTURES_READ_TOKEN }}
+          sparse-checkout: kaku-tests/fixtures
+          path: fixture-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Chromium for the import tests
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+      - name: Compare the PR merge result against the PR base
+        env:
+          KAKU_TESTS: ${{ github.workspace }}/fixture-source/kaku-tests
+        run: |
+          set -euo pipefail
+          python -m http.server --bind 127.0.0.1 --directory base 8765 > "$RUNNER_TEMP/kaku-base.log" 2>&1 &
+          base_server=$!
+          python -m http.server --bind 127.0.0.1 --directory pr 8766 > "$RUNNER_TEMP/kaku-pr.log" 2>&1 &
+          pr_server=$!
+          trap 'kill "$base_server" "$pr_server" 2>/dev/null || true' EXIT
+          for port in 8765 8766; do
+            curl --fail --silent --show-error --retry 5 --retry-connrefused "http://127.0.0.1:${port}/" > /dev/null
+          done
+          KAKU_URL=http://127.0.0.1:8765/ python pr/tests/regress_drawing.py --expect-count 28 --summary-only --scores "$RUNNER_TEMP/kaku-base.json"
+          KAKU_URL=http://127.0.0.1:8766/ python pr/tests/regress_drawing.py --expect-count 28 --summary-only --against "$RUNNER_TEMP/kaku-base.json"
