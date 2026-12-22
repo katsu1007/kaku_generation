@@ -60,11 +60,11 @@ export async function readWithFixtures(file, opt = {}) {
     /* かつが「線を外す」で外した線（opt.lineOff：keys＝同じ種類の線〈レイヤー｜色｜線種〉、segs＝その線だけ〈図面の座標〉）。
      * 外してから区画を探し直し、前のKAKUの図面（KAKU_plan）もそれに入れ替える。後の新しい読み取り（試し）の探し直しにも効く */
     const LO = opt.lineOff || null;
-    if (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length)) { try {
+    if (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length || (LO.layers || []).length)) { try {
       await step('外した線を除いて、区画を探し直しています');
-      const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: LO.keys || [], segs: LO.segs || [], use: LO.use || [] };
+      const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: LO.keys || [], segs: LO.segs || [], use: LO.use || [], layers: LO.layers || [] };   // layers：区画探しに使わないレイヤー（PDF の細い線。人が「使う」に戻した種類は use が勝つ）
       E.eval(`(()=>{const U=window.__kxUO,M=rgM(),q=v=>Math.round(v*1000)/1000,K=new Set(U.keys),k2=(a,b)=>{const x=q(a[0])+','+q(a[1]),y=q(b[0])+','+q(b[1]);return x<y?x+';'+y:y+';'+x};
-        const ON=new Set(U.use||[]);RG.groups.forEach(g=>{if(K.has(g.key))g.on=false;else if(ON.has(g.key))g.on=true});const want=new Set(U.segs.map(s=>k2([s[0],s[1]],[s[2],s[3]]))),so=new Set();
+        const ON=new Set(U.use||[]),LY=new Set(U.layers||[]);RG.groups.forEach(g=>{if(K.has(g.key))g.on=false;else if(ON.has(g.key))g.on=true;else if(LY.has(g.layer))g.on=false});const want=new Set(U.segs.map(s=>k2([s[0],s[1]],[s[2],s[3]]))),so=new Set();
         if(want.size)RG.segs.forEach((s,i)=>{if(want.has(k2(KAKU_rerot([s[1]*M,s[2]*M],M),KAKU_rerot([s[3]*M,s[4]*M],M))))so.add(i)});
         RG.userOff=so;rgCompute()})()`);
       const eng = await W.eval('waitEngine()'); const P = eng.plan && eng.plan(); if (P && P.faces) W.KAKU_preparePlan(P);

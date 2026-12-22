@@ -101,6 +101,11 @@ export async function pdfVectors(file, page = 1) {
       const h = typeof a[0] === 'string' && /^#[0-9a-f]{6}$/i.test(a[0]) ? a[0] : null;
       g = { ...g, col: h ? rgb(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)) : rgb(+a[0] || 0, +a[1] || 0, +a[2] || 0) };
     }
+    else if (fn === O.setFillRGBColor) {                 // 塗りの色（壁の灰色の塗りを見分ける。2026-12-22）
+      const h = typeof a[0] === 'string' && /^#[0-9a-f]{6}$/i.test(a[0]) ? a[0].toLowerCase() : '#' + [a[0], a[1], a[2]].map(x => Math.round((+x > 1 ? +x : +x * 255) || 0).toString(16).padStart(2, '0')).join('');
+      g = { ...g, fill: h };
+    }
+    else if (fn === O.setFillColorN) g = { ...g, fill: 'pat' };   // 模様の塗り（木目・タイルなど）
     else if (fn === O.setLineWidth) g = { ...g, lw: a[0] };
     else if (fn === O.setDash) g = { ...g, dash: !!(a && a[0] && a[0].length) };
     else if (fn === O.constructPath) {
@@ -115,12 +120,12 @@ export async function pdfVectors(file, page = 1) {
       /* 線の種類＝色・線の太さ（用紙で 0.1mm ごと）・点線。PDF にはレイヤーが無いので、これで線のまとまりを分ける */
       const w = Math.round(Math.max(g.lw * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])), 0) * PT_MM * 10);
       const ly = filled ? 'PDF_FILL' : `PDF_C${g.col}_W${w}${g.dash ? '_DASH' : ''}`;
-      out.forEach(s => segs.push([...s, ly, g.dash])); ar.forEach(c => arcs.push({ ...c, ly, dash: g.dash }));
+      out.forEach(s => segs.push([...s, ly, g.dash, filled ? (g.fill || '#000000') : null])); ar.forEach(c => arcs.push({ ...c, ly, dash: g.dash }));   // 7番目＝塗りの色
     }
   }
   /* 紙の外の線は捨てる（切り抜きで見えない所まで描いてある PDF がある。見えない線で区画ができないように・2026-12-22）。紙の縁をまたぐ線は縁で切る */
   const pw = vp.width, ph = vp.height, inside = [];
-  segs.forEach(s => { const c = clipSeg(s[0], s[1], s[2], s[3], pw, ph); if (c) inside.push([...c, s[4], s[5]]); });
+  segs.forEach(s => { const c = clipSeg(s[0], s[1], s[2], s[3], pw, ph); if (c) inside.push([...c, s[4], s[5], s[6]]); });
   segs.length = 0; segs.push(...inside);
   for (let k = arcs.length - 1; k >= 0; k--) { const c = arcs[k]; if (c.x + c.r < 0 || c.x - c.r > pw || c.y + c.r < 0 || c.y - c.r > ph) arcs.splice(k, 1); }
   const tc = await pg.getTextContent();
@@ -163,6 +168,20 @@ export function dimScale(v) {
   const all = Object.values(votes).reduce((a, b) => a + b, 0);
   if (!k || votes[k] < 8 || votes[k] < all * 0.6 || votes[k] < of * 0.25) return null;   // 木目などの近くの線に当たって外れる数字もあるので、合った物の中の6割以上
   return { N: +k, votes: votes[k], of };
+}
+
+/* 区画探しに使わない細い線の種類（PDF の時だけ。2026-12-22）。
+ * インテリアの図面などは、床の木目・タイルの目地・家具を細い線（用紙で 0.1mm 以下）で何万本も描き、壁は太い線と塗りで描く。
+ * 細い線で部屋の中が細切れになり、部屋が区画にならなかった（かつの PDF 7枚）。
+ * 細い線が 3,000 本以上・全体の 25% 以上あり、太い線と塗りの中に 0.9m 以上の線が合わせて 30m 以上ある（壁が太い線で描いてある）時だけ、
+ * 細い線の種類を返す。線は消さない（器具の見分け・画面には使う。「線を外す・対象外」で人が使うに戻せる） */
+export function pdfThinLayers(v, N) {
+  const by = {}; v.segs.forEach(s => { const o = by[s[4]] || (by[s[4]] = { n: 0, long: 0 }); o.n++; const L = Math.hypot(s[2] - s[0], s[3] - s[1]) * PT_MM * N / 1000; if (L >= 0.9) o.long += L; });
+  const wOf = ly => { const m = /^PDF_C\d+_W(\d+)/.exec(ly); return m ? +m[1] : null; };
+  const thin = Object.keys(by).filter(ly => wOf(ly) !== null && wOf(ly) <= 1), thick = Object.keys(by).filter(ly => !thin.includes(ly));
+  const nThin = thin.reduce((t, ly) => t + by[ly].n, 0), nAll = v.segs.length, longThick = thick.reduce((t, ly) => t + by[ly].long, 0);
+  if (nThin < 3000 || nThin < nAll * 0.25 || longThick < 30 || !thick.some(ly => wOf(ly) !== null)) return [];
+  return thin;
 }
 
 /* 線と文字を、縮尺 1/N の実寸（mm）の DXF の文字にする */

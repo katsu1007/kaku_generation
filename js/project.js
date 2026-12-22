@@ -91,7 +91,9 @@ async function pdfAsDxf(file) {
     if (N === 'cancel') return 'cancel';
     if (!N) return null;
   }
-  return new File([vectorsToDxf(v, N)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
+  const out = new File([vectorsToDxf(v, N)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
+  try { out.thinLayers = pdfThinLayers(v, N); } catch (e) { console.warn('PDF の細い線を見分けられませんでした', e); }   // 区画探しに使わない細い線の種類（床の柄・家具）
+  return out;
 }
 const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
 import { uid } from './store.js';
@@ -100,7 +102,7 @@ import { groupsOf, LABOR, COLORS, areaPts, linePts, placePts, placeCounts, symTe
 import { open3D, applyWin3d } from './view3d.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
-import { pdfVectors, pdfScale, dimScale, vectorsToDxf, isVectorPdf, PDF_SCALES } from './pdfvec.js';
+import { pdfVectors, pdfScale, dimScale, pdfThinLayers, vectorsToDxf, isVectorPdf, PDF_SCALES } from './pdfvec.js';
 import { toPlan as sketchPlan, geomOf } from './sketch.js';
 import { jww as jwwBytes, dxf as dxfBytes } from './cad.js';
 import { icon, esc, yen, fmt, pct, toast, modal, ask, matchItem, showError, share, $, $$ } from './ui.js';
@@ -2279,7 +2281,7 @@ function stepRooms(ctx) {
         if (pic) { if (st) st.textContent = ''; openSk(pic); e.target.value = ''; return; }
         if (cad) {
           /* 新しい読み取り・段階3：壁ではなさそうな線のまとまり（細かい線・寸法・表や図枠）を外して、区画を探し直した結果も一緒にもらう（別に覚えるだけ） */
-          res = await readWithFixtures(cad, { step: showStep, unit: unitF, lineOff: keepLO, regroup: (out, raw) => {
+          res = await readWithFixtures(cad, { step: showStep, unit: unitF, lineOff: cad.thinLayers && cad.thinLayers.length ? { ...(keepLO || {}), layers: cad.thinLayers } : keepLO, regroup: (out, raw) => {
             try { const A1 = analyzeFrame({ segs: out.longSegs && out.longSegs.length ? out.longSegs : out.plan.segs, faces: out.plan.faces, texts: out.texts || [], fixtures: out.fixtures || [], doors: out.doorList || [] });
               const g = groupRoles({ segs: raw.segs, groups: raw.groups, texts: out.texts || [], regions: A1.regions });
               out.noFill = (A1.regions || []).filter(r => r.box && (r.type === 'table' || r.type === 'title')).map(r => r.box);   // 区画を補わない所（表・表題欄）
