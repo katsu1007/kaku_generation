@@ -201,15 +201,22 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
   const J = joinTexts(texts || []);
   const cellOf = (x, y) => { const cx = Math.floor((x - gx) / CS), cy = Math.floor((y - gy) / CS); return (cx < 0 || cx >= W || cy < 0 || cy >= H) ? -1 : label[cy * W + cx]; };
   const compFaces = new Map();
-  for (const f of F) { if (excluded.has(f.i)) continue; const c = cellOf(f.cx, f.cy); if (c >= 0) compFaces.set(c, (compFaces.get(c) || 0) + 1); }
+  const compFaceArea = new Map();
+  for (const f of F) { if (excluded.has(f.i)) continue; const c = cellOf(f.cx, f.cy); if (c >= 0) { compFaces.set(c, (compFaces.get(c) || 0) + 1); compFaceArea.set(c, (compFaceArea.get(c) || 0) + (+f.area || 0)); } }
+  const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const roomSeeds = new Map(), noteSeeds = new Map();
   for (const t of J.texts) {
     const c = cellOf(t.x, t.y); if (c < 0) continue;
     if (classify(t.t) === 'room' && !SKIP_NAMES.has(t.t)) {
       let comp = c, cell = Math.floor((t.y - gy) / CS) * W + Math.floor((t.x - gx) / CS);
       /* 小さい囲みの中の名前は、その名前が指す大きな床の種にする。
-       * 条件：自分の領域が10㎡未満／移す先が3倍以上大きい／移す先が0.8m以内に接している */
-      if (!(areas[c] >= 3 && compFaces.get(c)) || areas[c] < 10) {
+       * 条件：自分の領域が10㎡未満／移す先が3倍以上大きい／移す先が0.8m以内に接している。
+       * ただし、自分の領域が壁で囲まれた小さい部屋（0.6㎡以上で、区画が領域の半分以上・2倍以下：浴室・便所・玄関など）なら移さない。
+       * 区画が領域の2倍より大きい時は、部屋の中に描いた名前の枠なので今まで通り移す（0530 の応接室：枠 2.75㎡ に区画 18㎡）
+       * （kaku_generation・2026-12-21。寮の浴室や住宅の便所の名前が、廊下や隣の広い部屋に移っていた） */
+      const cfa = compFaceArea.get(c) || 0;
+      const walledRoom = areas[c] >= 0.6 && (cfa >= Math.max(0.8, areas[c] * 0.5) && cfa <= areas[c] * 2 || F.some(f => !excluded.has(f.i) && f.area >= 0.8 && f.area <= areas[c] * 2 && inPoly(t.x, t.y, f.poly)));
+      if (!walledRoom && (!(areas[c] >= 3 && compFaces.get(c)) || areas[c] < 10)) {
         const R = Math.ceil(1.5 / CS), ccx = Math.floor((t.x - gx) / CS), ccy = Math.floor((t.y - gy) / CS);
         let bestComp = -1, bestArea = 0, bestCell = -1, bestD = Infinity;
         for (let yy = ccy - R; yy <= ccy + R; yy++) for (let xx = ccx - R; xx <= ccx + R; xx++) {
@@ -220,6 +227,22 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
           if (areas[c2] > bestArea || (areas[c2] === bestArea && dd < bestD)) { bestArea = areas[c2]; bestComp = c2; bestCell = yy * W + xx; bestD = dd; }
         }
         const ownOk = areas[c] >= 3 && compFaces.get(c);
+        /* 文字を囲む区画（0.8㎡以上で一番小さい物）があれば、その区画の床が一番多く入っている領域に移す（階段の線で区切られた中の「階段」を、
+         * 近くの一番広い領域ではなく、階段の区画の床に付ける。kaku_generation・2026-12-21） */
+        if (!ownOk) {
+          let ff = null; for (const f of F) { if (excluded.has(f.i) || !(f.area >= 0.8) || (ff && f.area >= ff.area) || !inPoly(t.x, t.y, f.poly)) continue; ff = f; }
+          if (ff) {
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; ff.poly.forEach(q => { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+            const cnt = new Map(), cel = new Map(), st = Math.max(1, Math.floor(Math.max(x1 - x0, y1 - y0) / CS / 60));
+            for (let cy = Math.max(0, Math.floor((y0 - gy) / CS)); cy <= Math.min(H - 1, Math.floor((y1 - gy) / CS)); cy += st)
+              for (let cx = Math.max(0, Math.floor((x0 - gx) / CS)); cx <= Math.min(W - 1, Math.floor((x1 - gx) / CS)); cx += st) {
+                const k = cy * W + cx, l = label[k]; if (l < 0 || l === c || !compFaces.get(l) || !inPoly(gx + (cx + 0.5) * CS, gy + (cy + 0.5) * CS, ff.poly)) continue;
+                cnt.set(l, (cnt.get(l) || 0) + 1);
+                const dd = (gx + (cx + 0.5) * CS - t.x) ** 2 + (gy + (cy + 0.5) * CS - t.y) ** 2; if (!cel.has(l) || dd < cel.get(l)[1]) cel.set(l, [k, dd]);   // 文字にいちばん近いマスを種にする
+              }
+            if (cnt.size) { const l = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0]; bestComp = l; bestCell = cel.get(l)[0]; bestArea = areas[l]; bestD = 0; }
+          }
+        }
         if (bestComp >= 0 && bestComp !== c && (!ownOk || (bestArea >= areas[c] * 3 && bestD * CS <= 0.8))) { comp = bestComp; cell = bestCell; }
       }
       if (!roomSeeds.has(comp)) roomSeeds.set(comp, []);
@@ -228,14 +251,42 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
     else if (NOTE_RE.test(t.t) || classify(t.t) === 'ch') { if (!noteSeeds.has(c)) noteSeeds.set(c, []); noteSeeds.get(c).push(t); }
   }
 
+  /* 4.5) 名前の付いた区画（WIC・物入など。区画の中の文字から読んだ名前）が、別の名前の部屋と同じ領域にある時は、その区画の名前も種にする
+   * （寝室とつながったWICが、寝室に入ってしまわないように。文字の種が無い領域でも、違う名前の区画が2つ以上あれば同じにする。kaku_generation・2026-12-21） */
+  {
+    const named = new Map();
+    for (const f of F) {
+      if (excluded.has(f.i) || !f.name || !(f.area >= 0.8) || SKIP_NAMES.has(f.name) || !/^(room|other)$/.test(classify(f.name))) continue;
+      const c = cellOf(f.cx, f.cy); if (c < 0) continue;
+      const cell = Math.floor((f.cy - gy) / CS) * W + Math.floor((f.cx - gx) / CS); if (label[cell] !== c) continue;
+      if (!named.has(c)) named.set(c, []); named.get(c).push({ t: f.name, x: f.cx, y: f.cy, cell, cap: +f.area });
+    }
+    for (const [c, L] of named) {
+      const rs = roomSeeds.get(c) || [];
+      const add = L.filter(q => !rs.some(t => t.t.includes(q.t) || q.t.includes(t.t)));
+      if (!add.length) continue;
+      if (!rs.length && new Set(L.map(q => q.t)).size < 2) continue;
+      if (!roomSeeds.has(c)) roomSeeds.set(c, []);
+      roomSeeds.get(c).push(...add.filter((q, k) => add.findIndex(r => r.t === q.t) === k));
+    }
+  }
   /* 5) 領域ごとにゾーンを作る（名前が複数なら陣取り） */
   const zoneCell = new Int32Array(W * H).fill(-1);
+  const capOf = new Map();   // 区画の名前だけを種にしたゾーン → その区画の広さ（それより2倍以上大きい区画は取らない）
   const zones = [];
   const comps = new Map();
   for (let c = 0; c < W * H; c++) if (label[c] >= 0) { if (!comps.has(label[c])) comps.set(label[c], []); comps.get(label[c]).push(c); }
   for (const [comp, cells] of comps) {
-    if (areas[comp] < 2 || !compFaces.get(comp)) continue;
-    const rs = roomSeeds.get(comp) || [];
+    let rs = roomSeeds.get(comp) || [];
+    /* 区画の中心が無い領域も、1㎡以上で部屋名の文字があればゾーンにする（扉の線で玄関が2つに分かれた時など。区画は下の 6) で中の広さで決まる） */
+    if (!compFaces.get(comp) && !(rs.length && areas[comp] >= 1)) continue;
+    /* 2㎡未満の領域は、まわりの部屋に寄せる（ブースの断片など）。ただし壁で囲まれた名前のある小部屋（寮の便所・玄関など）は、
+     * 文字の名前か区画の名前（部屋名の物）を種にして自分のゾーンにする（kaku_generation・2026-12-21） */
+    if (areas[comp] < 2) {
+      if (!(areas[comp] >= 0.6 && ((compFaceArea.get(comp) || 0) >= Math.max(0.5, areas[comp] * 0.5) || rs.length && areas[comp] >= 1))) continue;
+      if (!rs.length) { const nf = F.find(f => !excluded.has(f.i) && f.name && /^(room|other)$/.test(classify(f.name)) && !SKIP_NAMES.has(f.name) && cellOf(f.cx, f.cy) === comp); if (nf) rs = [{ t: nf.name, x: nf.cx, y: nf.cy, cell: Math.floor((nf.cy - gy) / CS) * W + Math.floor((nf.cx - gx) / CS) }]; }
+      if (!rs.length) continue;
+    }
     const names = [...new Set(rs.map(t => t.t))];
     let made = [];
     if (names.length === 1) {
@@ -262,8 +313,8 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
       const byName = new Map();   // 名前 → {name, cells, sx, sy, id}（この領域内だけの仮番号で陣取り）
       const queue = [];
       rs.forEach(t => {
-        if (!byName.has(t.t)) byName.set(t.t, { name: t.t, cells: [], sx: t.x, sy: t.y, id: byName.size });
-        const e = byName.get(t.t);
+        if (!byName.has(t.t)) byName.set(t.t, { name: t.t, cells: [], sx: t.x, sy: t.y, id: byName.size, cap: t.cap || 0 });
+        const e = byName.get(t.t); if (!t.cap) e.cap = 0; else if (e.cap) e.cap = Math.max(e.cap, t.cap);
         if (label[t.cell] === comp && zoneCell[t.cell] < 0) { zoneCell[t.cell] = e.id; e.cells.push(t.cell); queue.push(t.cell); }
       });
       let head = 0;
@@ -289,6 +340,7 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
       let sx = z.sx, sy = z.sy;
       if (sx == null) { let ax = 0, ay = 0; const step = Math.max(1, Math.floor(z.cells.length / 400)); let n = 0; for (let k = 0; k < z.cells.length; k += step) { ax += (z.cells[k] % W); ay += ((z.cells[k] / W) | 0); n++; } sx = gx + (ax / n + 0.5) * CS; sy = gy + (ay / n + 0.5) * CS; }
       zones.push({ name: z.name, faces: [], area: Math.round(z.cells.length * CS * CS * 10) / 10, x: Math.round(sx * 100) / 100, y: Math.round(sy * 100) / 100 });
+      if (z.cap) capOf.set(idx, z.cap);
     }
   }
 
@@ -311,7 +363,9 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
         if (pip(gx + (cx + 0.5) * CS, gy + (cy + 0.5) * CS, f.poly)) cnt.set(z, (cnt.get(z) || 0) + 1);
       }
     if (!cnt.size) continue;
-    const best = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    /* 区画の名前だけを種にしたゾーン（WICなど）は、その区画の2倍より大きい区画を取らない（名前の無い廊下が、隣の小さい便所の名前に取られないように） */
+    const best = ([...cnt.entries()].sort((a, b) => b[1] - a[1]).find(([z]) => !(capOf.has(z) && +f.area > capOf.get(z) * 2)) || [-1])[0];
+    if (best < 0) continue;
     if (zones[best]) { zones[best].faces.push(f.i); faceZone.set(f.i, best); }
   }
   /* 6.5) 残った小区画の吸収：小さい成分（2㎡未満）に落ちてゾーンに入れなかった

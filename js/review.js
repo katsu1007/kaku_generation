@@ -300,7 +300,8 @@ function faceReason(f) {
 /* ctx:
  * { fixtures: [{ k, b, t, shown, countable, ...fixtureState の材料, decision }],
  *   furn:     [{ j, b, category, score, second, secondScore, sizeVeto, decision }],
- *   faces:    [{ i, supp, judge, why, area, name, decision, off, inRoom }],
+ *   faces:    [{ i, supp, judge, why, area, name, decision, off, inRoom, v2diff }],
+ *             v2diff：2回目の読み（家具などの線を外した読み）と面積が10%超違う印（並びを先にするだけ）
  *   fixNames: { type: 表示名 }, countableTypes: [明細に効く種類] }
  * 戻り値: { rows, remaining, done, tiers: { money, later }, counts: { fx, furn, face } }
  *   rows: [{ type:'item', item } | { type:'group', ... }]（並び順どおり）
@@ -349,12 +350,16 @@ export function buildReviewQueue(ctx) {
     if (f.supp && f.judge !== 'room' && f.judge !== 'hold') continue;   // 補足は部屋らしい物だけ（不明な断片は数えない）
     const st = faceState(f);
     if (!st) continue;
-    if (!f.supp && st === 'confirmed') continue;   // 確定の区画は今までどおりタップで部屋にする（キューに出さない）
+    /* 2回の読みで割れた区画（f.v2diff：家具・1本線などを外して読み直すと、面積が10%超違う）は、
+     * 確定でもキューに出す（ずらし読み・むぎ 2026-12-20 のメモ。割れた所は間違いが多い） */
+    const diff = !!f.v2diff && !f.supp;
+    if (!f.supp && st === 'confirmed' && !diff) continue;   // 確定の区画は今までどおりタップで部屋にする（キューに出さない）
     items.push({
-      kind: 'face', key: f.i, state: st, b: f.b || null, area: f.area || 0, supp: !!f.supp, money: false,
+      kind: 'face', key: f.i, state: st, b: f.b || null, area: f.area || 0, supp: !!f.supp, money: false, diff,
       title: f.name || (f.supp ? `補足区画 ${f.i}` : `区画 ${f.i}`),
-      reason: faceReason(f), counter: (f.why || []).includes('ラベル帯') ? '表の一部かもしれません' : '',
-      sig: ['face', st, f.supp ? 'supp' : 'eng', f.judge || '', (f.why || []).join('+')].join('|'),
+      reason: faceReason(f) + (diff ? '。家具・ブース・器具などの線を外して読み直すと、面積が10%を超えて変わります' : ''),
+      counter: (f.why || []).includes('ラベル帯') ? '表の一部かもしれません' : '',
+      sig: ['face', st, f.supp ? 'supp' : 'eng', f.judge || '', (f.why || []).join('+'), diff ? 'v2diff' : ''].join('|'),
     });
   }
   /* 並び：器具（要確認→類似、明細に効く物から）→ 区画（要確認→類似→確定、広い物から） */
@@ -362,8 +367,9 @@ export function buildReviewQueue(ctx) {
    * 途中で切れる。状態の中で、器具を先に・候補を後に分けて並べる */
   const fxItems = items.filter(i => i.kind !== 'face')
     .sort((a, b) => (RV_ORDER[a.state] - RV_ORDER[b.state]) || ((a.kind === 'furn') - (b.kind === 'furn')) || (Number(b.countable) - Number(a.countable)) || (a.key - b.key));
+  /* 区画は、2回の読みで割れた物を先に（その中は状態順・広い順）。割れの印が無ければ今までどおりの並び */
   const faceItems = items.filter(i => i.kind === 'face')
-    .sort((a, b) => (RV_ORDER[a.state] - RV_ORDER[b.state]) || ((b.area || 0) - (a.area || 0)));
+    .sort((a, b) => (Number(b.diff) - Number(a.diff)) || (RV_ORDER[a.state] - RV_ORDER[b.state]) || ((b.area || 0) - (a.area || 0)));
   const ordered = [...fxItems, ...faceItems];
   /* 同じ署名の束ね（2件以上・隣り合った物だけ） */
   const rows = [];
