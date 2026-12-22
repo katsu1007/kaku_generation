@@ -1,13 +1,15 @@
 /* 家具で割れた区画をまとめる（js/facemerge.js）の決まりの確かめ。形は決まりを確かめるための四角だけ（読み取りの点数づけには使わない） */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeSplitFaces, splitMerged } from '../js/facemerge.js';
+import { mergeSplitFaces, splitMerged, markReviewGaps } from '../js/facemerge.js';
 const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const f = (i, P, name = '') => ({ i, name, area: Math.abs((P[1][0] - P[0][0]) * (P[2][1] - P[1][1])), peri: 0, ch: 0, poly: P });
 const v2 = [{ i: 0, name: '', area: 12, peri: 14, ch: 0, poly: sq(0, 0, 4, 3) }];
 
+const splitExample = () => [f(0, sq(0, 0, 2, 3)), f(1, sq(2, 0, 4, 1.5)), f(2, sq(2, 1.5, 4, 3)), f(3, sq(5, 0, 7, 3))];
+
 test('試しの区画1つに今の区画が2つ以上入る時は1つにまとめ、元は split に残す', () => {
-  const faces = [f(0, sq(0, 0, 2, 3)), f(1, sq(2, 0, 4, 1.5)), f(2, sq(2, 1.5, 4, 3)), f(3, sq(5, 0, 7, 3))];
+  const faces = splitExample();
   const M = mergeSplitFaces({ faces, open: { 0: [{ ty: 'd', len: 0.8 }] }, v2faces: v2, v2open: { 0: [{ ty: 'd', len: 0.8 }] } });
   assert.equal(M.merged.length, 1);
   assert.deepEqual(M.merged[0].from.sort(), [0, 1, 2]);
@@ -44,4 +46,17 @@ test('階段：名前が階段の区画・踏み面の列（両端がそろっ�
   assert.equal(mergeSplitFaces({ faces: [f(0, sq(0, 0, 2, 3), '階段'), f(1, sq(2, 0, 4, 3))], v2faces: v2 }).merged.length, 0);
   assert.equal(mergeSplitFaces({ faces, v2faces: v2, texts: [{ t: 'UP', x: 1, y: 1 }] }).merged.length, 0);
   assert.equal(mergeSplitFaces({ faces, v2faces: v2, segs: [] }).merged.length, 1);
+});
+
+test('確認用の追加比較は既存の印と新しい印を両方残し、面積や形を変えない', () => {
+  const faces = splitExample();
+  const original = structuredClone(faces);
+  markReviewGaps(faces, faces, { append: true });
+  assert.deepEqual(faces, original);
+  markReviewGaps(faces, v2, { append: true });
+  assert.deepEqual(faces.filter(o => o.v2diff).map(o => o.i), [0]);
+  markReviewGaps(faces, faces, { append: true });
+  assert.equal(faces[0].v2diff, true);
+  markReviewGaps(faces, []);
+  assert.deepEqual(faces, original);
 });

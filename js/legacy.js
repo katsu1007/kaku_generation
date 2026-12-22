@@ -2,6 +2,7 @@
  * 前のKAKU（old/）の読み取りの部分を、画面に出さずに裏で動かして結果だけもらう。
  * 読み取りの精度を変えないため、前のKAKUのコードには手を入れない（テスト図面22枚と実図面で同じ結果になることを確かめてある）。
  * 前のKAKUの保存場所には、作業用の案件と図面を残さない（読み終わったら消す）。 */
+import { furnitureComponents } from './lineroles.js';
 import { stitchTexts } from './textstitch.js';
 import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
 
@@ -222,11 +223,12 @@ export async function readWithFixtures(file, opt = {}) {
         E.__kxOff = off;
         /* 終わったら元の区画に戻す。前はもう一度区画を探し直していた（同じ線・同じ選び方なので結果は同じ）が、時間が掛かるので、
          * 区画を探す前の結果（rgCompute が書き換える RG の値）を取っておいて、そのまま戻す（kaku_generation・2026-12-01） */
-        const n1 = E.eval(`(()=>{const keep=RG.groups.map(g=>g.on),snap={grid:RG.grid,faces:RG.faces,msg:RG.msg,vlines:RG.vlines,used:RG.used,nHatch:RG.nHatch,nDoor:RG.nDoor,ext:RG.ext,total:RG.total};let n=0;try{window.__kxOff.forEach(i=>{RG.groups[i].on=false});
+        const compute = () => E.eval(`(()=>{const keep=RG.groups.map(g=>g.on),snap={grid:RG.grid,faces:RG.faces,msg:RG.msg,vlines:RG.vlines,used:RG.used,nHatch:RG.nHatch,nDoor:RG.nDoor,ext:RG.ext,total:RG.total};let n=0;try{window.__kxOff.forEach(i=>{RG.groups[i].on=false});
           const so=(typeof rgSingleLines==='function')?rgSingleLines():new Set();n=so.size;
           (window.__kxFurn||[]).forEach(i=>so.add(i));n=so.size;
           if(!window.__kxOff.length&&!n){window.__kxP2=null;return 0}
           if(RG.userOff)RG.userOff.forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan()}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)Object.assign(RG,snap)}return n})()`);
+        const n1 = compute();
         out.single = +n1 || 0;
         if (off.length || out.single) {
           const P2 = E.__kxP2; E.__kxP2 = null;
@@ -239,6 +241,41 @@ export async function readWithFixtures(file, opt = {}) {
             W.__kxP2 = null;
             out.v2 = { faces: R2.faces, open: (out.doorPairs && out.doorPairs.length) ? widenDoorRuns(R2.open, out.doorPairs).open : R2.open, off };
           }
+        }
+        /* mergeSplitFaces・fillGaps と切替用の v2 はそのままにする。
+         * 水回りで外す線が増える時だけ、同じ退避・復元処理で確認専用の輪郭を取る。 */
+        if (rg.review?.length) {
+          const original = E.__kxFurn, excluded = new Set(original);
+          const extra = rg.review.filter(i => !excluded.has(i) && !useK.has(keyOf[raw.segs[i][4]]));
+          if (extra.length) {
+            out.reviewFaces = [];
+            try {
+              E.__kxFurn = [...excluded, ...extra];
+              compute();
+              out.reviewFaces = (E.__kxP2?.faces || []).map(f => ({ area: f.area, poly: f.poly }));
+            } finally { E.__kxP2 = null; E.__kxFurn = original; }
+          }
+        }
+        /* 家具のかたまりだけを外した別の読み。rgSingleLines や RG.segOff による
+         * 小区画の吸収を混ぜない。元の手修正と通常の計算結果は必ず復元する。 */
+        const keep = new Set();
+        keyOf.forEach((key, i) => { if (useK.has(key)) keep.add(i); });
+        const ignored = E.eval('new Set(RG.userOff || [])');
+        const ids = furnitureComponents(raw, keep, ignored);
+        if (ids.length) {
+          E.__kxComponents = ids;
+          try {
+            out.furnitureFaces = E.eval(`(() => {
+              const saved = RG;
+              try {
+                RG = { ...saved, userOff: new Set(saved.userOff || []) };
+                for (const i of window.__kxComponents) RG.userOff.add(i);
+                rgCompute();
+                const plan = KakuEngine.plan();
+                return (plan?.faces || []).map(f => ({ area: f.area, poly: f.poly }));
+              } finally { RG = saved; }
+            })()`);
+          } finally { delete E.__kxComponents; }
         }
       } catch (e) { console.warn('区画の探し直しに失敗', e); }
     }
