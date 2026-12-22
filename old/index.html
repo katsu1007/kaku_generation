@@ -4506,6 +4506,34 @@ html[data-theme=dark] #k3d,html[data-sk=dark] #k3d{background:#1c1f1a}
     if(jamb[0]!==jamb[1])return jamb[0]>jamb[1]?cand[0]:cand[1];
     var Sc25=segsIn(P.segs,c[0]-.26,c[1]-.26,c[0]+.26,c[1]+.26);var sc=cand.map(function(u){var best=0;Sc25.forEach(function(s){var sx=s[2]-s[0],sy=s[3]-s[1],sl=Math.hypot(sx,sy);if(sl<.2)return;var mx=Math.min(h([s[0],s[1]],c),h([s[2],s[3]],c));if(mx>.25)return;best=Math.max(best,Math.abs((sx*u[0]+sy*u[1])/sl))});return best});
     return sc[0]>=sc[1]?cand[0]:cand[1]}
+  /* 5cm の壁判定は線の端も覆う。両側に壁端が見つかった切れ目だけ、実端で測る。 */
+  function measureGap(run, edge, u, length, segments, doors, step){
+    var project=function(x,y){return (x-edge[0])*u[0]+(y-edge[1])*u[1]};
+    var offset=function(x,y){return Math.abs((x-edge[0])*u[1]-(y-edge[1])*u[0])};
+    var start=project(run.a[0],run.a[1]),end=project(run.b[0],run.b[1]);
+    var walls=segments.filter(function(s){
+      var dx=s[2]-s[0],dy=s[3]-s[1];
+      return Math.abs(dx*u[0]+dy*u[1])>=.995*Math.hypot(dx,dy)
+        && Math.max(offset(s[0],s[1]),offset(s[2],s[3]))<.05;
+    }).map(function(s){
+      var a=project(s[0],s[1]),b=project(s[2],s[3]);
+      return [Math.min(a,b),Math.max(a,b)];
+    });
+    var lo=-Infinity,hi=Infinity,tolerance=.05+step;
+    walls.forEach(function(w){
+      if(w[1]>=0&&w[1]<=start&&start-w[1]<=tolerance)lo=Math.max(lo,w[1]);
+      if(w[0]<=length&&w[0]>=end&&w[0]-end<=tolerance)hi=Math.min(hi,w[0]);
+    });
+    if(!(hi-lo>=run.len-1e-8&&hi-lo<=3))return;
+    if(walls.some(function(w){return Math.min(hi,w[1])-Math.max(lo,w[0])>1e-8}))return;
+    if(doors.some(function(d){
+      var a=project(d.c[0],d.c[1]),b=project(d.c[0]+d.r*d.cl[0],d.c[1]+d.r*d.cl[1]);
+      return Math.min(hi,Math.max(a,b))-Math.max(lo,Math.min(a,b))>1e-8;
+    }))return;
+    run.a=[edge[0]+u[0]*lo,edge[1]+u[1]*lo];
+    run.b=[edge[0]+u[0]*hi,edge[1]+u[1]*hi];
+    run.len=hi-lo;
+  }
   /* 区画ごとの開口（辺の上の、ドアの区間と、壁の線が無い区間） */
   function scan(){var P,F;try{P=KAKU_plan;F=KAKU_fix}catch(e){return null}if(!P||!F||F.g==='sketch'||!P.segs||!P.segs.length||!P.faces)return null;
     var key=P.segs.length+'|'+P.faces.length+'|'+(F.doors||[]).length+'|'+(P.segs[0]||[]).slice(0,4).join(',')+'|'+(P.segs[P.segs.length-1]||[]).slice(0,4).join(',');if(cache&&cache.key===key)return cache.v;
@@ -4515,10 +4543,14 @@ html[data-theme=dark] #k3d,html[data-sk=dark] #k3d{background:#1c1f1a}
         var x0=Math.min(a2[0],b2[0])-.1,x1=Math.max(a2[0],b2[0])+.1,y0=Math.min(a2[1],b2[1])-.1,y1=Math.max(a2[1],b2[1])+.1;
         var SG=segsIn(P.segs,x0,y0,x1,y1).filter(function(s){return Math.max(s[0],s[2])>=x0&&Math.min(s[0],s[2])<=x1&&Math.max(s[1],s[3])>=y0&&Math.min(s[1],s[3])<=y1&&Math.hypot(s[2]-s[0],s[3]-s[1])>=.04&&Math.abs(((s[2]-s[0])*u[0]+(s[3]-s[1])*u[1])/Math.hypot(s[2]-s[0],s[3]-s[1]))>.9});
         var DD=D.filter(function(d){return Math.abs(u[0]*d.cl[0]+u[1]*d.cl[1])>.97&&Math.abs((a2[0]-d.c[0])*d.cl[1]-(a2[1]-d.c[1])*d.cl[0])<=.3});
-        var st=.01,cur=null;for(var t=st/2;t<L;t+=st){var p=[a2[0]+u[0]*t,a2[1]+u[1]*t],ty='c';
+        var first=runs.length,st=.01,cur=null;for(var t=st/2;t<L;t+=st){var p=[a2[0]+u[0]*t,a2[1]+u[1]*t],ty='c';
           if(DD.some(function(d){var w=(p[0]-d.c[0])*d.cl[0]+(p[1]-d.c[1])*d.cl[1];return w>=-.005&&w<=d.r+.005}))ty='d';
           else if(!SG.some(function(s){return KAKU_segDist(s,p[0],p[1]).d<.05}))ty='g';
-          if(ty==='c'){cur=null;continue}if(!cur||cur.ty!==ty){cur={ty:ty,a:p,b:p,len:0,n:n};runs.push(cur)}cur.b=p;cur.len+=st}}
+          if(ty==='c'){cur=null;continue}if(!cur||cur.ty!==ty){cur={ty:ty,a:p,b:p,len:0,n:n};runs.push(cur)}cur.b=p;cur.len+=st}
+        for(var j=first;j<runs.length;j++){
+          /* Generation 側が従来から控除対象にする幅（60cm以上）だけ補正する。 */
+          if(runs[j].ty==='g'&&runs[j].len>=.6&&runs[j].len<=3)measureGap(runs[j],a2,u,L,SG,DD,st);
+        }}
       runs=runs.filter(function(r){return r.ty==='d'?r.len>=.3:(r.len>=.3&&r.len<=3)});if(runs.length)out[f.i]=runs});
     cache={key:key,v:out};return out}
   /* 部屋ごとにまとめて、部屋に覚える。まとめた部屋の中の境目（となりも同じ部屋）は数えない */
