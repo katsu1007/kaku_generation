@@ -14,6 +14,12 @@
 import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+/* マスの真ん中が形 P の中にあるマスを、行ごとにまとめて回す（pip と同じ式で交わりを出すので、1マスずつ pip で調べたのと同じ結果。速さのため・2026-12-22） */
+const scanCells = (P, ox, oy, cs, GW, x0, x1, y0, y1, fn) => { const xs = [];
+  for (let y = y0; y <= y1; y++) { const yc = oy + (y + 0.5) * cs; xs.length = 0;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > yc) !== (b[1] > yc)) xs.push((b[0] - a[0]) * (yc - a[1]) / (b[1] - a[1]) + a[0]); }
+    if (!xs.length) continue; xs.sort((u, v) => u - v);
+    let p = 0; for (let x = x0; x <= x1; x++) { const xc = ox + (x + 0.5) * cs; while (p < xs.length && xs[p] <= xc) p++; if ((xs.length - p) & 1) fn(y * GW + x); } } };
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
 const pArea = P => Math.abs(sArea(P));
 const pLen = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += Math.hypot(b[0] - a[0], b[1] - a[1]); } return s; };
@@ -69,7 +75,7 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], furn
     const X = x => Math.floor((x - ox) / cs), Y = y => Math.floor((y - oy) / cs);
     const g = new Uint8Array(GW * GH);   /* 0＝床になれる・1＝壁・扉・2＝残す区画 */
     const fillPoly = (P, v) => { const q = bbOf(P), x0 = Math.max(0, X(q[0])), x1 = Math.min(GW - 1, X(q[2])), y0 = Math.max(0, Y(q[1])), y1 = Math.min(GH - 1, Y(q[3]));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!g[y * GW + x] && pip(ox + (x + 0.5) * cs, oy + (y + 0.5) * cs, P)) g[y * GW + x] = v; };
+      scanCells(P, ox, oy, cs, GW, x0, x1, y0, y1, k => { if (!g[k]) g[k] = v; }); };
     const box = [ox, oy, ox + GW * cs, oy + GH * cs];
     const barrier = F.filter(o => o !== W && (taken.has(o) || keep(o)) && (() => { const q = bb.get(o); return q[2] >= box[0] && q[0] <= box[2] && q[3] >= box[1] && q[1] <= box[3]; })());
     barrier.forEach(o => fillPoly(o.poly, 2));
@@ -80,7 +86,7 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], furn
     doors.forEach(line);
     /* W の中から床を広げる */
     const seeds = []; { const x0 = Math.max(0, X(b[0])), x1 = Math.min(GW - 1, X(b[2])), y0 = Math.max(0, Y(b[1])), y1 = Math.min(GH - 1, Y(b[3]));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = y * GW + x; if (!g[k] && pip(ox + (x + 0.5) * cs, oy + (y + 0.5) * cs, W.poly)) seeds.push(k); } }
+      scanCells(W.poly, ox, oy, cs, GW, x0, x1, y0, y1, k => { if (!g[k]) seeds.push(k); }); }
     if (!seeds.length) continue;
     /* 幅 90cm 未満の通り道（扉の開口・壁のすき間）は越えない：仕切りからの距離が 45cm を超えるマスだけで広げ、後で 45cm 戻す */
     const N = GW * GH, dist = new Float32Array(N);
@@ -135,7 +141,7 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], furn
     const mask = new Uint8Array(GW * GH); for (let h = 0; h < q.length; h++) mask[q[h]] = 1;
     /* まとめた区画と W の中は、床が届かなかった所（窓台の2本線と壁の間など）も床に入れる（元の区画より床を減らさない） */
     for (const o of [W, ...abs]) { const q2 = bbOf(o.poly), x0 = Math.max(0, X(q2[0])), x1 = Math.min(GW - 1, X(q2[2])), y0 = Math.max(0, Y(q2[1])), y1 = Math.min(GH - 1, Y(q2[3]));
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = y * GW + x; if (!mask[k] && g[k] !== 2 && pip(ox + (x + 0.5) * cs, oy + (y + 0.5) * cs, o.poly)) mask[k] = 1; } }
+      scanCells(o.poly, ox, oy, cs, GW, x0, x1, y0, y1, k => { if (!mask[k] && g[k] !== 2) mask[k] = 1; }); }
     for (let h = 0; h < q.length; h++) { const k = q[h]; for (const k2 of [k - 1, k + 1, k - GW, k + GW]) if (g[k2] === 1) mask[k2] = 1; }
     const loops = loopsOf(mask, GW, GH, ox, oy, cs); if (!loops.length) continue;
     const outer = loops.reduce((m, l) => Math.abs(l.a) > Math.abs(m.a) ? l : m, loops[0]);
