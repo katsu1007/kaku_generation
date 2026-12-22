@@ -19,6 +19,8 @@ import { overlapArea } from './polygonize.js';
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const segD = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; let t = L ? ((x - a[0]) * dx + (y - a[1]) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy); };
 const edgeD = (x, y, P) => { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) m = Math.min(m, segD(x, y, P[j], P[i])); return m; };
+const bbOf = P => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; } return [x0, y0, x1, y1]; };
+const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 const polyA = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(s) / 2; };
 /* 形の中に必ず入る点（L字は真ん中が外に出るので、横の線で切った一番広い所のまん中） */
 export const inPt = (P) => { let ya = Infinity, yb = -Infinity; P.forEach(q => { ya = Math.min(ya, q[1]); yb = Math.max(yb, q[1]); }); let best = null, bw = -1;
@@ -286,8 +288,6 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
 export function promoteSupp({ faces, open = {}, split: split0 = {}, polyFaces = [], fixtures = [], minArea = 1, minWidth = 0.25, fxMax = 0.6, overMax = 0.02 }) {
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
   const rect = b => { const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]); return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; };
-  const bbOf = P => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; } return [x0, y0, x1, y1]; };
-  const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   const fxR = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => { const P = rect(x.b); return { P, bb: bbOf(P) }; });
   const FB = new Map(F.map(f => [f.i, bbOf(f.poly)]));
   const peri = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); return s; };
@@ -315,4 +315,34 @@ export function promoteSupp({ faces, open = {}, split: split0 = {}, polyFaces = 
   }
   if (!out.length) return { faces, open, added: [], used: [], split: {} };
   return { faces: (faces || []).filter(f => !taken.has(f.i)).concat(out), open: op, added: out.map(f => f.i), used, split };
+}
+
+/* 印だけの突き合わせ。互いに最も重なる面を対応させ、ブースの小片全部に印を付けない。
+ * 相手が消えた所、わずかにかすった所、同率で相手を特定できない所は判定しない。 */
+export function markReviewGaps(faces, whole, { append = false } = {}) {
+  const valid = f => !f.hand && Number.isFinite(f.area) && f.area > 0 && f.poly?.length >= 3;
+  const best = new Map();
+  function record(f, other, area) {
+    const prev = best.get(f);
+    if (!prev || area > prev.area) best.set(f, { other, area });
+    else if (area === prev.area) prev.other = null;
+  }
+  const candidates = whole.filter(valid).map(f => ({ f, pt: inPt(f.poly), box: bbOf(f.poly) }));
+  for (const f of faces) {
+    if (!append || f.hand) delete f.v2diff;
+    if (!valid(f)) continue;
+    const pt = inPt(f.poly), bounds = bbOf(f.poly);
+    for (const { f: g, pt: q, box } of candidates) {
+      if (!hit(bounds, box)) continue;
+      if (!pip(...pt, g.poly) && !pip(...q, f.poly)) continue;
+      const common = overlapArea(f.poly, g.poly);
+      if (!(common > Math.min(f.area, g.area) / 2)) continue;
+      record(f, g, common);
+      record(g, f, common);
+    }
+  }
+  for (const f of faces) {
+    const g = best.get(f)?.other;
+    if (g && best.get(g)?.other === f && Math.abs(g.area - f.area) > .10 * f.area + 1e-9) f.v2diff = true;
+  }
 }

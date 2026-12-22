@@ -84,8 +84,10 @@ async function flush0() {
 }
 if (bc) bc.onmessage = e => { const m = e.data || {}; const r = state.route;
   if (r && r.name === 'project' && r.id === m.id && (known.get(m.id) || 0) < m.u) toast('この案件が別のタブ（画面）で変わりました。読み直すと新しい中身になります', { ms: 10000, action: '読み直す', onAction: () => location.reload() }); };
-window.addEventListener('pagehide', flush);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+/* 閉じる・裏に回す時は、保存してからアプリの控えもすぐ送る（控えは3秒まとめて送るので、待つ間に閉じると最後の変更が入らなかった） */
+const flushAll = () => flush().then(() => store.flushMirror(), () => store.flushMirror());
+window.addEventListener('pagehide', flushAll);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
 
 /* ---------- 案件全体の「元に戻す」「やり直す」（js/undo.js。保存のたびに変わる前を控える） ---------- */
 export const trackUndo = p => { undoer.track(p); };

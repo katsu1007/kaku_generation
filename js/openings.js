@@ -69,11 +69,12 @@ const angDiff = (p, q) => Math.abs(p.ux * q.ux + p.uy * q.uy); /* 1＝平行、0
 
 /* 直線（点 p・方向 u）の上で、segs の被覆区間を返す：[lo, hi] のリスト（p を 0 とした射影）。
  * tol：その直線とみなす垂直距離と向きの許容 */
-function lineCoverage(idx, p, ux, uy, tol = 0.03, angTol = 0.999) {
+function lineCoverage(idx, p, ux, uy, tol = 0.03, angTol = 0.999, skip = null) {
   const ref = { ux, uy };
   const cand = idx.near(p[0] - 4, p[1] - 4, p[0] + 4, p[1] + 4);
   const ivs = [];
   for (const it of cand) {
+    if (skip && skip(it)) continue;   /* 被覆に数えない線（重ね開口の判定で、その線自身と、同じ所に重なった同じ線） */
     if (angDiff(it, ref) < angTol) continue;
     const pa = proj({ a: p, ux, uy }, it.a), pb = proj({ a: p, ux, uy }, it.b);
     if (Math.max(pa.d, pb.d) > tol) continue;
@@ -199,9 +200,11 @@ export function detectOpenings({ segs = [], faces = [], open = {}, doors = [], p
     const bare = p => !idx.near(p[0] - 0.03, p[1] - 0.03, p[0] + 0.03, p[1] + 0.03)
       .some(t => t.i !== S.i && angDiff(t, S) < 0.94 && (dPt(t.a, p) < 0.03 || dPt(t.b, p) < 0.03 || proj(t, p).d < 0.03 && proj(t, p).t > -0.03 && proj(t, p).t < t.len + 0.03));
     if (!bare(S.a) || !bare(S.b)) continue;
-    const cov = lineCoverage(idx, S.a, S.ux, S.uy, 0.02);
-    /* 自分自身を除いた被覆で、区間がすっぽり入り、両端の外へ 0.10m 以上伸びていること */
-    const others = cov.filter(([, , its]) => !(its.length === 1 && its[0].i === S.i));
+    /* 自分自身（と、同じ端点で重なった同じ線）を除いた被覆で、区間がすっぽり入り、両端の外へ 0.10m 以上伸びていること。
+     * 前は被覆をまとめた後で「自分だけの区間」を外していたので、壁が W1・S・W2 の一直線の3本に分けて描かれていると、
+     * S が W1・W2 とつながった区間に S 自身が数えられ、ただの壁の継ぎ目を重ね開口と見ていた（2026-12-19） */
+    const same = t => t.i === S.i || (dPt(t.a, S.a) < 0.02 && dPt(t.b, S.b) < 0.02) || (dPt(t.a, S.b) < 0.02 && dPt(t.b, S.a) < 0.02);
+    const others = lineCoverage(idx, S.a, S.ux, S.uy, 0.02, 0.999, same);
     const ci = coverInfo(others.map(([x, y]) => [x, y]), 0, S.len);
     if (!ci.inside || ci.extL < 0.10 || ci.extR < 0.10) continue;
     overlaySpans.push({ a: S.a, b: S.b, len: S.len });

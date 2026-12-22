@@ -78,7 +78,7 @@ export function wallBoxes(clusters = [], segs = []) {
 }
 
 /* マスの集まりの外まわりと穴をたどる（マスのふちに沿った輪）。戻り：[{ P, a（符号付きの広さ） }] */
-function loopsOf(mask, W, H, ox, oy, cs) {
+export function loopsOf(mask, W, H, ox, oy, cs) {
   const E = new Map(), key = (x, y) => x + ',' + y, add = (a, b) => { const k = key(a[0], a[1]); if (!E.has(k)) E.set(k, []); E.get(k).push(b); };
   const m = (x, y) => x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (!mask[y * W + x]) continue;
@@ -105,7 +105,7 @@ function simplify(P, tol) {
   return A.slice(0, -1).concat(B.slice(0, -1)).map(p => [r3(p[0]), r3(p[1])]);
 }
 /* 穴を外まわりに細い切り込みでつないで、1本の輪にする（図面の表示は穴を持たないため。広さは穴を引いた物になる） */
-function bridge(outer, holes) {
+export function bridge(outer, holes) {
   let R = outer.slice();
   for (const h of holes.slice().sort((p, q) => Math.max(...q.map(v => v[0])) - Math.max(...p.map(v => v[0])))) {
     /* 穴のいちばん右の点から、輪のいちばん近い頂点へつなぐ */
@@ -125,6 +125,19 @@ function bridge(outer, holes) {
 /* faces：plan.faces、segs：plan.segs（[[x1,y1,x2,y2],…]）、fixtures：器具、open：区画ごとの開口（drawing.open）。cs：マスの大きさ（m）
  * 開口は壁と同じに扱う（前の読み取りが壁の端どうしを見えない線でふさいで区画を分けた所）。ただし扉の無い開口で、端が家具の線に付いている物（机と壁の間のすき間）はふさがない
  * 戻り：{ faces, open, split, merged：新しい区画の i、groups：まとめごとの報告 } */
+/* 区画をまとめた時の開口の引き継ぎ（js/roomclose.js・wallfill.js・edgefill.js で使う。2026-12-19）。
+ * まとめた区画ぜんぶの開口のうち、新しい部屋のふち（外まわりと残した穴のふち）から tol 以内の物だけ残す。
+ * まとめた区画どうしの境目の開口（部屋の中になった物）は外す。両方の区画にあった同じ開口は1つにする。
+ * 端の座標の無い開口は、場所が分からないのでそのまま残す（前の作りと同じ）。js/openmerge.js の mergeOpen と同じ考え方 */
+export function keepEdgeRuns(runs, loops, tol = 0.3) {
+  const L = (loops || []).filter(P => P && P.length >= 2);
+  const dist = (x, y) => { let m = Infinity; for (const P of L) for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const p = P[b], q = P[a], dx = q[0] - p[0], dy = q[1] - p[1], LL = dx * dx + dy * dy; let t = LL ? ((x - p[0]) * dx + (y - p[1]) * dy) / LL : 0; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - p[0] - t * dx, y - p[1] - t * dy)); } return m; };
+  const seen = new Set();
+  return (runs || []).filter(r => { if (!r) return false; if (!Array.isArray(r.a) || !Array.isArray(r.b)) return true;
+    const mx = (r.a[0] + r.b[0]) / 2, my = (r.a[1] + r.b[1]) / 2; if (L.length && dist(mx, my) > tol) return false;
+    const k = r.ty + Math.round(mx * 5) + ',' + Math.round(my * 5); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
 export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs = 0.03, clusters = null } = {}) {
   const res = { faces, open, split: {}, merged: [], groups: [] };
   /* 速くするため：外の四角の外の点は、多角形の中に入らない（pip と同じ答え）。四角は多角形ごとに覚える（この呼び出しの間だけ） */
@@ -228,6 +241,9 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
       const C = comps[c], G = ids.map(i => F.find(f => f.i === i));
       const rep = { ids: ids.slice(), escaped: C.edge };
       if (C.edge) { res.groups.push(rep); continue; }   /* 図の端に出た＝建物の外とつながった：何もしない */
+      /* 名前の無い 1㎡ 未満のかけらだけの組は、床をたどらない（部屋ではない所から床を作ると、後で広い区画にまとめる時にそこだけ抜ける。
+       * N2 の打合せコーナーのテーブルの間・2026-12-15） */
+      if (G.every(f => !f.name) && G.reduce((s, f) => s + (+f.area || 0), 0) < 1) { rep.skipped = 'sliver'; res.groups.push(rep); continue; }
       /* 床：たどったマスと、それに接する線のマス（壁の面まで） */
       const mask = new Uint8Array(W * H); C.cells.forEach(k => { mask[k] = 1; });
       C.cells.forEach(k => { const x = k % W; for (const k2 of [k - 1, k + 1, k - W, k + W]) { if (k2 < 0 || k2 >= W * H) continue; if ((k2 === k - 1 && x === 0) || (k2 === k + 1 && x === W - 1)) continue; if (g[k2] === 1 && !protectedBoxes[k2]) mask[k2] = 1; } });
