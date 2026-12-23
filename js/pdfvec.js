@@ -4,7 +4,7 @@
  * スキャンした PDF（中身が写真）は線が無いので、今まで通り下に敷いてなぞる。 */
 
 const PT_MM = 25.4 / 72;                     // PDF の1ポイント＝用紙の mm
-const SCALES = [10, 20, 30, 50, 60, 100, 150, 200, 250, 300, 400, 500, 600, 1000];
+const SCALES = [10, 20, 30, 50, 60, 80, 100, 150, 200, 250, 300, 400, 500, 600, 1000];   // 1/80 はインテリアの展開図キープランなどで使う（2026-12-22）
 
 async function pdfLib() {
   const base = new URL('../vendor/pdfjs/', import.meta.url).href;
@@ -69,6 +69,17 @@ function pathSegs(data, m, out, arcs) {
   end();
 }
 
+/* 線分を紙（0〜w・0〜h）の中に切る（Liang–Barsky）。全部外なら null */
+export function clipSeg(x0, y0, x1, y1, w, h) {
+  let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
+  for (const [p, q] of [[-dx, x0], [dx, w - x0], [-dy, y0], [dy, h - y0]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const r = q / p; if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  if (t0 === 0 && t1 === 1) return [x0, y0, x1, y1];
+  return [x0 + dx * t0, y0 + dy * t0, x0 + dx * t1, y0 + dy * t1];
+}
+
 /* 1ページの線と文字（用紙のポイント・y は上向き） */
 export async function pdfVectors(file, page = 1) {
   const { lib, base } = await pdfLib();
@@ -107,9 +118,14 @@ export async function pdfVectors(file, page = 1) {
       out.forEach(s => segs.push([...s, ly, g.dash])); ar.forEach(c => arcs.push({ ...c, ly, dash: g.dash }));
     }
   }
+  /* 紙の外の線は捨てる（切り抜きで見えない所まで描いてある PDF がある。見えない線で区画ができないように・2026-12-22）。紙の縁をまたぐ線は縁で切る */
+  const pw = vp.width, ph = vp.height, inside = [];
+  segs.forEach(s => { const c = clipSeg(s[0], s[1], s[2], s[3], pw, ph); if (c) inside.push([...c, s[4], s[5]]); });
+  segs.length = 0; segs.push(...inside);
+  for (let k = arcs.length - 1; k >= 0; k--) { const c = arcs[k]; if (c.x + c.r < 0 || c.x - c.r > pw || c.y + c.r < 0 || c.y - c.r > ph) arcs.splice(k, 1); }
   const tc = await pg.getTextContent();
   const texts = tc.items.filter(it => it.str && it.str.trim()).map(it => { const t = it.transform; return { t: it.str.trim(), x: t[4], y: t[5], h: Math.hypot(t[2], t[3]) || it.height || 0, ang: Math.atan2(t[1], t[0]) * 180 / Math.PI }; });
-  return { segs, arcs, texts, pages: doc.numPages, paper: [vp.width * PT_MM, vp.height * PT_MM] };
+  return { segs, arcs, texts: texts.filter(t => t.x >= 0 && t.x <= pw && t.y >= 0 && t.y <= ph), pages: doc.numPages, paper: [vp.width * PT_MM, vp.height * PT_MM] };
 }
 
 /* 図面の中の「1/100」「S=1:50」などから縮尺を決める（いちばん多い物。無ければ null） */
@@ -119,6 +135,34 @@ export function pdfScale(texts) {
     while ((r = re.exec(s))) { const v = +r[1]; if (SCALES.includes(v)) n[v] = (n[v] || 0) + 1; } });
   const k = Object.keys(n).sort((a, b) => n[b] - n[a] || Math.abs(a - 100) - Math.abs(b - 100))[0];   // 同じ数なら 1/100 に近い方
   return k ? +k : null;
+}
+
+/* 縮尺の文字が無い時に、寸法の数字と寸法線の長さから縮尺を見る（2026-12-22。縮尺の欄が空いた図面があった）。
+ * 3〜5桁の数字（mm）の文字ごとに、文字のすぐそば（文字の高さの 2.5 倍以内）にあって文字と同じ向きの線のうち、
+ * 文字の真ん中に一番近い線の長さで「数字÷紙の上の長さ」を出し、決まった縮尺に 3% 以内で合う物を数える。
+ * 8 個以上あって、縮尺に合った物の6割以上が同じ縮尺の時だけ使う（人が最後に確かめる）。返す物：{ N, votes, of } か null */
+export function dimScale(v) {
+  const T = (v.texts || []).map(t => ({ ...t, n: +String(t.t).normalize('NFKC').replace(/,/g, '') })).filter(t => /^\d{3,5}$/.test(String(t.t).normalize('NFKC').replace(/,/g, '')) && t.h > 0);
+  if (T.length < 8) return null;
+  const S = v.segs.filter(s => s[4] !== 'PDF_FILL').map(s => { const L = Math.hypot(s[2] - s[0], s[3] - s[1]); return { s, L, mx: (s[0] + s[2]) / 2, my: (s[1] + s[3]) / 2, a: Math.atan2(s[3] - s[1], s[2] - s[0]) }; }).filter(o => o.L > 0);
+  const G = new Map(), C = 20, key = (x, y) => Math.floor(x / C) * 100003 + Math.floor(y / C);
+  S.forEach(o => { const k = key(o.mx, o.my); if (!G.has(k)) G.set(k, []); G.get(k).push(o); });
+  const votes = {}; let of = 0;
+  T.forEach(t => { const a = t.ang * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), w = t.h * 0.55 * String(t.n).length;
+    const cx = t.x + ux * w / 2 - uy * t.h / 2, cy = t.y + uy * w / 2 + ux * t.h / 2, R = t.h * 2.5;
+    let best = null, bd = Infinity;
+    for (let gx = Math.floor((cx - R) / C); gx <= Math.floor((cx + R) / C); gx++) for (let gy = Math.floor((cy - R) / C); gy <= Math.floor((cy + R) / C); gy++) (G.get(gx * 100003 + gy) || []).forEach(o => {
+      const da = Math.abs(Math.sin(o.a - a)); if (da > 0.05) return;
+      const ox = cx - o.s[0], oy = cy - o.s[1], ex = (o.s[2] - o.s[0]) / o.L, ey = (o.s[3] - o.s[1]) / o.L, along = ox * ex + oy * ey, perp = Math.abs(ox * ey - oy * ex);
+      if (along < -t.h || along > o.L + t.h || perp > R || o.L < w) return;
+      if (perp < bd) { bd = perp; best = o; } });
+    if (!best) return; of++;
+    const N = t.n / (best.L * PT_MM), hit = SCALES.find(s => Math.abs(N / s - 1) < 0.03);
+    if (hit) votes[hit] = (votes[hit] || 0) + 1; });
+  const k = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+  const all = Object.values(votes).reduce((a, b) => a + b, 0);
+  if (!k || votes[k] < 8 || votes[k] < all * 0.6 || votes[k] < of * 0.25) return null;   // 木目などの近くの線に当たって外れる数字もあるので、合った物の中の6割以上
+  return { N: +k, votes: votes[k], of };
 }
 
 /* 線と文字を、縮尺 1/N の実寸（mm）の DXF の文字にする */

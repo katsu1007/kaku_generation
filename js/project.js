@@ -72,11 +72,18 @@ async function pdfAsDxf(file) {
   }
   if (!isVectorPdf(v)) return null;
   let N = pdfScale(v.texts);
-  if (!N) {
+  /* 寸法の数字と寸法線の長さからも縮尺を見る（縮尺の欄が空いた図面・書いてある縮尺と紙が合わない図面があった。2026-12-22） */
+  let dim = null; try { dim = dimScale(v); } catch (e) { console.warn('寸法から縮尺を見られませんでした', e); }
+  const clash = N && dim && dim.N !== N, rec = clash ? null : (dim ? dim.N : null);
+  if (!N || clash) {
+    const msg = clash ? `図面に書いてある縮尺は 1/${N} ですが、寸法の数字と線の長さからは 1/${dim.N} に見えます。どちらか選んでください。`
+      : rec ? `図面に縮尺が書いてありませんでした。寸法の数字と線の長さから 1/${rec} と見ました（寸法 ${dim.votes} か所で確かめました）。合っていればそのまま選んでください。`
+      : '図面に縮尺（1/100 など）が見つかりませんでした。';
+    const first = clash ? [N, dim.N] : rec ? [rec] : [];
     N = await new Promise(res => {
-      const m = modal({ title: '図面の縮尺を選んでください', body: `<p class="small" style="margin:0 0 8px">PDF の中に線があるので、線のまま読み取ります。図面に縮尺（1/100 など）が見つかりませんでした。</p>
-        <div class="row" style="flex-wrap:wrap;gap:6px">${[50, 100, 200].map(n => `<button class="btn" data-sc="${n}">1/${n}</button>`).join('')}
-        <select id="scOther" class="btn">${PDF_SCALES.map(n => `<option value="${n}" ${n === 100 ? 'selected' : ''}>1/${n}</option>`).join('')}</select><button class="btn" data-sc="other">この縮尺</button></div>
+      const m = modal({ title: '図面の縮尺を選んでください', body: `<p class="small" style="margin:0 0 8px">PDF の中に線があるので、線のまま読み取ります。${msg}</p>
+        <div class="row" style="flex-wrap:wrap;gap:6px">${first.map(n => `<button class="btn primary" data-sc="${n}">1/${n}${n === (dim && dim.N) ? '（寸法から）' : '（図面の文字）'}</button>`).join('')}${[50, 100, 200].filter(n => !first.includes(n)).map(n => `<button class="btn" data-sc="${n}">1/${n}</button>`).join('')}
+        <select id="scOther" class="btn">${PDF_SCALES.map(n => `<option value="${n}" ${n === (first[0] || 100) ? 'selected' : ''}>1/${n}</option>`).join('')}</select><button class="btn" data-sc="other">この縮尺</button></div>
         <p class="small muted" style="margin:8px 0 0">分からない時は、図面を下に敷いて手でなぞることもできます。</p>`,
         foot: '<button class="btn" data-trace>下に敷いてなぞる</button>', onClose: () => res('cancel') });
       m.el.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { res(b.dataset.sc === 'other' ? +m.el.querySelector('#scOther').value : +b.dataset.sc); m.close(); });
@@ -94,7 +101,7 @@ import { groupsOf, LABOR, COLORS, areaPts, linePts, placePts, placeCounts, symTe
 import { open3D, applyWin3d } from './view3d.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
-import { pdfVectors, pdfScale, vectorsToDxf, isVectorPdf, PDF_SCALES } from './pdfvec.js';
+import { pdfVectors, pdfScale, dimScale, vectorsToDxf, isVectorPdf, PDF_SCALES } from './pdfvec.js';
 import { toPlan as sketchPlan, geomOf } from './sketch.js';
 import { jww as jwwBytes, dxf as dxfBytes } from './cad.js';
 import { icon, esc, yen, fmt, pct, toast, modal, ask, matchItem, showError, share, $, $$ } from './ui.js';
