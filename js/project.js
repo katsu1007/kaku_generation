@@ -1,3 +1,4 @@
+import { dropWallGaps } from './gapwall.js';
 import { floorShapeOf, recognizeFloor } from './floor-shape.js';
 import { wallGaps, passBoxes, floorGapOf, edgeObjects, gapAddArea } from './wallgap.js';
 import { textLabels } from './textlabel.js';
@@ -2631,6 +2632,8 @@ function stepRooms(ctx) {
             const ex = new Set(Fz.filter(f => wrap.has(f.i) || roomFaceExcluded(d, f.i)).map(f => f.i));
             const G = wallGaps({ faces: Fz, segs: d.plan.segs || [], boxes: passBoxes(d.fixtures || [], d.furn || []), open: d.open || {}, excluded: ex, shapes: d.floorShapes || {} });
             if (Object.keys(G).length) d.floorGaps = G; } catch (e2) { console.warn('箱の下の床を拾えませんでした', e2); } }
+        /* 壁に沿った「扉の無い開口」を外す（区画の形が壁から少し離れていて、壁があるのに開口と見ていた所。js/gapwall.js）。新しく読んだ図面だけ */
+        if (cad && p.drawing.open) { try { const W2 = dropWallGaps(p.drawing.open, p.drawing.plan.segs || []); if (W2.n) { p.drawing.open = W2.open; p.drawing.openWall = { n: W2.n, len: W2.len }; } } catch (e2) { console.warn('壁に沿った開口を見直せませんでした', e2); } }
         if (cad && unitF) p.drawing.unitForce = unitF;
         sel.clear(); touch(p); draw();
         toast(`区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました`);
