@@ -374,6 +374,43 @@ export function detectOpenings({ segs = [], faces = [], open = {}, doors = [], p
     pushCand('window', w.a, w.b, w.len, 'pair', '壁の線の両側に平行線の対があります（窓の可能性）');
   }
 
+  /* 四辺で閉じた開口の枠。壁の両面が枠の両端から続く線だけを候補にする。
+   * 枠だけでは引戸、扉なし開口、窓を区別できないため、控除には使わない。 */
+  const jointTolerance = 0.015;
+  const nearJoint = ([x, y]) => idx.near(x - jointTolerance, y - jointTolerance, x + jointTolerance, y + jointTolerance);
+  const otherEnd = (line, point) => dPt(line.a, point) <= jointTolerance ? line.b
+    : dPt(line.b, point) <= jointTolerance ? line.a : null;
+  const hasWallBeyond = (rail, point, toward) => nearJoint(point).some(line => {
+    if (line === rail || line.len < 0.08 || angDiff(line, rail) < 0.999) return false;
+    const end = otherEnd(line, point);
+    return end && (end[0] - point[0]) * (toward[0] - point[0]) + (end[1] - point[1]) * (toward[1] - point[1]) < 0;
+  });
+  const isCap = (cap, rail) => cap.len >= 0.06 && cap.len <= 0.25 && angDiff(cap, rail) < 0.05;
+  for (const rail of idx.items) {
+    if (rail.len < 0.6 || rail.len > 3) continue;
+    if (!hasWallBeyond(rail, rail.a, rail.b) || !hasWallBeyond(rail, rail.b, rail.a)) continue;
+    if (overlapsExist(rail.a, rail.b) || !faceEdgesFor(rail.a, rail.b).length) continue;
+    for (const cap of nearJoint(rail.a)) {
+      if (!isCap(cap, rail)) continue;
+      const oppositeStart = otherEnd(cap, rail.a);
+      if (!oppositeStart) continue;
+      for (const opposite of nearJoint(oppositeStart)) {
+        if (opposite === rail || Math.abs(opposite.len - rail.len) > jointTolerance || angDiff(rail, opposite) < 0.999) continue;
+        const oppositeEnd = otherEnd(opposite, oppositeStart);
+        if (!oppositeEnd || !nearJoint(rail.b).some(line => isCap(line, rail)
+          && dPt(otherEnd(line, rail.b) || rail.b, oppositeEnd) <= jointTolerance)) continue;
+        if (!hasWallBeyond(opposite, oppositeStart, oppositeEnd) || !hasWallBeyond(opposite, oppositeEnd, oppositeStart)) continue;
+        if (overlapsExist(oppositeStart, oppositeEnd)) continue;
+        const midpoint = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const a = midpoint(rail.a, oppositeStart), b = midpoint(rail.b, oppositeEnd);
+        if (overlapsExist(a, b)) continue;
+        candidates.push({ kind: 'gap', len: q3(dPt(a, b)), a: a.map(q3), b: b.map(q3),
+          cx: q3((a[0] + b[0]) / 2), cy: q3((a[1] + b[1]) / 2), ev: 'wall-frame',
+          why: '壁の両面が続く位置に開口の枠状の線があります（種別・控除は要確認）' });
+      }
+    }
+  }
+
   /* 円弧のドアで、openScan のドアランに乗っていない物。
    * 被覆の判定は「中心（吊元）がドアランの線分の近くにあるか」で見る
    * （閉じた扉の区間は吊元から始まるため、中点との距離では拾い漏れる） */
