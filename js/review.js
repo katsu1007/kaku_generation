@@ -300,7 +300,7 @@ function faceReason(f) {
 /* ctx:
  * { fixtures: [{ k, b, t, shown, countable, ...fixtureState の材料, decision }],
  *   furn:     [{ j, b, category, score, second, secondScore, sizeVeto, decision }],
- *   faces:    [{ i, supp, judge, why, area, name, decision, off, inRoom, v2diff }],
+ *   faces:    [{ i, supp, judge, why, area, name, decision, off, inRoom, v2diff, hint }],
  *             v2diff：2回目の読み（家具などの線を外した読み）と面積が10%超違う印（並びを先にするだけ）
  *   fixNames: { type: 表示名 }, countableTypes: [明細に効く種類] }
  * 戻り値: { rows, remaining, done, tiers: { money, later }, counts: { fx, furn, face } }
@@ -352,14 +352,15 @@ export function buildReviewQueue(ctx) {
     if (!st) continue;
     /* 2回の読みで割れた区画（f.v2diff：家具・1本線などを外して読み直すと、面積が10%超違う）は、
      * 確定でもキューに出す（ずらし読み・むぎ 2026-12-20 のメモ。割れた所は間違いが多い） */
-    const diff = !!f.v2diff && !f.supp;
+    const hint = f.supp ? '' : (f.hint || '');
+    const diff = !f.supp && !!(f.v2diff || hint);
     if (!f.supp && st === 'confirmed' && !diff) continue;   // 確定の区画は今までどおりタップで部屋にする（キューに出さない）
     items.push({
       kind: 'face', key: f.i, state: st, b: f.b || null, area: f.area || 0, supp: !!f.supp, money: false, diff,
       title: f.name || (f.supp ? `補足区画 ${f.i}` : `区画 ${f.i}`),
-      reason: faceReason(f) + (diff ? '。家具・ブース・器具などの線を外して読み直すと、面積が10%を超えて変わります' : ''),
+      reason: faceReason(f) + (hint ? '。' + hint : '') + (f.v2diff && !f.supp ? '。家具・ブース・器具などの線を外して読み直すと、面積が10%を超えて変わります' : ''),
       counter: (f.why || []).includes('ラベル帯') ? '表の一部かもしれません' : '',
-      sig: ['face', st, f.supp ? 'supp' : 'eng', f.judge || '', (f.why || []).join('+'), diff ? 'v2diff' : ''].join('|'),
+      sig: ['face', st, f.supp ? 'supp' : 'eng', f.judge || '', (f.why || []).join('+'), hint || (diff ? 'v2diff' : '')].join('|'),
     });
   }
   /* 並び：器具（要確認→類似、明細に効く物から）→ 区画（要確認→類似→確定、広い物から） */

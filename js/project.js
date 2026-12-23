@@ -976,6 +976,66 @@ function elecRowsHtml(d) {
 /* 家具側の候補として出す辞書カテゴリ（器具の種類に移せる物だけ） */
 const FURN_CAND_CATS = new Set(Object.keys(CATEGORY_TYPE));
 
+/* 面積比較では拾えない名前漏れ・分断。確認用の写しだけに理由を付ける。
+ * 扉なし開口の向きが逆で、中点のずれが開口幅の1/3以内かつ40cm以内の場合に限る。 */
+function pairedGap(a, b) {
+  if (a.ty !== 'g' || b.ty !== 'g' || !a.n || !b.n || !a.a || !a.b || !b.a || !b.b) return false;
+  const dx = (a.a[0] + a.b[0] - b.a[0] - b.b[0]) / 2;
+  const dy = (a.a[1] + a.b[1] - b.a[1] - b.b[1]) / 2;
+  const width = Math.min(a.len, b.len);
+  return a.n[0] * b.n[0] + a.n[1] * b.n[1] < -.95 &&
+    Math.abs(a.len - b.len) <= .1 * width && Math.hypot(dx, dy) <= Math.min(.4, width / 3);
+}
+
+function addRoomReviewHints(d, faces) {
+  if (d.v1 || !d.src2) return;
+  const plan = d.plan.faces || [], names = d.analysis?.names || {};
+  const eligible = new Map(faces.filter(f => !f.supp && !f.off && !f.inRoom && !f.decision).map(f => [f.i, f]));
+  const original = new Map(plan.map(f => [f.i, f]));
+  for (const f of plan) if (f.hand) eligible.delete(f.i);
+  // 収納を表す短い独立した語。機器名、寸法、表の見出しは採らない。
+  const labels = new Map();
+  for (const t of d.src2.texts || []) {
+    const word = normalizeText(t.t);
+    if (!/^[一-龠ぁ-んァ-ヶー]{1,10}(?:用具庫|保管庫|収納庫|貯蔵庫|備蓄庫)$/.test(word)) continue;
+    const owners = plan.filter(f => f.poly?.length && pip(t.x, t.y, f.poly));
+    if (owners.length !== 1) continue;
+    const i = owners[0].i;
+    if (!labels.has(i)) labels.set(i, new Set());
+    labels.get(i).add(word);
+  }
+  for (const [i, words] of labels) {
+    const row = eligible.get(i);
+    if (row && !row.name && !names[i] && !original.get(i).guess && words.size === 1)
+      row.hint = '区画内に「' + [...words][0] + '」の文字があります。部屋名を確認してください';
+  }
+  const runs = i => d.open?.[i] || [];
+  for (const z of d.zones || []) {
+    if (z.fixed || !z.name || !(z.faces?.length > 1)) continue;
+    const group = z.faces.map(i => original.get(i));
+    if (!group.every(f => f && eligible.has(f.i))) continue;
+    const named = group.filter(f => f.name || names[f.i] || f.guess || labels.has(f.i));
+    if (named.length !== 1 || !(named[0].name || names[named[0].i] || '').split('・').includes(z.name)) continue;
+    const main = named[0];
+    // 通路は相手が一意に決まるときだけ記名側に表示する。
+    if (/(廊下|通路)$/.test(z.name)) {
+      const sides = group.filter(f => f !== main && runs(main.i).some(a => runs(f.i).some(b => pairedGap(a, b))));
+      if (sides.length === 1)
+        eligible.get(main.i).hint = '同じゾーンの区画' + sides[0].no + 'と扉なし開口が向かい合っています。通路の分断を確認してください';
+    }
+    // トイレ内の小区画だけに面積差の印が集中し、扉が複数ある母室が残った場合。
+    if (/(トイレ|便所|WC)$/i.test(z.name)) {
+      const doors = f => runs(f.i).filter(r => r.ty === 'd').length;
+      const hosts = group.filter(f => doors(f) >= 2);
+      if (hosts.length !== 1 || hosts[0].v2diff) continue;
+      const host = hosts[0], parts = group.filter(f => f !== host);
+      if (parts.every(f => f.area < host.area && doors(f) === 1 && (f === main || f.v2diff)) &&
+          parts.filter(f => f.v2diff).length >= 2)
+        eligible.get(host.i).hint = '同じトイレ内の複数の小区画に面積差があります。個室と共用部分の範囲を確認してください';
+    }
+  }
+}
+
 function reviewCtx(p) {
   const d = p.drawing; if (!d || !d.plan) return null;
   const S = symList(d), TF = typeFixMap(d), R = d.review || {};
@@ -1016,6 +1076,7 @@ function reviewCtx(p) {
       name: f.name || (supp ? '' : (zoneNameOf.get(f.i) || '')), b,
       decision: faceDecision(R, f.i), off: notRoom(f), inRoom: roomFaces.has(f.i), v2diff: !supp && !!f.v2diff && !d.v1 };
   });
+  addRoomReviewHints(d, faces);
   return { fixtures, furn, faces, fixNames: FIX_NAMES, countableTypes: Object.keys(FIX_ITEMS) };
 }
 
