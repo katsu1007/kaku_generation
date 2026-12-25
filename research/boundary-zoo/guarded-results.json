@@ -1,0 +1,693 @@
+{
+  "summary": {
+    "current": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 3,
+      "roomCountMismatch": 2,
+      "meanAbsoluteTotalAreaError": 0.31318571428571435
+    },
+    "candidate": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "roomCountMismatch": 0,
+      "meanAbsoluteTotalAreaError": 0.17861428571428575
+    },
+    "readMedianMs": 321.4000000001397,
+    "extraMedianMs": 0.011999999999534338
+  },
+  "rows": [
+    {
+      "id": "plain-room",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 834,
+      "extraMs": 0.006000000000931323,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "table-island",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 354.5,
+      "extraMs": 0.010999999998603016,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "column-hole",
+      "expected": [
+        23.75
+      ],
+      "devices": [],
+      "readMs": 363.69999999995343,
+      "extraMs": 0.01899999999906868,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "retained-counter",
+      "expected": [
+        22
+      ],
+      "devices": [],
+      "readMs": 319.80000000004657,
+      "extraMs": 0.005,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "dimension-crossing",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 321.4000000001397,
+      "extraMs": 0.04700000000186264,
+      "areas": [
+        11.8796,
+        11.999600000000001
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": true,
+        "areas": [
+          23.8792
+        ]
+      }
+    },
+    {
+      "id": "door-swing",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 326.80000000004657,
+      "extraMs": 0.015,
+      "areas": [
+        23.9168
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.9168
+        ]
+      }
+    },
+    {
+      "id": "two-rooms",
+      "expected": [
+        12,
+        12
+      ],
+      "devices": [],
+      "readMs": 346,
+      "extraMs": 0.006999999999534339,
+      "areas": [
+        11.9396,
+        11.9396
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          11.9396,
+          11.9396
+        ]
+      }
+    },
+    {
+      "id": "gap-20mm",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 322.60000000009313,
+      "extraMs": 0.002000000001862645,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "gap-300mm-open",
+      "expected": [],
+      "devices": [],
+      "noRoom": true,
+      "readMs": 139.5999999998603,
+      "extraMs": 0,
+      "areas": [],
+      "fixtures": [],
+      "trial": {
+        "areas": [],
+        "cuts": [],
+        "additions": []
+      }
+    },
+    {
+      "id": "door-opening-900mm",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 322.39999999990687,
+      "extraMs": 0.011999999999534338,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "many-tables",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 320.70000000018626,
+      "extraMs": 0.03600000000093132,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "thin-wall-60mm",
+      "expected": [
+        11.88,
+        11.88
+      ],
+      "devices": [],
+      "readMs": 354.39999999990687,
+      "extraMs": 0.00800000000046566,
+      "areas": [
+        11.7804,
+        11.86
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          11.7804,
+          11.86
+        ]
+      }
+    },
+    {
+      "id": "column-text",
+      "expected": [
+        23.75
+      ],
+      "devices": [],
+      "readMs": 320.19999999995343,
+      "extraMs": 0.012999999998137356,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [
+          {
+            "i": 0,
+            "b": [
+              1,
+              1,
+              1.5,
+              1.5
+            ],
+            "t": "柱",
+            "area": 0.25
+          }
+        ],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.6296
+        ]
+      }
+    },
+    {
+      "id": "counter-text",
+      "expected": [
+        22
+      ],
+      "devices": [],
+      "readMs": 321,
+      "extraMs": 0.013000000000465662,
+      "areas": [
+        23.8796,
+        1.9996
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [
+          {
+            "i": 0,
+            "b": [
+              1,
+              1,
+              3,
+              2
+            ],
+            "t": "残置カウンター",
+            "area": 2,
+            "duplicate": 1
+          }
+        ],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          21.8796
+        ]
+      }
+    },
+    {
+      "id": "table-text",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 321.39999999990687,
+      "extraMs": 0.003999999999068677,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "column-removal",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 320.39999999990687,
+      "extraMs": 0.003999999999068677,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "column-offset",
+      "expected": [
+        23.75
+      ],
+      "devices": [],
+      "readMs": 319.5,
+      "extraMs": 0.003999999999068677,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "column-conflict",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 318.69999999995343,
+      "extraMs": 0.006999999999534339,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "column-crossing",
+      "expected": [
+        23.75
+      ],
+      "devices": [],
+      "readMs": 320.5999999998603,
+      "extraMs": 0.006000000000931323,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "basin",
+      "expected": [
+        24
+      ],
+      "devices": [
+        {
+          "t": "basin",
+          "b": [
+            1.7,
+            1.75,
+            2.3,
+            2.25
+          ]
+        }
+      ],
+      "readMs": 427.80000000004657,
+      "extraMs": 0.056000000000931326,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [
+          {
+            "t": "basin",
+            "b": [
+              1.7,
+              1.75,
+              2.3,
+              2.25
+            ]
+          }
+        ],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "basin-shift",
+      "expected": [
+        24
+      ],
+      "devices": [
+        {
+          "t": "basin",
+          "b": [
+            2.7,
+            2.25,
+            3.3,
+            2.75
+          ]
+        }
+      ],
+      "readMs": 320.10000000009313,
+      "extraMs": 0.04800000000046566,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [
+          {
+            "t": "basin",
+            "b": [
+              2.7,
+              2.25,
+              3.3,
+              2.75
+            ]
+          }
+        ],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "basin-unlabelled",
+      "expected": [
+        24
+      ],
+      "devices": [
+        {
+          "t": "basin",
+          "b": [
+            1.7,
+            1.75,
+            2.3,
+            2.25
+          ]
+        }
+      ],
+      "readMs": 320.10000000009313,
+      "extraMs": 0.04399999999906868,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "oval-chair",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 336.5,
+      "extraMs": 0.04100000000093132,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "single-oval",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 321.79999999981374,
+      "extraMs": 0.023999999999068676,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "text-only",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 322,
+      "extraMs": 0.0019999999995343387,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "oval-offset",
+      "expected": [
+        24
+      ],
+      "devices": [],
+      "readMs": 321.5999999998603,
+      "extraMs": 0.04300000000046566,
+      "areas": [
+        23.8796
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          23.8796
+        ]
+      }
+    },
+    {
+      "id": "wall-number",
+      "expected": [
+        12,
+        12
+      ],
+      "devices": [],
+      "readMs": 318.29999999981374,
+      "extraMs": 0.020999999998603015,
+      "areas": [
+        11.9396,
+        11.9396
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          11.9396,
+          11.9396
+        ]
+      }
+    },
+    {
+      "id": "wrong-length",
+      "expected": [
+        12,
+        12
+      ],
+      "devices": [],
+      "readMs": 319.60000000009313,
+      "extraMs": 0.011000000000931322,
+      "areas": [
+        11.8796,
+        11.999600000000001
+      ],
+      "fixtures": [],
+      "trial": {
+        "cuts": [],
+        "additions": [],
+        "merge": false,
+        "areas": [
+          11.8796,
+          11.999600000000001
+        ]
+      }
+    }
+  ]
+}
