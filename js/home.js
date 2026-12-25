@@ -1,7 +1,8 @@
 /* ホームと案件一覧 */
 import { state, registerView, setTop, go, newProject, opts, render, touch, removeProject, restoreProject, reload } from './app.js';
 import { duplicate } from './project.js';
-import { totals, check } from './calc.js';
+import { totals, check, roomGeom } from './calc.js';
+import { paintPics, roomBoxes } from './sheetpic.js';
 import { icon, esc, yen, pct, when, toast, modal, $ } from './ui.js';
 import { showIntro, showNotice } from './pages.js';
 
@@ -13,7 +14,7 @@ function bkLine() {
   const days = t ? Math.floor((Date.now() - t) / 86400000) : null;
   const old = !t || days >= 7;
   const txt = !t ? 'まだ書き出していません' : `${new Date(t).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}（${days === 0 ? '今日' : days + '日前'}）`;
-  return `<div class="bkline${old ? ' warn' : ''}">${icon('down')}<span>前回のバックアップ：<b>${txt}</b></span><span class="spacer"></span><button class="btn sm${old ? ' primary' : ''}" id="bkNow">バックアップを書き出す</button></div>`;
+  return `<div class="bkline${old ? ' warn' : ''}"><span>前回のバックアップ：<b>${txt}</b></span><span class="spacer"></span><button class="linkbtn" id="bkNow">書き出す</button></div>`;
 }
 function summary(p) {
   const t = totals(p, opts());
@@ -49,6 +50,7 @@ function bindOpen(el) {
     tr.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(t); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => tr.addEventListener(k, () => clearTimeout(t)));
     tr.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); if (!longed) rowMenu(id); longed = true; });
+    tr.onkeydown = e => { if (e.key === 'Enter' && e.target === tr) tr.click(); };
     tr.onclick = () => { if (longed) { longed = false; return; } go('#/p/' + encodeURIComponent(id) + '/1'); };
   });
 }
@@ -74,7 +76,7 @@ async function create() {
 }
 
 registerView('home', async el => {
-  setTop('ホーム');
+  setTop(new Date().toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' }));
   const ps = state.projects;
   const open = ps.filter(p => p.status === 'draft' || p.status === 'sent' || !p.status);
   const sums = ps.map(p => ({ p, ...summary(p) }));
@@ -83,49 +85,48 @@ registerView('home', async el => {
   const avgGross = withNet.length ? withNet.reduce((s, x) => s + x.t.grossPct, 0) / withNet.length : 0;
   const errs = sums.reduce((s, x) => s + x.errors, 0);
   const thisMonth = ps.filter(p => new Date(p.createdAt).getMonth() === new Date().getMonth() && new Date(p.createdAt).getFullYear() === new Date().getFullYear()).length;
-  const h = new Date().getHours();
-  const hello = h < 10 ? 'おはようございます' : h < 18 ? 'こんにちは' : 'おつかれさまです';
   const last = ps[0];
   const feed = ps.flatMap(p => [
     { t: p.updatedAt, txt: `「${p.name || '名前のない案件'}」を更新`, id: p.id },
     ...(p.history || []).map(hh => ({ t: hh.at, txt: `「${p.name}」の見積書 第${hh.no}版を出しました（${yen(hh.grand)}）`, id: p.id }))
   ]).filter(x => x.t).sort((a, b) => b.t - a.t).slice(0, 7);
 
+  const lt = last ? sums.find(x => x.p === last) : null;
+  const lOpt = opts(), floor = last ? (last.rooms || []).reduce((t, r) => t + (roomGeom(r, lOpt).floor || 0), 0) : 0;
+  const lName = last ? esc(last.name || '名前のない案件') : '';
+  const pic = last && ((last.drawing && last.drawing.plan) || roomBoxes(last.rooms));
   el.innerHTML = `
-    <div class="hello">
-      <div style="flex:1;min-width:240px"><div class="eyebrow">KAKU ・ ${new Date().toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' })}</div>
-        <h2>${hello}${state.company.person ? '、' + esc(state.company.person) + 'さん' : ''}</h2>
-        <p>${ps.length ? `見積中・提出済の案件が ${open.length} 件あります。${errs ? `確認が必要な所が ${errs} か所あります。` : ''}` : '最初の案件を作ってみましょう。'}</p></div>
-      <button class="btn primary big" id="newBtn">${icon('plus')}新しい見積もり</button>
-    </div>
     ${ps.length ? bkLine() : ''}
-    <div class="row" style="justify-content:flex-end;margin:-4px 0 8px"><label class="btn sm ghost" style="cursor:pointer">${icon('down')}ファイルから案件を開く<input type="file" id="openKaku" hidden></label></div>
-    <div class="eyebrow">何をしますか？</div>
-    <div class="actions">
-      <button class="action" id="aNew"><div class="ic">${icon('plus')}</div><b>見積もりを作る</b><span>現場の情報と部屋の寸法を入れると、数量が自動で出ます</span></button>
-      <button class="action" id="aLast" ${last ? '' : 'disabled'}><div class="ic b">${icon('folder')}</div><b>続きから</b><span>${last ? esc(last.name || '名前のない案件') + ' を開く' : 'まだ案件がありません'}</span></button>
-      <button class="action" id="aDwg"><div class="ic y">${icon('layers')}</div><b>図面から拾う</b><span>JWW・DXF・PDFを読んで、部屋・器具・照明・配線・3Dまで</span></button>
-      <a class="action" href="#/master"><div class="ic g">${icon('tag')}</div><b>単価を確かめる</b><span>品目と単価、掛け率を会社に合わせます</span></a>
-    </div>
-    <div class="kpis">
-      <button class="kpi link" data-kpi="open"><div class="k">見積中・提出済の合計</div><div class="v money">${yen(openSum)}</div><div class="s">税込・${open.length} 件 ・ 一覧を見る ›</div></button>
-      <button class="kpi link" data-kpi="all"><div class="k">案件</div><div class="v num">${ps.length}<span class="small muted"> 件</span></div><div class="s">今月 ${thisMonth} 件 ・ 一覧を見る ›</div></button>
-      <button class="kpi link" data-kpi="gross"><div class="k">平均の粗利率</div><div class="v num" style="color:${avgGross < 15 && withNet.length ? 'var(--warn)' : 'var(--ok)'}">${withNet.length ? pct(avgGross) : '—'}</div><div class="s">粗利率の低い順に見る ›</div></button>
-      <button class="kpi link" data-kpi="err"><div class="k">確認が必要な所</div><div class="v num" style="color:${errs ? 'var(--bad)' : 'var(--ok)'}">${errs}</div><div class="s">${errs ? `${sums.filter(x => x.errors).length} 件の案件 ・ 見る ›` : '問題ありません'}</div></button>
-    </div>
-    <div class="homegrid">
-      <div class="card" style="padding:16px 8px 6px">
-        <div class="row" style="padding:0 10px 6px"><div><h2>最近の案件</h2><div class="sub" style="margin:0">タップすると開きます</div></div><span class="spacer"></span><a class="btn sm" href="#/projects">すべて見る</a></div>
-        ${ps.length ? table(ps.slice(0, 8)) : `<div class="empty"><b>まだ案件がありません</b>「新しい見積もり」から始めましょう。<br><br><button class="btn" id="sampleBtn">見本の案件で試してみる</button></div>`}
-      </div>
-      <div class="card">
-        <h2>最近の動き</h2><div class="sub">更新と見積書の発行</div>
-        <div class="feed">${feed.length ? feed.map(f => `<div><time>${when(f.t)}</time><span>${esc(f.txt)}</span></div>`).join('') : '<span class="muted small">まだありません</span>'}</div>
+    <div class="hm">
+      <section class="hsheet" aria-label="前回の続き">
+        ${last ? `${pic ? `<button class="hpic" id="aPic" aria-label="${lName} を開く"><canvas data-pic="${esc(last.id)}" data-big></canvas></button>` : '<div class="hnopic">図面も部屋の寸法も、まだ入っていません</div>'}
+        <div class="tb"><div class="w"><small>前回の続き</small><b>${lName}</b></div>
+          <div><small>床面積</small><b class="num">${floor > 0 ? floor.toFixed(1) + '㎡' : '—'}</b></div>
+          <div><small>見積（税込）</small><b class="money">${yen(lt.t.grand)}</b></div>
+          <div><small>状態</small><b>${(STATUS[last.status] || STATUS.draft)[0]}</b></div></div>
+        <button class="hgo" id="aLast">続きを開く</button>`
+    : `<canvas class="hdemo" data-pic="demo" data-big></canvas>
+        <div class="tb"><div class="w"><small>図は例です</small><b>まだ案件がありません</b></div></div>
+        <button class="hgo" id="sampleBtn">見本の案件で試してみる</button>`}
+      </section>
+      <div class="hside">
+        <div class="htwo"><button id="newBtn">新しい見積もり</button><button id="aDwg">図面から拾う</button></div>
+        ${ps.length ? `<div class="hsum">
+          <button data-kpi="open"><span>見積中・提出済 ${open.length}件</span><b class="money">${yen(openSum)}</b></button>
+          <button data-kpi="err"><span>確認が必要な所</span><b class="num${errs ? ' mark' : ''}">${errs ? errs + 'か所' : 'なし'}</b></button>
+          <button data-kpi="gross"><span>平均の粗利率</span><b class="num${avgGross < 15 && withNet.length ? ' mark' : ''}">${withNet.length ? pct(avgGross) : '—'}</b></button>
+          <button data-kpi="all"><span>今月作った案件</span><b class="num">${thisMonth}件</b></button>
+        </div>` : ''}
+        ${ps.length > 1 ? `<div class="hlh"><h2>ほかの案件</h2><a href="#/projects">すべて見る（${ps.length}件）</a></div>
+        <div class="hlist">${ps.slice(1, 7).map(p => { const s = sums.find(x => x.p === p), [lab] = STATUS[p.status] || STATUS.draft;
+      return `<div class="hrow" role="button" tabindex="0" data-open="${esc(p.id)}"><canvas data-pic="${esc(p.id)}"></canvas><span><b>${esc(p.name || '名前のない案件')}</b><small>${esc(p.customer || 'お客様 未入力')}・${when(p.updatedAt)}</small><span class="m"><i class="${s.errors ? 'mark' : ''}">${s.errors ? `要確認 ${s.errors}か所` : lab}</i><strong class="money">${yen(s.t.grand)}</strong></span></span></div>`; }).join('')}</div>` : ''}
+        <label class="hopen">ファイルから案件を開く<input type="file" id="openKaku" hidden></label>
+${feed.length ? `<details class="hfeed"><summary>最近の動き</summary><div class="feed">${feed.map(f => `<div><time>${when(f.t)}</time><span>${esc(f.txt)}</span></div>`).join('')}</div></details>` : ''}
       </div>
     </div>`;
+  paintPics(el, id => (id === 'demo' ? { rooms: [{ name: '6帖の部屋', w: 3.64, d: 2.73 }] } : ps.find(p => p.id === id)));
   $('#newBtn').onclick = create;
   const bk = $('#bkNow'); if (bk) bk.onclick = async () => { const { backupNow } = await import('./pages.js'); if (await backupNow()) render(); };
-  $('#aNew').onclick = create;
   $('#aDwg').onclick = () => { const p = newProject(); go('#/p/' + encodeURIComponent(p.id) + '/2'); };
   el.querySelectorAll('[data-kpi]').forEach(b => b.onclick = () => {
     const k = b.dataset.kpi;
@@ -137,7 +138,7 @@ registerView('home', async el => {
     state.listFilter = { q: '', status: k === 'open' ? 'open' : k === 'err' ? 'err' : 'all', sort: k === 'gross' ? 'gross' : 'new' };
     go('#/projects');
   });
-  if (last) $('#aLast').onclick = () => go('#/p/' + encodeURIComponent(last.id) + '/1');
+  if (last) { const o1 = () => go('#/p/' + encodeURIComponent(last.id) + '/1'); $('#aLast').onclick = o1; if ($('#aPic')) $('#aPic').onclick = o1; }
   const sb = $('#sampleBtn'); if (sb) sb.onclick = async () => { const { addSample } = await import('./pages.js'); addSample(); };
   const ok = $('#openKaku'); if (ok) ok.onchange = async e => {
     const files = await Promise.all([...e.target.files].map(async f => ({ name: f.name, text: await f.text() }))); e.target.value = '';

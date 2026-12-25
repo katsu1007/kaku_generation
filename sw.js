@@ -82,6 +82,7 @@ const CORE = [
   "./js/piping.js",
   "./js/drawing.js",
   "./js/planview.js",
+  "./js/sheetpic.js",
   "./js/legacy.js",
   "./js/pdfvec.js",
   "./js/lineroles.js",
