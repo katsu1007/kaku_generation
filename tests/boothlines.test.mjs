@@ -17,9 +17,11 @@ test('器具：囲みの線を外すと出てくる便器だけ、1つずつ差�
   assert.equal(ts(rebuildBooths([{ k: 'poly', closed: true, ly: 'A', pts: [[0, 0], [1200, 0], [1200, 1600], [0, 1600]] }, ...wc], [], none, T2)), 'toilet');
   /* 四角い流しの槽（角が全部埋まる）は、便器と出ても使わない */
   const sq = [[400, 100], [800, 100], [800, 800], [400, 800]]; assert.equal(rebuildBooths([...at(0, 1200, 1600), { k: 'poly', closed: true, ly: 'A', pts: sq }], [], none, T2), none);
-  /* 浴槽と見られた囲みの中の小さい SK は差し替える。浴槽とほぼ同じ大きさの物（本物の浴槽の内側）は差し替えない */
-  assert.equal(ts(rebuildBooths([...at(0), ...wc], [], first, () => ({ fx: [{ t: 'sink', b: [0.2, 0.4, 0.7, 0.9], ly: 'A' }] }))), 'bath,sink');
-  assert.equal(rebuildBooths([...at(0), ...wc], [], first, () => ({ fx: [{ t: 'counter', b: [0.05, 0.05, 0.83, 1.35], ly: 'A' }] })), first);
+  /* 囲まれた便器が出てきた図面では、浴槽と見られた囲みの中の小さい SK も差し替える。5m より離れた物は触らない */
+  const E2 = [...at(0), ...at(1000), ...at(9000), ...wc], tubs = [0, 1, 9].map(x => ({ t: 'bath', b: [x, 0, x + 0.88, 1.4], ly: 'A' })), sk = x => ({ t: 'sink', b: [x + 0.2, 0.4, x + 0.7, 0.9], ly: 'A' });
+  assert.equal(ts(rebuildBooths(E2, [], { fx: tubs }, () => ({ fx: [T(0), sk(1), sk(9)] }))), 'bath,toilet,sink');
+  /* SK・ボウルだけでは差し替えない（カウンターに乗ったボウルのことがある） */
+  assert.equal(rebuildBooths([...at(0), ...wc], [], first, () => ({ fx: [sk(0)] })), first);
   /* 何も無かった所に洗面台が出てきただけでは足さない（机や棚のことが多い） */
   assert.equal(rebuildBooths([...at(0), ...wc], [], none, () => ({ fx: [{ t: 'counter', b: [0.1, 0.1, 0.7, 1.3], ly: 'A' }] })), none);
   /* 囲みの外の便器・囲みが無い図面は、そのまま */

@@ -40,10 +40,11 @@ export function rebuildBooths(ents, faces, first, build) {
   const swap = (o, x) => x.t === 'toilet' ? MIS.test(o.t) || o.t !== 'toilet' && o.b[0] >= x.b[0] - 0.03 && o.b[1] >= x.b[1] - 0.03 && o.b[2] <= x.b[2] + 0.03 && o.b[3] <= x.b[3] + 0.03 : o.t === 'bath' && area(x.b) <= area(o.b) * 0.6;
   /* 外した線が触れていた物（線でほかの物とつながって、見分けられなくなっていた） */
   const touched = x => cutS.some(q => q.ly === (x.ly || '') && (q.v ? q.at > x.b[0] - 0.03 && q.at < x.b[2] + 0.03 && q.lo < x.b[3] && q.hi > x.b[1] : q.at > x.b[1] - 0.03 && q.at < x.b[3] + 0.03 && q.lo < x.b[2] && q.hi > x.b[0]));
-  /* 確かな差し替え：囲まれていた便器と、浴槽と見られていた囲みの中の物。これがあった図面だけ、ほかの巻き込まれた物も足す（洗面台は家具と形が似ているので、囲まれていた時だけ）。
+  /* 確かな差し替え：囲まれていた便器だけ。SK・洗面台だけでは、線で囲んだ物か、カウンターに乗ったボウルか（どちらも浴槽と見間違える）を見分けられない。
+   * これがあった図面だけ、ほかの巻き込まれた物も足す（洗面台は家具と形が似ているので、囲まれていた時だけ）。
    * 足すのは、見間違いが実際にあった（または囲まれた物が3つ以上出てきた）図面で、その器具から 5m 以内の物だけ。離れた所の物は、後の段（形の辞書など）に任せる */
   const KIND = /^(slop|urinal|counter|sink)$/, free = x => first.fx.every(o => !over(o, x) || swap(o, x));
-  const sure = next.fx.filter(x => free(x) && (x.t === 'toilet' ? boxed(x) && round(x) : KIND.test(x.t) && boxed(x) && first.fx.some(o => over(o, x)))); if (!sure.length) return first;
+  const sure = next.fx.filter(x => x.t === 'toilet' && free(x) && boxed(x) && round(x)); if (!sure.length) return first;
   const clear = sure.length >= 3 || sure.some(x => first.fx.some(o => over(o, x))), near = x => sure.some(s => Math.hypot(Math.max(0, s.b[0] - x.b[2], x.b[0] - s.b[2]), Math.max(0, s.b[1] - x.b[3], x.b[1] - s.b[3])) <= 5);
   const add = [...sure, ...next.fx.filter(x => clear && !sure.includes(x) && near(x) && KIND.test(x.t) && free(x) && !sure.some(o => over(o, x)) && (boxed(x) || x.t !== 'counter' && touched(x)))];
   /* 同じ種類が重なる時は、囲みを外した方の形を使う */
