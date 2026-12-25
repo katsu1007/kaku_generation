@@ -780,6 +780,16 @@ export function typeFixMap(d) {
 /* 器具の「表示する種類」（補正があれば補正後、無ければ保存してある種類） */
 const shownFixType = (TF, x, k) => (TF[k] && TF[k].shown) || x.t;
 
+/* 図面の器具を、画面に出す種類で返す（水道概算が使う。js/reader.js）。判断・補正の扱いは下の fixCountsOf と同じ */
+export function shownFixtures(d) {
+  const TF = typeFixMap(d), R = d.review, out = [];
+  (d.fixtures || []).forEach((x, k) => {
+    const rec = fxDecision(R, k); if (!x || !x.b || (rec && rec.d === 'reject')) return;
+    out.push({ t: (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k), b: x.b, back: x.back || '', ...(TF[k] && TF[k].confirm ? { confirm: 1, note: TF[k].reason || '' } : {}) });
+  });
+  return out;
+}
+
 /* 図面の器具の種類ごとの数（fixLinesDialog と同じ数え方）。数量の出どころ表示
  * （js/provenance.js）の材料。器具が無い・図面が無い案件では null（数え比べができない） */
 function fixCountsOf(p) {

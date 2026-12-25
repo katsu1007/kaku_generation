@@ -8661,9 +8661,37 @@ const cadTo=t=>(CAD.to&&CAD.to[t])||CAD_KEY[t];
 const CAD_TYPES=["toilet","urinal","counter","sink","slop","kitchen","bath","unknown","other"];
 const CAD_COL={toilet:"#3d6fb6",urinal:"#2c8a7a",counter:"#b0702a",sink:"#8a5bb5",slop:"#5b6fb5",kitchen:"#b5475b",bath:"#4a8a3a",unknown:"#c0392b",other:"#9a9a9a"};
 const CAD={job:"",name:"",segs:null,bb:null,fx:null,sel:0,busy:false,err:"",mode:"swap",wb:"bowl",z:1,to:{},pdf:null,cal:false,sp:[],mm:"",cand:[]};
-function cadLoad(){const j=J();if(CAD.job===j.id)return;Object.assign(CAD,{job:j.id,name:"",segs:null,bb:null,fx:null,sel:0,add:null,busy:false,err:"",mode:"swap",wb:"bowl",to:{},cand:[]});
-  if(j.cad&&Array.isArray(j.cad.fx)){CAD.name=j.cad.name||"";CAD.fx=j.cad.fx;CAD.mode=j.cad.mode||"swap";CAD.wb=j.cad.wb||"bowl";CAD.to=j.cad.to||{};CAD.cand=j.cad.cand||[]}}
-function cadSave(){const j=J();j.cad={name:CAD.name,fx:CAD.fx,mode:CAD.mode,wb:CAD.wb,to:CAD.to,cand:CAD.cand};save()}
+function cadLoad(){const j=J();if(CAD.job===j.id)return;Object.assign(CAD,{job:j.id,name:"",segs:null,bb:null,fx:null,sel:0,add:null,busy:false,err:"",mode:"swap",wb:"bowl",to:{},cand:[],old:false});
+  if(j.cad&&Array.isArray(j.cad.fx)){CAD.name=j.cad.name||"";CAD.fx=j.cad.fx;CAD.mode=j.cad.mode||"swap";CAD.wb=j.cad.wb||"bowl";CAD.to=j.cad.to||{};CAD.cand=j.cad.cand||[];CAD.old=!!j.cad.old}}
+function cadSave(){const j=J();j.cad={name:CAD.name,...(CAD.old?{old:1}:{}),fx:CAD.fx,mode:CAD.mode,wb:CAD.wb,to:CAD.to,cand:CAD.cand};save()}
+/* DXF・JWW は、カクジェネ（KAKU）の読み取りをそのまま裏で動かして数える（../reader.html。写しは持たない＝本体を直すとここも良くなる）。
+ * 開けない時（アプリの中・電波が無くて控えも無い時など）は、この中の前の読み取り（SFX）で数えて、そのことを画面に出す */
+async function kakuRead(f){
+  if(!/^https?:$/.test(location.protocol))throw new Error("ウェブ版ではないので使えません");
+  const fr=document.createElement("iframe");fr.title="図面の読み取り";fr.setAttribute("aria-hidden","true");fr.tabIndex=-1;
+  fr.style.cssText="position:absolute;left:-9999px;top:0;width:1200px;height:800px;border:0;visibility:hidden";fr.src="../reader.html";
+  let tm=null;
+  try{
+    document.body.appendChild(fr);
+    const W=await new Promise((ok,ng)=>{const t0=Date.now();tm=setInterval(()=>{let w=null;try{w=fr.contentWindow&&fr.contentWindow.__kakuRead?fr.contentWindow:null}catch(e){}
+      if(w){clearInterval(tm);ok(w)}else if(Date.now()-t0>20000){clearInterval(tm);ng(new Error("KAKUの読み取りを開けませんでした"))}},100)});
+    return await new Promise((ok,ng)=>{const t0=Date.now();tm=setInterval(()=>{try{const s=W.__kakuStep(),b=$("cadBusy");if(s&&b)b.textContent=s}catch(e){}
+      if(Date.now()-t0>240000)ng(new Error("KAKUの読み取りが時間内に終わりませんでした"))},400);W.__kakuRead(f).then(ok,ng)});
+  }finally{clearInterval(tm);fr.remove()}
+}
+async function cadRead(f){
+  /* 前の読み取りも動かす：洗面カウンターのボウルの数はこちらだけが数えるので、同じ場所のカウンターに付ける */
+  let o=null,oe=null,k=null;try{o=await SFX.read(f)}catch(e){oe=e}
+  try{k=await kakuRead(f)}catch(e){console.warn(e);if(o)return{...o,old:true};throw oe||e}
+  const mid=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2],inb=(p,b)=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3],nb=b=>[Math.min(b[0],b[2]),Math.min(b[1],b[3]),Math.max(b[0],b[2]),Math.max(b[1],b[3])];
+  const used=new Set();
+  const fx=k.fixtures.filter(x=>x.t!=="other").map((x,i)=>{const t=x.t==="trough"?"counter":x.t,b=nb(x.b),r={id:i+1,t:CAD_TYPES.includes(t)?t:"unknown",b,back:x.back,bw:0};
+    if(x.confirm){r.confirm=1;r.note=x.note}
+    if(t==="counter"&&o)o.fx.forEach((y,n)=>{if(y.t==="counter"&&!used.has(n)&&(inb(mid(y.b),b)||inb(mid(b),y.b))){used.add(n);r.bw+=Math.max(1,y.bw||0)}});
+    return r});
+  const bb=[Infinity,Infinity,-Infinity,-Infinity];k.segs.forEach(s=>{bb[0]=Math.min(bb[0],s[0],s[2]);bb[1]=Math.min(bb[1],s[1],s[3]);bb[2]=Math.max(bb[2],s[0],s[2]);bb[3]=Math.max(bb[3],s[1],s[3])});
+  return{segs:k.segs,bb,rot:0,fx};
+}
 async function cadFile(f){if(!f)return;CAD.busy=true;CAD.err="";renderCad();
   try{
     if(/\.pdf$/i.test(f.name)||f.type==="application/pdf"){
@@ -8679,11 +8707,11 @@ async function cadFile(f){if(!f)return;CAD.busy=true;CAD.err="";renderCad();
         if(stroke<50)throw new Error("このPDFは線の図面ではないようです（写真・スキャンのPDFは器具を数えられません。「なぞって測る」は使えます）");
         CAD.pdf={parsed,mmPerPt:PDF_MM_PER_PT_GUESS,guessed:true,pages:parsed.pages};
       }
-      CAD.name=f.name;CAD.cal=false;CAD.sp=[];
+      CAD.name=f.name;CAD.cal=false;CAD.sp=[];CAD.old=false;
       await cadPdfCount();
     }else{
-      CAD.pdf=null;CAD.cal=false;CAD.sp=[];CAD.cand=[];
-      const r=await SFX.read(f);CAD.name=f.name;CAD.segs=r.segs;CAD.bb=r.bb;CAD.rot=r.rot;CAD.fx=r.fx;CAD.sel=0;CAD.add=null;CAD.z=1;cadSave();
+      CAD.pdf=null;CAD.cal=false;CAD.sp=[];CAD.cand=[];CAD.old=false;
+      const r=await cadRead(f);CAD.name=f.name;CAD.segs=r.segs;CAD.bb=r.bb;CAD.rot=r.rot;CAD.fx=r.fx;CAD.old=!!r.old;CAD.sel=0;CAD.add=null;CAD.z=1;cadSave();
       toast(r.fx.length?`器具を ${r.fx.filter(x=>x.t!=="other").length} 個 見つけました`:"器具が見つかりませんでした");
     }
   }
@@ -8707,14 +8735,15 @@ function cadQty(c,t){return t==="counter"&&CAD.wb==="bowl"?c.bowl:(c[t]||0)}
 function renderCad(){cadLoad();const box=$("cadCard");if(!box)return;const ov=$("cadView"),sc=ov?[ov.scrollLeft,ov.scrollTop]:null;
   const pick=`<input type="file" accept=".dxf,.jww,.jwc,.pdf,application/pdf" id="cadIn" style="position:absolute;inset:0;opacity:0">`;
   if(!CAD.fx){box.innerHTML=`<div class="sectionhead"><h2>図面から器具を数える</h2></div>
-    <label class="trfile"><b>${CAD.busy?"読み込み中…":"DXF・JWW・PDF の図面を選ぶ"}</b><span class="mini">平面図の便器・小便器・洗面台・手洗器などを数えて、器具に入れます。PDFは線の図面（ベクタ）だけ数えられます。</span><input type="file" accept=".dxf,.jww,.jwc,.pdf,application/pdf" id="cadIn"></label>
+    <label class="trfile"><b id="cadBusy">${CAD.busy?"読み込み中…":"DXF・JWW・PDF の図面を選ぶ"}</b><span class="mini">平面図の便器・小便器・洗面台・手洗器などを数えて、器具に入れます。PDFは線の図面（ベクタ）だけ数えられます。</span><input type="file" accept=".dxf,.jww,.jwc,.pdf,application/pdf" id="cadIn"></label>
     ${CAD.err?`<p class="note warn">読み込めませんでした：${esc(CAD.err)}</p>`:""}
-    <p class="note">読み取りは KAKU と同じ仕組みです。図面はこの端末の中で読むだけで、外には送りません。</p>`;
+    <p class="note">DXF・JWW は KAKU の読み取りで数えます。線の多い図面は1分ほどかかることがあります。図面はこの端末の中で読むだけで、外には送りません。</p>`;
     $("cadIn").onchange=e=>cadFile(e.target.files[0]);return}
   const c=cadCounts(),sel=CAD.fx.find(x=>x.id===CAD.sel);
   const rows=Object.keys(CAD_KEY).filter(t=>c[t]).map(t=>`<tr><td><i class="cadsw" style="background:${CAD_COL[t]}"></i>${esc(cadT(t))}</td><td><select data-to="${t}" aria-label="${esc(cadT(t))}の入れ先">${CAD_TO.map(k=>`<option value="${k}"${k===cadTo(t)?" selected":""}>${esc(FXM[k].n)}</option>`).join("")}</select></td><td class="num">${t==="counter"?`${c[t]}台${c.bowl!==c[t]?`<br><span class="mini">ボウル ${c.bowl}個</span>`:""}`:c[t]}</td></tr>`).join("");
   box.innerHTML=`<div class="sectionhead"><h2>図面から器具を数える</h2><span style="display:flex;gap:6px"><button type="button" class="btn light" id="cadClr">図面を外す</button><label class="btn light" style="position:relative;overflow:hidden">${CAD.busy?"読み込み中…":"図面を替える"}${pick}</label></span></div>
     <p class="mini" style="margin:0 0 6px">${esc(CAD.name)}${CAD.pdf&&CAD.pdf.pages>1?`（PDFの1ページ目／全${CAD.pdf.pages}ページ）`:""}</p>
+    ${CAD.old?`<p class="note warn">KAKU の読み取りを開けなかったので、前の読み取りで数えました。数が少ない・違うことがあります。電波のある所で図面を選び直してください。</p>`:""}
     ${CAD.pdf?`<p class="note warn">PDFの器具は候補です。四角をタップして種類を直し、見つかっていない物は足してください。天井図・床図・キープランでも同じ器具が拾われることがあるので、平面図1枚で数えてください（二重に数えないでください）。</p>
     <div class="trbar"><button type="button" class="btn ${CAD.cal?"orange":"light"}" id="cadCal">${CAD.cal?"縮尺合わせ中（やめる）":"縮尺を合わせる"}</button><span class="mini">${CAD.pdf.guessed?"今は仮の縮尺（A3・1/50想定）です。寸法の分かる所で合わせ直すと正確になります。":CAD.pdf.scaleText?`縮尺は図面の文字「1/${CAD.pdf.scaleText}」から読みました。合わない時は合わせ直してください。`:"縮尺は合わせ済みです。"}</span></div>
     ${CAD.cal?`<p class="trhint">${CAD.sp.length<2?"① 長さの分かる所の両端を図面で2か所タップしてください":"② この2点の間の長さを mm で入れて「この縮尺で数え直す」を押してください"}</p>
@@ -8768,7 +8797,7 @@ function renderCad(){cadLoad();const box=$("cadCard");if(!box)return;const ov=$(
   $("cadPut").onclick=cadPut;
   if($("cadClr"))$("cadClr").onclick=()=>ask("読み込んだ図面を外しますか？（「図面から」で器具に入れた数はそのまま残ります）",cadClear)}
 /* 読んだ図面を外す（「図面から」で器具に入れた数はそのまま。いらなければ器具の欄で消してください） */
-function cadClear(){const j=J();delete j.cad;Object.assign(CAD,{name:"",segs:null,bb:null,fx:null,sel:0,add:null,err:"",to:{},pdf:null,cal:false,sp:[],cand:[]});save();renderCad();toast("図面を外しました")}
+function cadClear(){const j=J();delete j.cad;Object.assign(CAD,{name:"",segs:null,bb:null,fx:null,sel:0,add:null,err:"",to:{},pdf:null,cal:false,sp:[],cand:[],old:false});save();renderCad();toast("図面を外しました")}
 function cadSvg(){/* 器具のある所を中心に（離れた所の線で小さくならないように） */let b=CAD.bb;if(CAD.fx.length){const f=[Infinity,Infinity,-Infinity,-Infinity];CAD.fx.forEach(x=>{f[0]=Math.min(f[0],x.b[0]);f[1]=Math.min(f[1],x.b[1]);f[2]=Math.max(f[2],x.b[2]);f[3]=Math.max(f[3],x.b[3])});const m=2.5;b=[Math.max(b[0],f[0]-m),Math.max(b[1],f[1]-m),Math.min(b[2],f[2]+m),Math.min(b[3],f[3]+m)]}const pad=.5,W=b[2]-b[0]+2*pad,H=b[3]-b[1]+2*pad,r=v=>Math.round(v*1000)/1000,sw=Math.max(W,H)/900;
   let d="";CAD.segs.forEach(s=>{d+=`M${r(s[0])} ${r(-s[1])}L${r(s[2])} ${r(-s[3])}`});
   let g=`<path d="${d}" fill="none" stroke="#8a8f99" stroke-width="${r(sw)}"/>`;
