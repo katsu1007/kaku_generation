@@ -37,7 +37,7 @@ export function wallBars(segs, faces) {
 }
 
 /* 寸法だけの案件：部屋を同じ縮尺の四角で横に並べる。広さだけの部屋（L字など）は同じ広さの四角を点線で */
-export function roomBoxes(rooms, max = 6) {
+export function roomBoxes(rooms, max = 6, gapMin = 0) {
   const L = [];
   for (const r of rooms || []) {
     let w = num(r.w), d = num(r.d), est = false;
@@ -46,9 +46,9 @@ export function roomBoxes(rooms, max = 6) {
     L.push({ w, d, est, name: r.name || '' }); if (L.length >= max) break;
   }
   if (!L.length) return null;
-  const top = Math.max(...L.map(r => r.d)), gap = Math.max(0.5, top * 0.12), lim = Math.max(top * 2.3, Math.max(...L.map(r => r.w)));
+  const top = Math.max(...L.map(r => r.d)), gap0 = Math.max(0.5, top * 0.12), gap = Math.max(gap0, gapMin), row = Math.max(gap0 * 2, gapMin), lim = Math.max(top * 2.3, Math.max(...L.map(r => r.w)));
   let x = 0, y = 0, rowH = 0, W = 0;
-  L.forEach(r => { if (x > 0 && x + r.w > lim) { y += rowH + gap * 2; x = 0; rowH = 0; } r.x = x; r.y = y; x += r.w + gap; rowH = Math.max(rowH, r.d); W = Math.max(W, r.x + r.w); });
+  L.forEach(r => { if (x > 0 && x + r.w > lim) { y += rowH + row; x = 0; rowH = 0; } r.x = x; r.y = y; x += r.w + gap; rowH = Math.max(rowH, r.d); W = Math.max(W, r.x + r.w); });
   return { list: L, w: W, h: y + rowH };
 }
 
@@ -62,19 +62,23 @@ function prep(d) {
 
 /* 案件の図を描く。big＝最初の画面の大きい図（寸法・部屋の名前も付ける）。描けたら true */
 export function drawPic(cv, p, big) {
+  const f = '"Hiragino Sans","Noto Sans JP",sans-serif';
   const d = p.drawing, plan = d && d.plan && ((d.plan.segs || []).length || (d.plan.faces || []).length) ? d.plan : null;
-  const m = plan ? prep(d) : null, rb = m && m.box ? null : roomBoxes(p.rooms);
-  if (!(m && m.box) && !rb) return false;
+  const m = plan ? prep(d) : null, rb0 = m && m.box ? null : roomBoxes(p.rooms);
+  if (!(m && m.box) && !rb0) return false;
   const W = cv.clientWidth, pad = big ? 22 : 3;
-  const bw = rb ? rb.w : m.box[2] - m.box[0], bh = rb ? rb.h : m.box[3] - m.box[1];
-  const H = big ? Math.round(Math.min(W * (window.innerWidth > 900 ? 0.72 : 1), Math.max(W * 0.46, (W - pad * 2) * bh / bw + pad * 2 + (rb ? 26 : 0)))) : cv.clientHeight;
+  /* 大きい図は部屋の左と上に寸法を書くので、隣の部屋と 34px は空ける（寸法の字が隣の部屋に重ならないように） */
+  let rb = rb0;
+  const size = (bw, bh) => big ? Math.round(Math.min(W * (window.innerWidth > 900 ? 0.72 : 1), Math.max(W * 0.46, (W - pad * 2) * bh / bw + pad * 2 + (rb ? 26 : 0)))) : cv.clientHeight;
+  const padT = pad + (rb && big ? 18 : 0), padX = pad + (rb && big ? 16 : 0), scale = (bw, bh) => Math.min((W - padX * 2) / bw, (size(bw, bh) - padT - pad) / bh);
+  if (rb && big) for (let i = 0; i < 12; i++) rb = roomBoxes(p.rooms, 6, 34 / scale(rb.w, rb.h));
+  const bw = rb ? rb.w : m.box[2] - m.box[0], bh = rb ? rb.h : m.box[3] - m.box[1], H = size(bw, bh);
   if (big) cv.style.height = H + 'px';
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const g = cv.getContext('2d'), ink = css(cv, '--text'), mid = css(cv, '--muted'), tint = css(cv, '--room');
   g.scale(dpr, dpr); g.lineCap = 'round';
-  const padT = pad + (rb && big ? 18 : 0), padX = pad + (rb && big ? 16 : 0);
-  const s = Math.min((W - padX * 2) / bw, (H - padT - pad) / bh), ox = (W - bw * s) / 2, oy = padT + (H - padT - pad - bh * s) / 2;
+  const s = scale(bw, bh), ox = (W - bw * s) / 2, oy = padT + (H - padT - pad - bh * s) / 2;
   if (rb) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     rb.list.forEach(r => {
@@ -82,15 +86,18 @@ export function drawPic(cv, p, big) {
       g.fillStyle = tint; g.fillRect(x, y, w, h);
       g.strokeStyle = ink; g.lineWidth = big ? 4 : 2; g.setLineDash(r.est ? [6, 5] : []); g.lineCap = 'butt'; g.strokeRect(x, y, w, h); g.setLineDash([]);
       if (!big) return;
-      const f = '"Hiragino Sans","Noto Sans JP",sans-serif', fit = (t, max) => { let q = t; while (q.length > 1 && g.measureText(q).width > max) q = q.slice(0, -1); return q === t ? t : q.slice(0, -1) + '…'; };
+      const fit = (t, max) => { let q = t; while (q.length > 1 && g.measureText(q).width > max) q = q.slice(0, -1); return q === t ? t : q.length > 2 ? q.slice(0, -1) + '…' : ''; };   // 1文字も入らない時は書かない
       g.fillStyle = ink; g.font = `600 13px ${f}`; g.fillText(fit(r.name, w - 10), x + w / 2, y + h / 2 - (h > 48 ? 9 : 0));
       if (h > 48) { g.font = `13px ${f}`; g.fillText((r.w * r.d).toFixed(1) + '㎡', x + w / 2, y + h / 2 + 10); }
       if (r.est) return;
       g.strokeStyle = g.fillStyle = mid; g.lineWidth = 1; g.font = `12px ${f}`;
+      const tw = Math.round(r.w * 1000).toLocaleString('ja-JP'), td = Math.round(r.d * 1000).toLocaleString('ja-JP');
       g.beginPath(); g.moveTo(x, y - 10); g.lineTo(x + w, y - 10); g.moveTo(x - 10, y); g.lineTo(x - 10, y + h); g.stroke();
       [[x, y - 10], [x + w, y - 10], [x - 10, y], [x - 10, y + h]].forEach(q => { g.beginPath(); g.arc(q[0], q[1], 2, 0, 7); g.fill(); });
-      g.fillText(Math.round(r.w * 1000).toLocaleString('ja-JP'), x + w / 2, y - 20);
-      g.save(); g.translate(x - 20, y + h / 2); g.rotate(-Math.PI / 2); g.fillText(Math.round(r.d * 1000).toLocaleString('ja-JP'), 0, 0); g.restore();
+      /* 部屋の辺より長い字は出さない（隣の寸法と重なるため） */
+      if (g.measureText(tw).width <= w + 8) g.fillText(tw, x + w / 2, y - 20);
+      if (g.measureText(td).width > h + 8) return;
+      g.save(); g.translate(x - 20, y + h / 2); g.rotate(-Math.PI / 2); g.fillText(td, 0, 0); g.restore();
     });
     return true;
   }
