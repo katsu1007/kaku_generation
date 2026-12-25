@@ -5,6 +5,7 @@
 import { furnitureComponents } from './lineroles.js';
 import { stitchTexts } from './textstitch.js';
 import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
+import { autoLines } from './reader2/autolines.js';
 import { rebuildBooths } from './boothlines.js';
 
 /* 区画の線で囲んだ器具（便所のブースなど）を、囲みの線を外して見分け直す（裏で動かす読み取りの中だけで包む。前のKAKUのファイルは変えない） */
@@ -60,7 +61,7 @@ export async function readWithFixtures(file, opt = {}) {
     dt.items.add(new W.File([await file.arrayBuffer()], file.name, { type: file.type || 'application/octet-stream' }));
     W.document.getElementById('file').files = dt.files;
     await step('線を読んで、部屋の区画を探しています');
-    try { const E0 = W.document.getElementById('engineFrame').contentWindow; E0.eval('try{if(typeof RG!=="undefined"&&RG)delete RG.userOff}catch(e){}'); E0.KAKU_unitForce = opt.unit || null; } catch (e) { /* 前の図面の「外した線」を持ち越さない */ }
+    try { const E0 = W.document.getElementById('engineFrame').contentWindow; E0.eval('try{if(typeof RG!=="undefined"&&RG)delete RG.userOff}catch(e){}'); E0.__kxUO = null; E0.KAKU_unitForce = opt.unit || null; } catch (e) { /* 前の図面の「外した線」を持ち越さない */ }
     G('KAKU_plan=null;KAKU_fix=null;runDrawingImport()');
     /* 前のKAKUが区画を見つけられずに終わった時（単位が合わない・線が無いなど）は、90秒待たずにその知らせを返す */
     const stOf = () => { const e = W.document.getElementById('drawingStatus'); return e ? e.textContent || '' : ''; };
@@ -71,13 +72,23 @@ export async function readWithFixtures(file, opt = {}) {
     /* かつが「線を外す」で外した線（opt.lineOff：keys＝同じ種類の線〈レイヤー｜色｜線種〉、segs＝その線だけ〈図面の座標〉）。
      * 外してから区画を探し直し、前のKAKUの図面（KAKU_plan）もそれに入れ替える。後の新しい読み取り（試し）の探し直しにも効く */
     const LO = opt.lineOff || null;
-    if (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length)) { try {
-      await step('外した線を除いて、区画を探し直しています');
-      const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: LO.keys || [], segs: LO.segs || [], use: LO.use || [] };
+    /* 部屋を探す前に線を整える（js/reader2/autolines.js・2026-12-24）：図面の枠と通り芯（番号の丸も）を外し、名前で外れていた外壁の2本線を使う。
+     * レイヤーの名前ではなく線の形で決める。見つからなければ何もしない。人が「外す」にした種類は使うに戻さない */
+    let AUTO = null;
+    if (opt.autoLines !== false) { try {
+      const E = W.document.getElementById('engineFrame').contentWindow;
+      const raw = JSON.parse(E.eval(`(()=>{const M=rgM(),ix=new Map(RG.groups.map((g,i)=>[g.key,i])),q=v=>Math.round(v*1000)/1000;
+        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]})})})()`));
+      const a = autoLines(raw), K = new Set((LO && LO.keys) || []), on = a.on.filter(gi => !K.has(raw.groups[gi].key));
+      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, walls: on.map(gi => raw.groups[gi].layer) } };
+    } catch (e) { console.warn('線を整えられませんでした', e); AUTO = null; } }
+    if (AUTO || (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length))) { try {
+      await step(LO ? '外した線を除いて、区画を探し直しています' : '図面の枠・通り芯を除いて、区画を探しています');
+      const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: (LO && LO.keys) || [], segs: (LO && LO.segs) || [], use: ((LO && LO.use) || []).concat(AUTO ? AUTO.on : []), auto: AUTO ? AUTO.off : [] };
       E.eval(`(()=>{const U=window.__kxUO,M=rgM(),q=v=>Math.round(v*1000)/1000,K=new Set(U.keys),k2=(a,b)=>{const x=q(a[0])+','+q(a[1]),y=q(b[0])+','+q(b[1]);return x<y?x+';'+y:y+';'+x};
         const ON=new Set(U.use||[]);RG.groups.forEach(g=>{if(K.has(g.key))g.on=false;else if(ON.has(g.key))g.on=true});const want=new Set(U.segs.map(s=>k2([s[0],s[1]],[s[2],s[3]]))),so=new Set();
         if(want.size)RG.segs.forEach((s,i)=>{if(want.has(k2(KAKU_rerot([s[1]*M,s[2]*M],M),KAKU_rerot([s[3]*M,s[4]*M],M))))so.add(i)});
-        RG.userOff=so;rgCompute()})()`);
+        (U.auto||[]).forEach(i=>so.add(i));RG.userOff=so;rgCompute()})()`);
       const eng = await W.eval('waitEngine()'); const P = eng.plan && eng.plan(); if (P && P.faces) W.KAKU_preparePlan(P);
     } catch (e) { console.warn('外した線で区画を探し直せませんでした', e); } }
     await step('器具・ドア・開口を調べています');
@@ -90,6 +101,7 @@ export async function readWithFixtures(file, opt = {}) {
         Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))})}
       return JSON.stringify({plan,fixtures,open,doors:F&&F.doors?F.doors.length:0,doorList:(F&&F.doors||[]).filter(d=>d&&d.c).map(d=>({c:d.c.map(q),m:(d.m||d.c).map(q),r:+d.r||0.8})),fixG:F&&F.g||'',fixGd:F&&F.gd||''})})()`);
     const out = JSON.parse(R);
+    if (AUTO) out.autoLines = AUTO.info;
     /* 画面に出す線：読み取りの部品は線が9,000本を超えると「何本かおきに1本」に間引いて渡してくる（壁が途切れて見える・タップできない）。
      * 読み取りに使った線を全部もらって入れ替える。開口（扉の無い開口）の計算は前のKAKUの中で今まで通り間引いた線のまま行うので、数字は変わらない */
     try {

@@ -369,7 +369,7 @@ function drawingCard(p) {
     <div id="dwgEdit" class="${dwgFs ? 'dwg-fs' : ''}"><div class="dwg-fs-head"><b class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name || '図面')}</b><button class="btn sm" data-act="dwgFs">${icon('shrink')}全画面をやめる</button></div>
     ${dwgFs ? '' : `<button class="btn fs-open" data-act="dwgFs">${icon('full')}図面を画面いっぱいにして編集する</button>`}
     <div class="seg" id="dwgMode" style="margin-bottom:8px">${dwgFs ? `<button class="fs-exit" data-act="dwgFs" title="全画面をやめる">${icon('shrink')}戻る</button>` : ''}<button data-mode="room">部屋を作る</button><button data-mode="fix">器具を直す</button><button data-mode="wall">壁の解体・仕上げ</button><button data-mode="cut">カッター</button><button data-mode="light">照明・配線</button><button data-mode="place">器具を置く</button><button data-mode="meas">測る</button><button data-mode="lineoff">線を外す・対象外</button></div>
-    ${oldReadRow(d)}${sheetRow(d)}<div id="dwgView"></div>${sheetNotes(d)}${titleRow(p)}
+    ${oldReadRow(d)}${sheetRow(d)}<div id="dwgView"></div>${sheetNotes(d)}${autoLinesRow(d)}${titleRow(p)}
     <div class="addbar" style="margin-top:10px" id="dwgBar"></div></div>
     <div id="dwgDemo"></div>
     <div id="dwgFix">${fixSummary(d, p.lines)}</div><div id="dwgSym">${symSummary(d)}</div><div id="dwgRoom">${roomSummary(d)}</div><div id="dwgDim">${dimSummary(d)}</div><div id="dwgReview">${reviewBlock(p)}</div>${elecRow(p)}
@@ -414,6 +414,13 @@ export function sheetMarks(d) {
 function oldReadRow(d) {
   if (!d || !d.analysis || d.src2 || d.analysis.ver === R2VER) return '';
   return `<div class="small dwg-oldread" style="margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(255,176,32,.12);color:#ffb020">⚠ この図面は前の版で読み込んだため、図の分け方（今の図・改修の図）や工事名称がまだ出ていません。上の「読み直す」で同じ図面を選び直すと出ます（一度読み直せば、次からは開くだけで新しくなります）。</div>`;
+}
+/* 部屋を探す前に整えた線（js/reader2/autolines.js）。何をしたかを1行で知らせる */
+function autoLinesRow(d) {
+  const a = d && d.autoLines; if (!a) return '';
+  const t = [a.frame ? '図面の枠' : '', a.grid ? `通り芯 ${a.grid} 本（番号の丸も）` : ''].filter(Boolean).join('と');
+  const w = (a.walls || []).length ? `「${a.walls.map(esc).join('」「')}」の2本線を外壁として使いました。` : '';
+  return `<div class="small muted dwg-fs-hide" style="margin-top:8px">部屋を探す前に、${t ? `${t}の線を外しました。` : ''}${w}外した線は「線を外す」で薄く見られます。</div>`;
 }
 function titleRow(p) {
   const d = p.drawing, v = ((((d && d.analysis) || {}).title || {}).project || [])[0];
@@ -2424,7 +2431,7 @@ function stepRooms(ctx) {
         const prevFx = prevReview ? (p.drawing.fixtures || []) : null;
         let prevFurnV = [];
         if (prevReview) { try { prevFurnV = symList(p.drawing).filter(s => s.furn && (s.verdict === 'near' || s.verdict === 'hit') && FURN_CAND_CATS.has(s.category)).map(s => ({ j: s.k - 10000, b: s.b, category: s.category })); } catch (e2) { prevFurnV = []; } }
-        p.drawing = { fileName: (cad ? [cad] : files).map(f => f.name).join('、'), at: Date.now(), plan: res.plan, fixtures: cad ? res.fixtures : null, open: cad ? res.open : null, doors: cad ? (res.doorList || []) : [], doorPairs: cad ? (res.doorPairs || []) : [], fixG: cad ? res.fixG : '', fixGd: cad ? res.fixGd : '', dims, dimCheck, unitEst,
+        p.drawing = { fileName: (cad ? [cad] : files).map(f => f.name).join('、'), at: Date.now(), plan: res.plan, fixtures: cad ? res.fixtures : null, open: cad ? res.open : null, doors: cad ? (res.doorList || []) : [], doorPairs: cad ? (res.doorPairs || []) : [], fixG: cad ? res.fixG : '', fixGd: cad ? res.fixGd : '', dims, dimCheck, unitEst, ...(cad && res.autoLines ? { autoLines: res.autoLines } : {}),
           ...(keepLO && ((keepLO.keys || []).length || (keepLO.segs || []).length || (keepLO.use || []).length) ? { lineOff: keepLO } : {}), ...(keepOut && keepOut.length ? { outZones: keepOut } : {}) };
         if (prevScaleUser !== null) p.drawing.scaleUser = prevScaleUser;
         /* 前に「区画ではない」にした所：その点を含む一番小さい新しい区画が、広さ 0.5〜2倍なら同じ所とみて印を付け直す */
