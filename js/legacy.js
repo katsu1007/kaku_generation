@@ -67,9 +67,9 @@ export async function readWithFixtures(file, opt = {}) {
     if (opt.autoLines !== false) { try {
       const E = W.document.getElementById('engineFrame').contentWindow;
       const raw = JSON.parse(E.eval(`(()=>{const M=rgM(),ix=new Map(RG.groups.map((g,i)=>[g.key,i])),q=v=>Math.round(v*1000)/1000;
-        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]})})})()`));
-      const a = autoLines(raw), K = new Set((LO && LO.keys) || []), on = a.on.filter(gi => !K.has(raw.groups[gi].key));
-      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, walls: on.map(gi => raw.groups[gi].layer) } };
+        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]}),texts:(RG.texts||[]).map(t=>({t:t.t,x:q(t.x*M),y:q(t.y*M)}))})})()`));
+      const a = autoLines(raw, { annot: opt.annot !== false }), K = new Set((LO && LO.keys) || []), on = a.on.filter(gi => !K.has(raw.groups[gi].key));
+      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, dims: a.dims, islands: a.islands, walls: on.map(gi => raw.groups[gi].layer) } };
     } catch (e) { console.warn('線を整えられませんでした', e); AUTO = null; } }
     if (AUTO || (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length))) { try {
       await step(LO ? '外した線を除いて、区画を探し直しています' : '図面の枠・通り芯を除いて、区画を探しています');

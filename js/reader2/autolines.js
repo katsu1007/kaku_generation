@@ -6,6 +6,7 @@
  * 1)2) は「外す線の番号」、3) は「使うにするまとまりの番号」を返す。決め手が無い物は何もしない。
  *   segs   [[x1, y1, x2, y2, まとまりの番号], …]（m）
  *   groups [{ layer, on }] */
+import { findDims, findIslands } from './annot.js';
 const len = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
 
 /* 1) 図面の枠 */
@@ -119,9 +120,16 @@ export function findOuterWalls(segs, groups, skip = new Set()) {
 }
 
 /* まとめ：{ off：外す線の番号, on：使うにするまとまりの番号, frame・grid・rings：数 } */
-export function autoLines({ segs = [], groups = [] } = {}) {
+export function autoLines({ segs = [], groups = [], texts = [] } = {}, opt = {}) {
   const frame = findFrame(segs, groups), grid = findGrid(segs, groups);
   const off = new Set([...frame, ...grid.lines, ...grid.rings]);
   const on = findOuterWalls(segs, groups, off);
-  return { off: [...off], on, frame: frame.length, grid: grid.lines.length, rings: grid.rings.length };
+  /* 試し（検証ブランチ）：寸法線と家具の島も外す（js/reader2/annot.js） */
+  let dims = 0, isl = 0;
+  if (opt.annot) {
+    const g2 = groups.map(g => ({ ...g })); on.forEach(gi => { g2[gi].on = true; });
+    const d = findDims(segs, g2); d.off.forEach(i => off.add(i)); dims = d.lines.length;
+    const r = findIslands(segs, g2, texts); r.off.forEach(i => off.add(i)); isl = r.rects;
+  }
+  return { off: [...off], on, frame: frame.length, grid: grid.lines.length, rings: grid.rings.length, dims, islands: isl };
 }
