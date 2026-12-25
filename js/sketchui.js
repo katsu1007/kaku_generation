@@ -3,14 +3,13 @@
  * 計算は js/sketch.js（前のKAKUと同じ）。できた間取りは「図面にする」で区画になり、照明・3D・内訳などがそのまま使える。 */
 import { DIRS, dist, area, mm, walk, makeRoom, rectRoom, nextStart, fixEdge, square, shapeProblems, edgeC, isEdge } from './sketch.js';
 import { icon, esc, toast, ask } from './ui.js';
+import { pdfLib } from './pdfvec.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 
 /* PDF の1ページ目（など）を画像にする（前のKAKUの KT_fromFile と同じ：長い辺 2200px まで） */
 export async function pdfImage(file, page = 1) {
-  const base = new URL('../vendor/pdfjs/', import.meta.url).href;
-  const lib = window.pdfjsLib || (window.pdfjsLib = await import(base + 'pdf.min.mjs'));
-  lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+  const { lib, base } = await pdfLib();
   const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'cmaps/', cMapPacked: true }).promise;
   const pg = await doc.getPage(Math.min(Math.max(1, page), doc.numPages));
   const v1 = pg.getViewport({ scale: 1 }), sc = Math.min(3, 2200 / Math.max(v1.width, v1.height)), vp = pg.getViewport({ scale: sc });
