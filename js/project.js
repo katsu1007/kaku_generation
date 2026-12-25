@@ -372,7 +372,7 @@ function drawingCard(p) {
     ${oldReadRow(d)}${sheetRow(d)}<div id="dwgView"></div>${sheetNotes(d)}${titleRow(p)}
     <div class="addbar" style="margin-top:10px" id="dwgBar"></div></div>
     <div id="dwgDemo"></div>
-    <div id="dwgFix">${fixSummary(d)}</div><div id="dwgSym">${symSummary(d)}</div><div id="dwgRoom">${roomSummary(d)}</div><div id="dwgDim">${dimSummary(d)}</div><div id="dwgReview">${reviewBlock(p)}</div>${elecRow(p)}
+    <div id="dwgFix">${fixSummary(d, p.lines)}</div><div id="dwgSym">${symSummary(d)}</div><div id="dwgRoom">${roomSummary(d)}</div><div id="dwgDim">${dimSummary(d)}</div><div id="dwgReview">${reviewBlock(p)}</div>${elecRow(p)}
     <details class="more"><summary>区画の一覧から選ぶ（図面で押しにくい小さい区画など）</summary><div class="facelist" id="dwgFaces"></div></details>
     ${r2row(d)}
     <div class="small muted" id="dwgStatus" style="margin-top:6px"></div></div>`;
@@ -842,9 +842,9 @@ function roomSummary(d) {
     <span class="small muted">全 ${c.total} 区画。緑は名前・器具・ドア・ゾーンの根拠がある区画です。${d.reader !== 'v2' && (d.polyFaces || []).length ? `うち ${(d.polyFaces || []).length} 件は、区画として拾えなかった床を線から作った補足区画です。` : ''}色は図面の「室」ボタンで消せます。部屋・見積には影響しません</span></div>`;
 }
 
-function fixSummary(d) {
+function fixSummary(d, lines = []) {
   const fx = d.fixtures || [];
-  if (!fx.length) return d.fixtures ? '<div class="small muted" style="margin-top:8px">器具は見つかりませんでした。</div>' : '';
+  if (!fx.length) return !d.fixtures ? '' : `<div class="row" style="margin-top:8px"><span class="small muted">器具は見つかりませんでした。</span>${lines.some(l => l.fromFix) ? `<span class="spacer"></span><button class="btn sm primary" data-act="fixLines">${icon('list')}前に入れた器具の行を見直す</button>` : ''}</div>`;
   const TF = typeFixMap(d);
   const c = {}; let nCorr = 0, nMark = 0, nOff = 0; const use = fixturesInUse(d);
   fx.forEach((x, k) => { if (!use[k]) { nOff++; return; } const t = shownFixType(TF, x, k); c[t] = (c[t] || 0) + 1; const tf = TF[k]; if (tf) { if (tf.shown) nCorr++; else if (tf.confirm) nMark++; } });
@@ -1341,6 +1341,12 @@ function fixLinesDialog(p, after) {
     c.booth = nb; XNOTE.booth = nb ? `ブースの区画から ${nb} 室` : '図面からブースが見つかりませんでした（数を入れてください）'; }
   const NM = t => XN[t] || FIX_NAMES[t], IT = t => XI[t] || FIX_ITEMS[t];
   const types = Object.keys(c).filter(t => IT(t));
+  /* 前に図面から入れた行のうち、今の図面にもう無い種類（図面を読み直した・種類を直した時）。黙って残すと、金額に入ったままになる */
+  const gone = p.lines.filter(l => l.fromFix && !types.includes(l.fromFix));
+  const goneBox = !gone.length ? '' : `<div class="card" style="padding:12px;margin-bottom:10px;border-color:var(--warn)" data-gone><b class="small">今の図面に無い器具の行を消します</b>
+      <div class="small muted" style="margin:4px 0 8px">前に図面から入れた行ですが、今の図面には同じ種類の器具がありません。</div>
+      ${gone.map(l => `<div class="small">・${esc(l.name)} ${esc(String(l.qty ?? ''))}${esc(l.unit || '')}</div>`).join('')}
+      <label class="row small" style="margin-top:8px;gap:8px"><input type="checkbox" id="fxKeep">消さずに残す</label></div>`;
   const opts2 = (t, kind, def) => {
     const words = XW[t] || FIX_WORDS[t] || [];
     const list = items.filter(i => words.some(w => i.name.includes(w)) && (kind === 'labor' ? i.kind === 'labor' : i.kind !== 'labor'));
@@ -1352,7 +1358,7 @@ function fixLinesDialog(p, after) {
   const codeOfType = t => modelFor(t, eq);
   const m = modal({
     title: '図面の器具を明細に入れる', wide: true,
-    body: `<p class="small muted" style="margin-top:0">種類ごとに、入れる品目と数を確かめてください。前に入れた器具の行は入れ直します。${skip ? `「判定保留」「器具ではない」の ${skip} 個は入れません。` : ''}${nOff ? `使わない図・表・表題欄の中の ${nOff} 個は入れません。` : ''}${nRej ? `確認で却下した ${nRej} 個は数えていません。` : ''}${nCorr ? `種類は辞書と寸法で照合した補正後の表示です（補正 ${nCorr} 件。理由は図面タブのシンボル判定の一覧で見られます）。` : ''}</p>
+    body: `<p class="small muted" style="margin-top:0">種類ごとに、入れる品目と数を確かめてください。前に入れた器具の行は入れ直します。${skip ? `「判定保留」「器具ではない」の ${skip} 個は入れません。` : ''}${nOff ? `使わない図・表・表題欄の中の ${nOff} 個は入れません。` : ''}${nRej ? `確認で却下した ${nRej} 個は数えていません。` : ''}${nCorr ? `種類は辞書と寸法で照合した補正後の表示です（補正 ${nCorr} 件。理由は図面タブのシンボル判定の一覧で見られます）。` : ''}</p>${goneBox}
       <div class="grid" style="gap:10px">${types.map(t => `<div class="card" style="padding:12px" data-ft="${t}"><div class="row" style="margin-bottom:8px"><b>${esc(NM(t))}</b><span class="pill info">${XNOTE[t] ? esc(XNOTE[t]) : `図面で ${c[t]} 個`}</span>${corrIn[t] ? `<span class="pill warn">うち補正 ${corrIn[t]} 件</span>` : ''}${unrev[t] ? `<span class="pill warn">未確認 ${unrev[t]} 件</span>` : ''}${codeOfType(t) ? `<span class="pill ok">図面の品番 ${esc(codeOfType(t))}</span>` : ''}</div>
         <div class="grid g3"><label class="f">本体<select class="in" data-k="body">${opts2(t, 'mat', IT(t)[0])}</select></label>
         <label class="f">取付の手間<select class="in" data-k="labor">${opts2(t, 'labor', IT(t)[1])}</select></label>
@@ -1360,7 +1366,8 @@ function fixLinesDialog(p, after) {
     foot: `<button class="btn" data-close>やめる</button><button class="btn primary" id="fxGo">明細に入れる</button>`
   });
   $('#fxGo', m.el).onclick = () => {
-    let added = 0;
+    let added = 0, cut = 0;
+    if (gone.length && !$('#fxKeep', m.el).checked) { cut = gone.length; p.lines = p.lines.filter(l => !gone.includes(l)); }
     $$('[data-ft]', m.el).forEach(row => {
       const t = row.dataset.ft, n = Number($('[data-k=n]', row).value) || 0;
       p.lines = p.lines.filter(l => l.fromFix !== t);
@@ -1374,7 +1381,8 @@ function fixLinesDialog(p, after) {
       });
     });
     touch(p); m.close(); after && after();
-    toast(added ? `器具の行を ${added} 行入れました（③工事で確かめてください）` : '入れる行がありませんでした');
+    const did = [added && `${added} 行入れ`, cut && `${cut} 行消し`].filter(Boolean).join('、');
+    toast(did ? `器具の行を ${did}ました（③工事で確かめてください）` : '入れる行がありませんでした');
   };
 }
 
@@ -1853,7 +1861,7 @@ function stepRooms(ctx) {
     else { selGeoKey = ''; selGeo = null; }
     if (view) { view.paint(); view.overlay(selHoles + sheetOverlay(p.drawing, view.lw, allTexts(), sheetZoom) + demoOverlay() + placeOverlay() + loOverlay() + (mode === 'meas' || addAt ? measOverlay() : '')); if (view.mask) view.mask(sheetMask(p.drawing, sheetZoom)); }
     const demoBox = body.querySelector('#dwgDemo'); if (demoBox) demoBox.innerHTML = demoList();
-    const fxBox = body.querySelector('#dwgFix'); if (fxBox) fxBox.innerHTML = fixSummary(p.drawing);
+    const fxBox = body.querySelector('#dwgFix'); if (fxBox) fxBox.innerHTML = fixSummary(p.drawing, p.lines);
     const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel);
     const roomBox = body.querySelector('#dwgRoom'); if (roomBox) roomBox.innerHTML = roomSummary(p.drawing);
     const zoneBox = body.querySelector('#dwgZone'); if (zoneBox) zoneBox.innerHTML = zoneSummary(p.drawing, zoneSel);
