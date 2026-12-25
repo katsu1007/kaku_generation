@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>図面の読み取り（裏で動かすページ）</title>
+<link rel="stylesheet" href="./css/app.css">
+<script>
+  /* 水道概算（suido/）が、見えない所で開くページ。案件や設定の保存場所には触らない（js/store.js が端末のメモリだけで動く） */
+  window.__kakuReader = true;
+  /* 見えないページでは画面の描き直しの合図が来ないことがあるので、時計で代わりをする（読み込みの途中で止まらないように） */
+  window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0);
+  window.cancelAnimationFrame = id => clearTimeout(id);
+</script>
+</head>
+<body>
+<div class="shell"><aside class="side" id="side"></aside><div class="main"><header class="top" id="top"></header><main class="content" id="view"></main></div></div>
+<nav class="bottom" id="bottom"></nav><div id="print"></div>
+<script type="module" src="./js/reader.js"></script>
+</body>
+</html>

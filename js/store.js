@@ -8,7 +8,9 @@ const OLD_KEY = 'kaku-generation-v1';
 /* iPhoneアプリ（KAKU.ipa）の中で動いている時：保存のたびに全部をアプリのファイルにも書く（kakuDB）。
  * 起動の時にアプリが前回の中身を window.__kakuDB に入れてくれる。
  * IndexedDB が開けない時は、その中身を使って端末のメモリで動かし、書いた物はアプリのファイルに残す */
-const NATIVE = typeof window !== 'undefined' && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kakuDB;
+/* 裏で読み取りだけに使う時（reader.html）：保存場所もアプリの控えも使わず、端末のメモリだけで動かす（本物の案件・設定に触らない） */
+const READER = typeof window !== 'undefined' && !!window.__kakuReader;
+const NATIVE = !READER && typeof window !== 'undefined' && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kakuDB;
 let mem = null;
 function memDB() {
   const src = (typeof window !== 'undefined' && window.__kakuDB) || {};
@@ -68,6 +70,7 @@ export const usingMemory = () => !!mem;
 let dbp = null;
 function open() {
   if (dbp) return dbp;
+  if (READER) { memDB(); return (dbp = Promise.resolve(null)); }
   dbp = new Promise((resolve, reject) => {
     if (!('indexedDB' in self)) { if (NATIVE) { resolve(null); memDB(); return; } reject(new Error('この端末では保存の機能（IndexedDB）が使えません。')); return; }
     let rq;

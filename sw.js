@@ -1,6 +1,6 @@
 /* KAKU Service Worker — オフライン対応とキャッシュ管理
  * アプリを更新したら VERSION の数字を上げてください（古いキャッシュが自動で消えます）。 */
-const VERSION = "2026-12-25.2";
+const VERSION = "2026-12-25.4";
 const CACHE = "kaku-generation-" + VERSION;
 
 /* 最初に必ず保存するもの（これが揃えばオフラインで起動できる） */
@@ -26,6 +26,8 @@ const CORE = [
   "./js/ui.js",
   "./js/home.js",
   "./js/project.js",
+  "./js/reader.js",
+  "./reader.html",
   "./js/docs.js",
   "./js/board.js",
   "./js/provenance.js",
