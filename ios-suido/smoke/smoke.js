@@ -1,5 +1,5 @@
 /* 模擬の iPhone（シミュレーター）での動作確認。build-suido-ipa.yml の smoke だけが使い、配るアプリには入れない */
-(async () => {
+;(async () => {
   const o = { 開き方: location.protocol, 前回の現場名: J().name, 写真の引き継ぎ: localStorage.getItem('suido-photo-smoke') };
   const post = (name, text) => webkit.messageHandlers.share.postMessage({ name, text });
   try {

@@ -35,7 +35,7 @@ jobs:
           p='Resources/web/suido/index.html';s=open(p).read();i=s.rindex('</body>');open(p,'w').write(s[:i]+'<script src="smoke.js"></script>'+s[i:])
           open('Resources/web/old-storage.html','a').write('<script>localStorage.setItem("suido-photo-smoke","file")</script>')
           P
-          xcodebuild -project Suido.xcodeproj -target Suido -configuration Release -sdk iphonesimulator ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build | tail -5
+          xcodebuild -project Suido.xcodeproj -target Suido -configuration Release -sdk iphonesimulator ARCHS=$(uname -m) ONLY_ACTIVE_ARCH=NO build | tail -5
           sh "$GITHUB_WORKSPACE/ios-suido/smoke/run.sh" build/Release-iphonesimulator/Suido.app com.katsu.suido "$GITHUB_WORKSPACE/shots"
       - uses: actions/upload-artifact@v4
         if: always()
