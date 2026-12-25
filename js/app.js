@@ -142,7 +142,7 @@ export function applyTheme() {
   document.documentElement.dataset.theme = state.settings.theme === 'light' ? 'light' : 'dark';
   try { localStorage.setItem('kaku2-theme', document.documentElement.dataset.theme); } catch (e) { /* 表示の記憶だけなので、できなくても動く */ }
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.content = state.settings.theme === 'light' ? '#f3f4f6' : '#0c1016';
+  if (m) m.content = state.settings.theme === 'light' ? '#fbfcfc' : '#0f2033';
 }
 
 /* ---------- 画面の切り替え（#/ … のハッシュで） ---------- */
@@ -170,18 +170,18 @@ const NAV = [
 function shell() {
   const r = state.route.name === 'project' ? 'projects' : state.route.name;
   $('#side').innerHTML = `
-    <div class="brand"><div class="logo">K</div><div><b>KAKU</b><small>見積もりワークスペース</small></div></div>
+    <div class="brand"><b>KAKU</b></div>
     ${NAV.map(([k, h, ic, t]) => `<a class="nav ${r === k ? 'on' : ''}" href="${h}" title="${t}">${icon(ic)}<span class="nl">${t}</span><span class="ns">${t === '単価マスター' ? '単価' : t}</span></a>`).join('')}
     <div class="sep"></div>
     <div class="lab">前のKAKU</div>
     <a class="nav" href="./old/index.html" title="照明・器具・3Dは新しい画面の「図面」に移りました。前の画面は、前に作った案件を見る時だけ使います">${icon('layers')}<span class="nl">前の画面（見るだけ）</span><span class="ns">前の画面</span></a>
     <a class="nav ${r === 'help' ? 'on' : ''}" href="#/help" title="使い方">${icon('help')}<span class="nl">使い方</span><span class="ns">使い方</span></a>
     <div class="foot">KAKU ${APP_VERSION}（${APP_DATE}）</div>`;
-  $('#bottom').innerHTML = NAV.map(([k, h, ic, t]) => `<a class="${r === k ? 'on' : ''}" href="${h}">${icon(ic)}${t === '単価マスター' ? '単価' : t}</a>`).join('');
+  $('#bottom').innerHTML = NAV.map(([k, h, , t]) => `<a class="${r === k ? 'on' : ''}" href="${h}">${t === '単価マスター' ? '単価' : t}</a>`).join('');
 }
 
 export function setTop(title, right = '') {
-  $('#top').innerHTML = `<h1>${esc(title)}</h1><span id="savestate" class="savestate"><i></i>保存しました</span>${right}
+  $('#top').innerHTML = `<b class="word">KAKU</b><h1>${esc(title)}</h1><span id="savestate" class="savestate"><i></i>保存しました</span>${right}
     <button class="iconbtn" id="themeBtn" aria-label="明るさの切り替え" title="暗い表示／明るい表示">${icon(state.settings.theme === 'light' ? 'moon' : 'sun')}</button>`;
   paintSave();
   $('#themeBtn').onclick = () => {

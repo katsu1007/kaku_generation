@@ -42,7 +42,7 @@ function fixBox(x, lw, on) {
   }
   const c = FIX_COLOR[x.t] || '#9aa7b8';
   const chk = x.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, lw * 14)}" fill="#43b581" font-weight="700">✓</text>` : '';
-  return `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${x1 - x0 + pad * 2}" height="${y1 - y0 + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.1'}" stroke="${on ? 'var(--accent)' : c}" stroke-width="${on ? 3 : 1.5}" ${NS} ${on ? '' : `stroke-dasharray="5 3"`}><title>${FIX_LABEL[x.t] || ''}</title></rect>${chk}`;
+  return `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${x1 - x0 + pad * 2}" height="${y1 - y0 + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.1'}" stroke="${on ? 'var(--pick)' : c}" stroke-width="${on ? 3 : 1.5}" ${NS} ${on ? '' : `stroke-dasharray="5 3"`}><title>${FIX_LABEL[x.t] || ''}</title></rect>${chk}`;
 }
 
 /* 通り芯を出すか（端末に覚える。前のKAKUと同じ） */
@@ -65,8 +65,8 @@ function symMark(s, lw, L) {
   const rej = s.rv === 'reject', c = rej ? '#9aa7b8' : s.color, on = !rej && s.on;
   const swd = on ? 3.5 : s.rv === 'wait' ? 3 : 2.2;
   const body = L && L.length
-    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? 'var(--accent)' : c}" stroke-width="${swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
-    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--accent)' : c}" stroke-width="${swd}" ${NS}/>`;
+    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? 'var(--pick)' : c}" stroke-width="${swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--pick)' : c}" stroke-width="${swd}" ${NS}/>`;
   const cross = rej ? `<line x1="${x0}" y1="${-y0}" x2="${x1}" y2="${-y1}" stroke="#9aa7b8" stroke-width="1.5" ${NS}/>` : '';
   const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, Math.min(0.25, lw * 14))}" fill="#43b581" font-weight="700">✓</text>` : '';
   return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
@@ -182,9 +182,9 @@ export function planView(box, plan, opt = {}) {
     svg.querySelector('.faces').innerHTML = hatch + [...plan.faces].sort((a, b) => b.area - a.area).map(f => {
       const o = owner.get(f.i), s = sel.has(f.i), m = !s && o == null ? mk(f) : null;
       const todo = unp && !s && o == null && !m && f.poly && f.poly.length >= 3 && unp(f) && !wrapsP(f);
-      const fill = s ? 'var(--accent)' : o != null ? roomColor(o) : m && m.s === 'out' && !m.hide ? '#8a93a0' : todo ? `url(#${gid}h)` : 'transparent';
+      const fill = s ? 'var(--pick)' : o != null ? roomColor(o) : m && m.s === 'out' && !m.hide ? '#8a93a0' : todo ? `url(#${gid}h)` : 'transparent';
       const op = s ? 0.45 : o != null ? (unp ? 0.34 : 0.22) : m && m.s === 'out' && !m.hide ? 0.32 : todo ? 1 : 0;
-      const st = s ? 'var(--accent)' : m && m.s === 'hold' ? 'var(--warn)' : todo ? '#ff8a3d' : o != null && unp ? roomColor(o) : 'none';
+      const st = s ? 'var(--pick)' : m && m.s === 'hold' ? 'var(--warn)' : todo ? '#ff8a3d' : o != null && unp ? roomColor(o) : 'none';
       const dash = m && m.s === 'hold' ? 'stroke-dasharray="6 4"' : todo ? 'stroke-dasharray="5 4"' : '';
       const sw = todo ? 1.5 : o != null && unp && !s ? 1.5 : 2.5, nsw = 'vector-effect="non-scaling-stroke"';   // 区画のふちも画面で同じ太さ（大きい図面で拡大すると太い帯になっていた）
       const floor = opt.floor?.(f);
@@ -193,7 +193,7 @@ export function planView(box, plan, opt = {}) {
     }).join('') + extraFaces.map(f => {
       /* 補足区画（線から起こした区画）：ふだんは塗らない。選んだ時だけエンジン区画と同じ強調にする（むぎ sw.57） */
       const s = sel.has(f.i);
-      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${s ? 'var(--accent)' : 'transparent'}" fill-opacity="${s ? 0.45 : 0}" stroke="${s ? 'var(--accent)' : 'none'}" stroke-width="${lw * 2.5}" style="cursor:pointer"/>`;
+      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${s ? 'var(--pick)' : 'transparent'}" fill-opacity="${s ? 0.45 : 0}" stroke="${s ? 'var(--pick)' : 'none'}" stroke-width="${lw * 2.5}" style="cursor:pointer"/>`;
     }).join('');
     ensureFaceNos(plan.faces);   // 番号の無い区画（前の版で読んだ図面）に番号を付ける
     svg.querySelector('.labels').innerHTML = plan.faces.map(f => {
@@ -205,7 +205,7 @@ export function planView(box, plan, opt = {}) {
       const kind = m ? (m.s === 'join' ? 'まとめ済' : m.s === 'out' ? (m.type === 'frame' ? '図枠' : m.type === 'title' ? '表題欄' : m.type === 'sheet' ? '使わない図' : m.type === 'off' ? '区画ではない' : '表') : '？') : '';
       if (m && m.hide) return '';   // 表・表題欄・区画ではない所は、区画の字を出さない（図面の文字を下の dtexts で出す）
       if (m) return `<text x="${f.cx}" y="${-f.cy}" font-size="${fz}" data-fz="${fz}"${dz} fill="${m.s === 'out' ? 'var(--faint)' : 'var(--warn)'}" font-weight="700" pointer-events="none">${kind}<tspan x="${f.cx}" dy="1.15em" font-weight="400" font-size="0.8em">区画${f.no}</tspan></text>`;
-      return `<text x="${f.cx}" y="${-f.cy}" font-size="${fz}" data-fz="${fz}"${dz} fill="${s ? 'var(--accent)' : o != null ? roomColor(o) : 'var(--muted)'}" font-weight="700" pointer-events="none">区画${f.no}<tspan x="${f.cx}" dy="1.15em" font-weight="400" font-size="0.8em">${(Math.round((opt.floor?.(f)?.area ?? f.area) * 100) / 100)}㎡</tspan></text>`;
+      return `<text x="${f.cx}" y="${-f.cy}" font-size="${fz}" data-fz="${fz}"${dz} fill="${s ? 'var(--pick)' : o != null ? roomColor(o) : 'var(--muted)'}" font-weight="700" pointer-events="none">区画${f.no}<tspan x="${f.cx}" dy="1.15em" font-weight="400" font-size="0.8em">${(Math.round((opt.floor?.(f)?.area ?? f.area) * 100) / 100)}㎡</tspan></text>`;
     }).join('') + RL.map(r => {
       /* 部屋の名前の位置：いちばん広い区画の字の位置。字の大きさもその区画に合わせて少し大きく */
       const F = r.faces.map(i => byI.get(i)).filter(Boolean); if (!F.length || F.every(f => sel.has(f.i))) return '';
@@ -249,8 +249,8 @@ export function planView(box, plan, opt = {}) {
     const r = LP / 2 * sc / ZOOM;
     lpSvg.setAttribute('viewBox', `${ux - r} ${uy - r} ${2 * r} ${2 * r}`);
     const k = r / 12;
-    lpSvg.querySelector('.lp-mark').innerHTML = `<line x1="${ux - r}" y1="${uy}" x2="${ux + r}" y2="${uy}" stroke="var(--accent)" stroke-width="${k * 0.15}" opacity=".5"/><line x1="${ux}" y1="${uy - r}" x2="${ux}" y2="${uy + r}" stroke="var(--accent)" stroke-width="${k * 0.15}" opacity=".5"/>
-      <circle cx="${x}" cy="${-y}" r="${k * (snapped ? 0.9 : 0.5)}" fill="${snapped ? 'var(--ok)' : 'var(--accent)'}" stroke="#fff" stroke-width="${k * 0.15}"/>`;
+    lpSvg.querySelector('.lp-mark').innerHTML = `<line x1="${ux - r}" y1="${uy}" x2="${ux + r}" y2="${uy}" stroke="var(--pick)" stroke-width="${k * 0.15}" opacity=".5"/><line x1="${ux}" y1="${uy - r}" x2="${ux}" y2="${uy + r}" stroke="var(--pick)" stroke-width="${k * 0.15}" opacity=".5"/>
+      <circle cx="${x}" cy="${-y}" r="${k * (snapped ? 0.9 : 0.5)}" fill="${snapped ? 'var(--ok)' : 'var(--pick)'}" stroke="#fff" stroke-width="${k * 0.15}"/>`;
     const b = wrap.getBoundingClientRect();
     let lx = cx - b.left - LP / 2, ly = cy - b.top - LP - 40;
     if (ly < 4) ly = cy - b.top + 40;
