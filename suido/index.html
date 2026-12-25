@@ -523,7 +523,7 @@ html[data-sk=dark] .topright .btn.light{border:0!important}
   <section class="dash" id="dash">
     <div class="floor" id="nowJob"></div>
     <button class="newj" id="newJobDash">新しい現場をつくる</button>
-    <div id="jobWrap"><div class="jh"><h2>ほかの現場</h2><span id="stSum"></span></div>
+    <div id="jobWrap"><div class="jh"><h2 id="jhT">ほかの現場</h2><span id="stSum"></span></div>
     <div id="jobList"></div></div>
     <p class="mini" id="jobListHint">現場を長押しすると削除できます。</p>
     <p class="mini" id="storeNote"></p>
@@ -1501,7 +1501,7 @@ function renderBoard(){
   let sum=0;state.jobs.forEach(j=>{sum+=jobTotals(j).sub});
   $("jobList").innerHTML=rest.map(j=>{const T=jobTotals(j),d=j.doc||{},L=len(j);
     return `<div class="project" data-id="${j.id}"><div class="pj"><h3>${esc(j.name||"名前なし")}</h3><span class="money">¥${yen(T.grand)}</span></div><p>${esc(d.client||"お客様未設定")}・管 ${dim(L)}m</p>${L>0?`<div class="bars">${j.runs.filter(r=>+r.len>0).map(r=>`<i style="flex:${+r.len};background:${pipeOf(r).col}"></i>`).join("")}</div>`:""}</div>`}).join("");
-  $("jobWrap").hidden=!rest.length;$("stSum").textContent=`全${state.jobs.length}件の合計（税抜）¥${yen(sum)}`;
+  $("jhT").textContent=rest.length?"ほかの現場":"";$("stSum").textContent=`全${state.jobs.length}件の合計（税抜）¥${yen(sum)}`;
   [$("nowJob"),...$("jobList").querySelectorAll(".project")].forEach(el=>{const id=()=>el.dataset.id;if(el.dataset.lp)return;el.dataset.lp="1";longPress(el,()=>{const j=state.jobs.find(x=>x.id===id());if(!j)return;
       ask("「"+(j.name||"名前なし")+"」を削除しますか？\n削除すると元に戻せません。",()=>{removeJob(id());toast("現場を削除しました")})});
     el.addEventListener("click",()=>openJob(id()))});

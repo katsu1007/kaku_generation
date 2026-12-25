@@ -84,7 +84,7 @@ registerView('home', async el => {
   const withNet = sums.filter(x => x.t.net > 0);
   const avgGross = withNet.length ? withNet.reduce((s, x) => s + x.t.grossPct, 0) / withNet.length : 0;
   const errs = sums.reduce((s, x) => s + x.errors, 0);
-  const thisMonth = ps.filter(p => new Date(p.createdAt).getMonth() === new Date().getMonth() && new Date(p.createdAt).getFullYear() === new Date().getFullYear()).length;
+  const thisMonth = ps.filter(madeThisMonth).length;
   const last = ps[0];
   const feed = ps.flatMap(p => [
     { t: p.updatedAt, txt: `「${p.name || '名前のない案件'}」を更新`, id: p.id },
@@ -115,7 +115,7 @@ registerView('home', async el => {
           <button data-kpi="open"><span>見積中・提出済 ${open.length}件</span><b class="money">${yen(openSum)}</b></button>
           <button data-kpi="err"><span>確認が必要な所</span><b class="num${errs ? ' mark' : ''}">${errs ? errs + 'か所' : 'なし'}</b></button>
           <button data-kpi="gross"><span>平均の粗利率</span><b class="num${avgGross < 15 && withNet.length ? ' mark' : ''}">${withNet.length ? pct(avgGross) : '—'}</b></button>
-          <button data-kpi="all"><span>今月作った案件</span><b class="num">${thisMonth}件</b></button>
+          <button data-kpi="month"><span>今月作った案件</span><b class="num">${thisMonth}件</b></button>
         </div>` : ''}
         ${ps.length > 1 ? `<div class="hlh"><h2>ほかの案件</h2><a href="#/projects">すべて見る（${ps.length}件）</a></div>
         <div class="hlist">${ps.slice(1, 7).map(p => { const s = sums.find(x => x.p === p), [lab] = STATUS[p.status] || STATUS.draft;
@@ -135,7 +135,7 @@ ${feed.length ? `<details class="hfeed"><summary>最近の動き</summary><div c
       const bad = sums.filter(x => x.errors);
       if (bad.length === 1) { go('#/p/' + encodeURIComponent(bad[0].p.id) + '/4'); return; }
     }
-    state.listFilter = { q: '', status: k === 'open' ? 'open' : k === 'err' ? 'err' : 'all', sort: k === 'gross' ? 'gross' : 'new' };
+    state.listFilter = { q: '', status: k === 'open' ? 'open' : k === 'err' ? 'err' : k === 'month' ? 'month' : 'all', sort: k === 'gross' ? 'gross' : 'new' };
     go('#/projects');
   });
   if (last) { const o1 = () => go('#/p/' + encodeURIComponent(last.id) + '/1'); $('#aLast').onclick = o1; if ($('#aPic')) $('#aPic').onclick = o1; }
@@ -152,6 +152,9 @@ ${feed.length ? `<details class="hfeed"><summary>最近の動き</summary><div c
   else if (!state.settings.introSeen) showIntro();
 });
 
+/* 今月作った案件か */
+function madeThisMonth(p) { const a = new Date(p.createdAt), b = new Date(); return a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear(); }
+
 registerView('projects', async el => {
   setTop('案件');
   const st = state.listFilter || (state.listFilter = { q: '', status: 'all', sort: 'new' });
@@ -159,7 +162,7 @@ registerView('projects', async el => {
     const q = st.q.trim().toLowerCase();
     const stOk = p => st.status === 'all' ? true
       : st.status === 'open' ? ['draft', 'sent'].includes(p.status || 'draft')
-        : st.status === 'err' ? check(p, opts()).some(c => c.level === 'error')
+        : st.status === 'month' ? madeThisMonth(p) : st.status === 'err' ? check(p, opts()).some(c => c.level === 'error')
           : (p.status || 'draft') === st.status;
     let list = state.projects.filter(p => stOk(p) &&
       (!q || [p.name, p.customer, p.address, p.number].join(' ').toLowerCase().includes(q)));
@@ -167,7 +170,7 @@ registerView('projects', async el => {
     if (st.sort === 'name') list = [...list].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ja'));
     if (st.sort === 'amt') list = [...list].sort((a, b) => totals(b, opts()).grand - totals(a, opts()).grand);
     if (st.sort === 'gross') list = [...list].sort((a, b) => { const ta = totals(a, opts()), tb = totals(b, opts()); return (ta.net > 0 ? ta.grossPct : 999) - (tb.net > 0 ? tb.grossPct : 999); });
-    $('#plist').innerHTML = (st.status !== 'all' || st.sort !== 'new' ? `<div class="row small muted" style="padding:6px 10px">${{ open: '見積中・提出済の案件', err: '確認が必要な所がある案件', draft: '見積中の案件', sent: '提出済の案件', won: '受注の案件', lost: '失注の案件' }[st.status] || 'すべての案件'}${st.sort === 'gross' ? '（粗利率が低い順）' : ''}：${list.length} 件<span class="spacer"></span><button class="btn sm ghost" id="clr">条件を外す</button></div>` : '') +
+    $('#plist').innerHTML = (st.status !== 'all' || st.sort !== 'new' ? `<div class="row small muted" style="padding:6px 10px">${{ open: '見積中・提出済の案件', month: '今月作った案件', err: '確認が必要な所がある案件', draft: '見積中の案件', sent: '提出済の案件', won: '受注の案件', lost: '失注の案件' }[st.status] || 'すべての案件'}${st.sort === 'gross' ? '（粗利率が低い順）' : ''}：${list.length} 件<span class="spacer"></span><button class="btn sm ghost" id="clr">条件を外す</button></div>` : '') +
       (list.length ? table(list) : `<div class="empty"><b>${state.projects.length ? '当てはまる案件がありません' : 'まだ案件がありません'}</b></div>`);
     const c = $('#clr'); if (c) c.onclick = () => { st.status = 'all'; st.sort = 'new'; render(); };
     bindOpen($('#plist'));
@@ -175,7 +178,7 @@ registerView('projects', async el => {
   el.innerHTML = `
     <div class="row" style="margin-bottom:14px">
       <div class="unitwrap" style="flex:1;min-width:220px"><input class="in" id="q" type="search" placeholder="案件名・お客様・住所・番号で探す" value="${esc(st.q)}" enterkeyhint="search"><span>${icon('search')}</span></div>
-      <select class="in" id="fs" style="width:auto"><option value="all">すべての状態</option><option value="open" ${st.status === 'open' ? 'selected' : ''}>見積中・提出済</option>${Object.entries(STATUS).map(([k, [l]]) => `<option value="${k}" ${st.status === k ? 'selected' : ''}>${l}</option>`).join('')}<option value="err" ${st.status === 'err' ? 'selected' : ''}>確認が必要な案件</option></select>
+      <select class="in" id="fs" style="width:auto"><option value="all">すべての状態</option><option value="open" ${st.status === 'open' ? 'selected' : ''}>見積中・提出済</option><option value="month" ${st.status === 'month' ? 'selected' : ''}>今月作った案件</option>${Object.entries(STATUS).map(([k, [l]]) => `<option value="${k}" ${st.status === k ? 'selected' : ''}>${l}</option>`).join('')}<option value="err" ${st.status === 'err' ? 'selected' : ''}>確認が必要な案件</option></select>
       <select class="in" id="so" style="width:auto"><option value="new">更新が新しい順</option><option value="old" ${st.sort === 'old' ? 'selected' : ''}>更新が古い順</option><option value="name" ${st.sort === 'name' ? 'selected' : ''}>案件名の順</option><option value="amt" ${st.sort === 'amt' ? 'selected' : ''}>金額が高い順</option><option value="gross" ${st.sort === 'gross' ? 'selected' : ''}>粗利率が低い順</option></select>
       <button class="btn primary" id="newBtn">${icon('plus')}新しい見積もり</button>
     </div>
