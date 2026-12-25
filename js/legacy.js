@@ -50,7 +50,7 @@ export async function readWithFixtures(file, opt = {}) {
     dt.items.add(new W.File([await file.arrayBuffer()], file.name, { type: file.type || 'application/octet-stream' }));
     W.document.getElementById('file').files = dt.files;
     await step('線を読んで、部屋の区画を探しています');
-    try { const E0 = W.document.getElementById('engineFrame').contentWindow; E0.eval('try{if(typeof RG!=="undefined"&&RG)delete RG.userOff}catch(e){}'); E0.__kxUO = null; E0.KAKU_unitForce = opt.unit || null; } catch (e) { /* 前の図面の「外した線」を持ち越さない */ }
+    try { const E0 = W.document.getElementById('engineFrame').contentWindow; E0.eval('try{if(typeof RG!=="undefined"&&RG){delete RG.userOff;delete RG.userOffBase}}catch(e){}'); E0.__kxUO = null; E0.KAKU_unitForce = opt.unit || null; } catch (e) { /* 前の図面の「外した線」を持ち越さない */ }
     G('KAKU_plan=null;KAKU_fix=null;runDrawingImport()');
     /* 前のKAKUが区画を見つけられずに終わった時（単位が合わない・線が無いなど）は、90秒待たずにその知らせを返す */
     const stOf = () => { const e = W.document.getElementById('drawingStatus'); return e ? e.textContent || '' : ''; };
@@ -69,15 +69,40 @@ export async function readWithFixtures(file, opt = {}) {
       const raw = JSON.parse(E.eval(`(()=>{const M=rgM(),ix=new Map(RG.groups.map((g,i)=>[g.key,i])),q=v=>Math.round(v*1000)/1000;
         return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]}),texts:(RG.texts||[]).map(t=>({t:t.t,x:q(t.x*M),y:q(t.y*M)}))})})()`));
       const a = autoLines(raw, { annot: opt.annot !== false }), K = new Set((LO && LO.keys) || []), on = a.on.filter(gi => !K.has(raw.groups[gi].key));
-      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, dims: a.dims, islands: a.islands, walls: on.map(gi => raw.groups[gi].layer) } };
+      const an = a.annot && (a.annot.dims.length || a.annot.isl.length) ? a.annot : null;
+      if (a.off.length || on.length || an) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), annot: an, info: { frame: a.frame, grid: a.grid, rings: a.rings, walls: on.map(gi => raw.groups[gi].layer) } };
     } catch (e) { console.warn('線を整えられませんでした', e); AUTO = null; } }
     if (AUTO || (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length))) { try {
-      await step(LO ? '外した線を除いて、区画を探し直しています' : '図面の枠・通り芯を除いて、区画を探しています');
+      await step(LO ? '外した線を除いて、区画を探し直しています' : AUTO && AUTO.off.length ? '図面の枠・通り芯を除いて、区画を探しています' : '寸法線・家具を除いて、区画を探し直しています');
       const E = W.document.getElementById('engineFrame').contentWindow; E.__kxUO = { keys: (LO && LO.keys) || [], segs: (LO && LO.segs) || [], use: ((LO && LO.use) || []).concat(AUTO ? AUTO.on : []), auto: AUTO ? AUTO.off : [] };
       E.eval(`(()=>{const U=window.__kxUO,M=rgM(),q=v=>Math.round(v*1000)/1000,K=new Set(U.keys),k2=(a,b)=>{const x=q(a[0])+','+q(a[1]),y=q(b[0])+','+q(b[1]);return x<y?x+';'+y:y+';'+x};
         const ON=new Set(U.use||[]);RG.groups.forEach(g=>{if(K.has(g.key))g.on=false;else if(ON.has(g.key))g.on=true});const want=new Set(U.segs.map(s=>k2([s[0],s[1]],[s[2],s[3]]))),so=new Set();
         if(want.size)RG.segs.forEach((s,i)=>{if(want.has(k2(KAKU_rerot([s[1]*M,s[2]*M],M),KAKU_rerot([s[3]*M,s[4]*M],M))))so.add(i)});
         (U.auto||[]).forEach(i=>so.add(i));RG.userOff=so;rgCompute()})()`);
+      /* 寸法線と家具の島（js/reader2/annot.js）を外して、もう一度区画を探す。AutoCAD の BOUNDARY の「境界セット」「島」の考え方を参考にした。
+       * 正解は使わず、図面の中の部屋名だけで良くなったかを確かめる：名前のある部屋が小さくなった・別々だった部屋名が1つの区画にくっついた・
+       * 部屋名が区画の外に出た時は「悪くなった」。その部屋のまわりの家具は外さずにもう一度だけ試し、まだ悪ければ外す前の結果に戻す */
+      if (AUTO && AUTO.annot) { E.__kxAN = AUTO.annot; AUTO.info.annot = JSON.parse(E.eval(`(()=>{const AN=window.__kxAN,M=rgM();
+        const T=(RG.texts||[]).filter(t=>{const n=norm(t.t).replace(/\s+/g,"");return n.length>=2&&n.length<=14&&(ROOM_RE.test(n)||/(室|所|庫|場|ホール|ルーム)$/.test(n))}).map(t=>[t.x*M,t.y*M]);
+        const res={dims:AN.nDims,isl:AN.isl.length,used:0,back:0};if(!T.length||!RG.grid)return JSON.stringify(res);
+        /* 文字の置き場所が線の上や、机などの囲みの中（区画の穴）にあることがあるので、まわり 2m まで近い順に見て、いちばん近い区画を取る */
+        const R0=[[0,0]];for(let d=0.05;d<=2.0001;d+=d<0.5?0.05:0.1)for(let k=0;k<16;k++)R0.push([Math.cos(k*Math.PI/8)*d,Math.sin(k*Math.PI/8)*d]);
+        /* 区画は、まとめる前の小さい区画（parts）の集まり。文字の小さい区画から、それを含む区画を引く */
+        const sig=()=>{const G=RG.grid;if(!G)return null;const P=new Map();(RG.faces||[]).forEach(f=>(f.parts||[f.lab]).forEach(l=>P.set(l,f)));return T.map(([x,y])=>{for(const[dx,dy]of R0){const l=G.labOf(x+dx,y+dy);if(l>0&&P.has(l)){const f=P.get(l);return [f.lab,f.area]}}return [-1,0]})};
+        const S0={grid:RG.grid,faces:RG.faces,msg:RG.msg,vlines:RG.vlines,used:RG.used,nHatch:RG.nHatch,nDoor:RG.nDoor,ext:RG.ext,total:RG.total},s0=sig(),base=new Set(RG.userOff||[]);
+        /* 悪くなった部屋名の番号。外す家具の四角の中に書いてある名前（「ハイカウンター」など）は部屋ではないので見ない */
+        const onF=T.map(([x,y])=>AN.isl.some(q=>q.b&&x>q.b[0]&&x<q.b[2]&&y>q.b[1]&&y<q.b[3]));
+        const bad=s1=>{const b=new Set();if(!s1)return new Set([0]);const real=i=>!onF[i];
+          for(let i=0;i<T.length;i++){const A0=s0[i][1],A1=s1[i][1];if(!(A0>0)||!real(i))continue;if(A1<A0*0.9-0.3)b.add(i)}
+          for(let i=0;i<T.length;i++)for(let j=i+1;j<T.length;j++){if(!real(i)||!real(j))continue;if(s0[i][0]!==s0[j][0]&&s1[i][0]===s1[j][0]&&s1[i][1]>0){b.add(i);b.add(j)}}return b};
+        const run=isl=>{const so=new Set(base);AN.dims.forEach(i=>so.add(i));isl.forEach(x=>x.s.forEach(i=>so.add(i)));RG.userOff=so;rgCompute();return bad(sig())};
+        let isl=AN.isl,b=run(isl);
+        if(b.size){const G=S0.grid,rs=new Set([...b].map(i=>s0[i][0]).filter(r=>r>0)),bb=new Map(),PL=new Map();(S0.faces||[]).forEach(f=>(f.parts||[f.lab]).forEach(l=>PL.set(l,f.lab)));
+          for(let k=0;k<G.W*G.H;k++){const l=G.lab[k];if(!(l>0))continue;const r=PL.get(l);if(!rs.has(r))continue;const X=(k%G.W)*G.c+G.ox,Y=((k/G.W)|0)*G.c+G.oy;let v=bb.get(r);if(!v)bb.set(r,v=[X,Y,X,Y]);if(X<v[0])v[0]=X;if(Y<v[1])v[1]=Y;if(X>v[2])v[2]=X;if(Y>v[3])v[3]=Y}
+          const nearBad=c=>[...bb.values()].some(v=>c[0]>v[0]-0.5&&c[0]<v[2]+0.5&&c[1]>v[1]-0.5&&c[1]<v[3]+0.5);
+          isl=AN.isl.filter(x=>!nearBad(x.c));b=run(isl);res.back=AN.isl.length-isl.length}
+        if(b.size){RG.userOff=base;Object.assign(RG,S0);res.used=-1}else{res.used=isl.length;RG.userOffBase=base}
+        return JSON.stringify(res)})()`)); }
       const eng = await W.eval('waitEngine()'); const P = eng.plan && eng.plan(); if (P && P.faces) W.KAKU_preparePlan(P);
     } catch (e) { console.warn('外した線で区画を探し直せませんでした', e); } }
     await step('器具・ドア・開口を調べています');
@@ -239,7 +264,7 @@ export async function readWithFixtures(file, opt = {}) {
           const so=(typeof rgSingleLines==='function')?rgSingleLines():new Set();n=so.size;
           (window.__kxFurn||[]).forEach(i=>so.add(i));n=so.size;
           if(!window.__kxOff.length&&!n){window.__kxP2=null;return 0}
-          if(RG.userOff)RG.userOff.forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan()}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)Object.assign(RG,snap)}return n})()`);
+          (RG.userOffBase||RG.userOff||[]).forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan()}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)Object.assign(RG,snap)}return n})()`);
         const n1 = compute();
         out.single = +n1 || 0;
         if (off.length || out.single) {
@@ -272,7 +297,7 @@ export async function readWithFixtures(file, opt = {}) {
          * 小区画の吸収を混ぜない。元の手修正と通常の計算結果は必ず復元する。 */
         const keep = new Set();
         keyOf.forEach((key, i) => { if (useK.has(key)) keep.add(i); });
-        const ignored = E.eval('new Set(RG.userOff || [])');
+        const ignored = E.eval('new Set(RG.userOffBase || RG.userOff || [])');
         const ids = furnitureComponents(raw, keep, ignored);
         if (ids.length) {
           E.__kxComponents = ids;

@@ -124,12 +124,13 @@ export function autoLines({ segs = [], groups = [], texts = [] } = {}, opt = {})
   const frame = findFrame(segs, groups), grid = findGrid(segs, groups);
   const off = new Set([...frame, ...grid.lines, ...grid.rings]);
   const on = findOuterWalls(segs, groups, off);
-  /* 試し（検証ブランチ）：寸法線と家具の島も外す（js/reader2/annot.js） */
-  let dims = 0, isl = 0;
+    /* 寸法線と家具の島（js/reader2/annot.js）は、ここでは外さずに候補として返す。
+   * 外して良くなったかは、区画を探した後に確かめて（legacy.js）、悪くなる時は使わない */
+  let annot = null;
   if (opt.annot) {
     const g2 = groups.map(g => ({ ...g })); on.forEach(gi => { g2[gi].on = true; });
-    const d = findDims(segs, g2); d.off.forEach(i => off.add(i)); dims = d.lines.length;
-    const r = findIslands(segs, g2, texts); r.off.forEach(i => off.add(i)); isl = r.rects;
+    const d = findDims(segs, g2), r = findIslands(segs, g2, texts);
+    annot = { dims: d.off.filter(i => !off.has(i)), nDims: d.lines.length, isl: r.list.map(x => ({ c: x.c, b: x.b, s: x.s.filter(i => !off.has(i)) })) };
   }
-  return { off: [...off], on, frame: frame.length, grid: grid.lines.length, rings: grid.rings.length, dims, islands: isl };
+  return { off: [...off], on, frame: frame.length, grid: grid.lines.length, rings: grid.rings.length, annot };
 }

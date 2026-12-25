@@ -420,7 +420,10 @@ function autoLinesRow(d) {
   const a = d && d.autoLines; if (!a) return '';
   const t = [a.frame ? '図面の枠' : '', a.grid ? `通り芯 ${a.grid} 本（番号の丸も）` : ''].filter(Boolean).join('と');
   const w = (a.walls || []).length ? `「${a.walls.map(esc).join('」「')}」の2本線を外壁として使いました。` : '';
-  return `<div class="small muted dwg-fs-hide" style="margin-top:8px">部屋を探す前に、${t ? `${t}の線を外しました。` : ''}${w}外した線は「線を外す」で薄く見られます。</div>`;
+  const n = a.annot, u = n && n.used > 0 ? n.used : 0;
+  const k = u || (n && n.used === 0 && n.dims) ? `${[u ? `家具と見た四角 ${u} 個` : '', n.dims ? `寸法線 ${n.dims} 本` : ''].filter(Boolean).join('と')}を、部屋の境目に使いませんでした。` : '';
+  if (!t && !w && !k) return '';
+  return `<div class="small muted dwg-fs-hide" style="margin-top:8px">部屋を探す前に、${t ? `${t}の線を外しました。` : ''}${w}${k}外した線は「線を外す」で薄く見られます。</div>`;
 }
 function titleRow(p) {
   const d = p.drawing, v = ((((d && d.analysis) || {}).title || {}).project || [])[0];

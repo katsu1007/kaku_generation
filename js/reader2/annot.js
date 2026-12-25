@@ -125,7 +125,7 @@ export function findIslands(segs, groups, texts) {
   /* 中に小さい部屋の名前（PS・収納・便所など）があれば、1本線で描いた小部屋として残す。事務室・会議室のような名前が机の上に書いてあるのは家具として外す */
   const SMALL = /(P\.?S|E\.?P\.?S|D\.?S|M\.?B|シャフト|収納|物入|押入|倉庫|納戸|クローゼット|W\.?I\.?C|^CL$|WC|便所|トイレ|ブース|S\.?K|掃除|点検|床下|ロッカー|更衣|シャワー|浴室|UB|洗面|脱衣|EV|エレベ|階段|風除)/i;
   const textIn = (x0, y0, x1, y1) => (texts || []).some(t => t.x > x0 && t.x < x1 && t.y > y0 && t.y < y1 && SMALL.test(String(t.t || '').replace(/\s+/g, '')));
-  const out = new Set(), found = []; let nIsl = 0;
+  const out = new Set(), found = [], list = []; let nIsl = 0;
   const box = r => { const P = r.slice(0, 4).flatMap(i => [[segs[i][0], segs[i][1]], [segs[i][2], segs[i][3]]]), xs = P.map(p => p[0]), ys = P.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const R = [...rects.values()], B = R.map(box);
   /* 四角の中に、少し小さい四角（3〜35cm 内側）がある＝2本線で描いた箱（独立柱・PS の壁など）。どちらも外さない */
@@ -146,7 +146,7 @@ export function findIslands(segs, groups, texts) {
   const cand = new Set(found.flat()), ends = endIndex(segs, all, T);
   found.forEach(r => {
     const hit = r.some(i => { const s = segs[i]; return [[s[0], s[1]], [s[2], s[3]]].some(([x, y]) => ends(x, y, i).some(([j]) => !cand.has(j))); });
-    if (!hit) { r.forEach(i => out.add(i)); nIsl++; }
+    if (!hit) { r.forEach(i => out.add(i)); nIsl++; const xs = r.flatMap(i => [segs[i][0], segs[i][2]]), ys = r.flatMap(i => [segs[i][1], segs[i][3]]); list.push({ c: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], b: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], s: r }); }
   });
-  return { off: [...out], rects: nIsl };
+  return { off: [...out], rects: nIsl, list };
 }
