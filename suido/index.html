@@ -8667,7 +8667,7 @@ function cadSave(){const j=J();j.cad={name:CAD.name,...(CAD.old?{old:1}:{}),fx:C
 /* DXF・JWW は、カクジェネ（KAKU）の読み取りをそのまま裏で動かして数える（../reader.html。写しは持たない＝本体を直すとここも良くなる）。
  * 開けない時（アプリの中・電波が無くて控えも無い時など）は、この中の前の読み取り（SFX）で数えて、そのことを画面に出す */
 async function kakuRead(f){
-  if(!/^https?:$/.test(location.protocol))throw new Error("ウェブ版ではないので使えません");
+  if(!/^(https?|kaku):$/.test(location.protocol))throw new Error("読み取りの部品が無いので使えません");
   const fr=document.createElement("iframe");fr.title="図面の読み取り";fr.setAttribute("aria-hidden","true");fr.tabIndex=-1;
   fr.style.cssText="position:absolute;left:-9999px;top:0;width:1200px;height:800px;border:0;visibility:hidden";fr.src="../reader.html";
   let tm=null;
