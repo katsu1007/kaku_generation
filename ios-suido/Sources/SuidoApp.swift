@@ -77,7 +77,7 @@ final class Store: NSObject, WKScriptMessageHandler {
 }
 
 /// 前のアプリは file:// で開いていたので、なぞる時の写真・画面の明るさ（localStorage）は file:// の方に残っている。
-/// 最初の1回だけ、見えない画面で file:// の中身を読んで渡す。読めない時・3秒かかった時は、そのまま始める（次の起動でもう一度試す）
+/// 最初の1回だけ、見えない画面で file:// の中身を読んで渡す。読めない時・10秒かかった時は、そのまま始める（次の起動でもう一度試す）
 final class OldPage: NSObject, WKNavigationDelegate {
     static let key = "suido-moved"
     private var web: WKWebView?
@@ -90,18 +90,20 @@ final class OldPage: NSObject, WKNavigationDelegate {
         w.navigationDelegate = self
         web = w
         w.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.finish("{}") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.finish("{}", "時間切れ") }
     }
-    private func finish(_ s: String) { guard let d = done else { return }; done = nil; web = nil; d(s) }
+    /// 引き継ぎがどうなったか（動作確認で見る）
+    private(set) var note = "済んでいる"
+    private func finish(_ s: String, _ why: String) { guard let d = done else { return }; done = nil; note = why; web = nil; d(s) }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript("JSON.stringify(Object.assign({}, localStorage))") { [weak self] v, _ in
-            guard let s = v as? String, let d = s.data(using: .utf8), (try? JSONSerialization.jsonObject(with: d)) is [String: Any] else { self?.finish("{}"); return }
+            guard let s = v as? String, let d = s.data(using: .utf8), (try? JSONSerialization.jsonObject(with: d)) is [String: Any] else { self?.finish("{}", "中を読めない"); return }
             UserDefaults.standard.set(true, forKey: OldPage.key)
-            self?.finish(s)
+            self?.finish(s, "読めた")
         }
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish("{}") }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish("{}") }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish("{}", "開けない \((error as NSError).code)") }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish("{}", "開けない \((error as NSError).code)") }
 }
 
 /// 共有メニューを出す（CSV・PDF共通）
@@ -261,7 +263,7 @@ struct WebView: UIViewRepresentable {
         oldPage.read { old in
             // 前回の内容を、ページが読み込まれる前に渡す（読み取りの裏のページには渡さない）
             let saved = UserDefaults.standard.string(forKey: Store.key) ?? "null"
-            controller.addUserScript(WKUserScript(source: "window.__nativeState = \(saved);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            controller.addUserScript(WKUserScript(source: "window.__nativeState = \(saved); window.__moved = \"\(oldPage.note)\";", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             controller.addUserScript(WKUserScript(source: "(function(o){try{for(var k in o)if(/^suido-(photo-|theme$)/.test(k)&&localStorage.getItem(k)===null)localStorage.setItem(k,o[k])}catch(e){}})(\(old));", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             webView.load(URLRequest(url: URL(string: "\(BundleScheme.scheme)://app/suido/index.html")!))
         }
