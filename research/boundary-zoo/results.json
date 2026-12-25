@@ -1,0 +1,519 @@
+{
+  "componentOnly": true,
+  "areaMatchToleranceM2": 0.01,
+  "timing": {
+    "warmup": 3,
+    "repeats": 21,
+    "clock": "performance.now",
+    "unit": "ms"
+  },
+  "rows": [
+    {
+      "id": "plain-room",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.058082,
+        "p95Ms": 0.188048
+      },
+      "heuristic": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.151321,
+        "p95Ms": 0.451586
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.169059,
+        "p95Ms": 0.248908
+      }
+    },
+    {
+      "id": "table-island",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          2,
+          22
+        ],
+        "tp": 0,
+        "fp": 2,
+        "fn": 1,
+        "areaError": 0,
+        "medianMs": 0.034017,
+        "p95Ms": 0.061243
+      },
+      "heuristic": {
+        "areas": [
+          2,
+          22
+        ],
+        "tp": 0,
+        "fp": 2,
+        "fn": 1,
+        "areaError": 0,
+        "medianMs": 0.111456,
+        "p95Ms": 0.161797
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.017601,
+        "p95Ms": 0.054404
+      }
+    },
+    {
+      "id": "column-hole",
+      "expected": [
+        23.75
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          0.25,
+          23.75
+        ],
+        "tp": 1,
+        "fp": 1,
+        "fn": 0,
+        "areaError": 0.25,
+        "medianMs": 0.056495,
+        "p95Ms": 0.336
+      },
+      "heuristic": {
+        "areas": [
+          24
+        ],
+        "tp": 0,
+        "fp": 1,
+        "fn": 1,
+        "areaError": 0.25,
+        "medianMs": 0.093227,
+        "p95Ms": 0.640756
+      },
+      "explicit": {
+        "areas": [
+          23.75
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.072157,
+        "p95Ms": 0.378845
+      }
+    },
+    {
+      "id": "retained-counter",
+      "expected": [
+        22
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          2,
+          22
+        ],
+        "tp": 1,
+        "fp": 1,
+        "fn": 0,
+        "areaError": 2,
+        "medianMs": 0.027352,
+        "p95Ms": 0.118732
+      },
+      "heuristic": {
+        "areas": [
+          2,
+          22
+        ],
+        "tp": 1,
+        "fp": 1,
+        "fn": 0,
+        "areaError": 2,
+        "medianMs": 0.092926,
+        "p95Ms": 0.258797
+      },
+      "explicit": {
+        "areas": [
+          22
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.04378,
+        "p95Ms": 0.297334
+      }
+    },
+    {
+      "id": "dimension-crossing",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          12,
+          12
+        ],
+        "tp": 0,
+        "fp": 2,
+        "fn": 1,
+        "areaError": 0,
+        "medianMs": 0.041706,
+        "p95Ms": 0.069778
+      },
+      "heuristic": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.103471,
+        "p95Ms": 0.273883
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.019559,
+        "p95Ms": 0.044434
+      }
+    },
+    {
+      "id": "door-swing",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.080407,
+        "p95Ms": 0.406415
+      },
+      "heuristic": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.262816,
+        "p95Ms": 0.993619
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.012517,
+        "p95Ms": 0.012954
+      }
+    },
+    {
+      "id": "two-rooms",
+      "expected": [
+        12,
+        12
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          12,
+          12
+        ],
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.013832,
+        "p95Ms": 0.04904
+      },
+      "heuristic": {
+        "areas": [
+          12,
+          12
+        ],
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.024635,
+        "p95Ms": 0.051965
+      },
+      "explicit": {
+        "areas": [
+          12,
+          12
+        ],
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.015345,
+        "p95Ms": 0.051357
+      }
+    },
+    {
+      "id": "gap-20mm",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [],
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "areaError": 24,
+        "medianMs": 0.031457,
+        "p95Ms": 0.048059
+      },
+      "heuristic": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.08227,
+        "p95Ms": 0.204072
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.061543,
+        "p95Ms": 0.102542
+      }
+    },
+    {
+      "id": "gap-300mm-open",
+      "expected": [],
+      "currentPolygonizer": {
+        "areas": [],
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.019608,
+        "p95Ms": 0.070259
+      },
+      "heuristic": {
+        "areas": [],
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.037074,
+        "p95Ms": 0.168098
+      },
+      "explicit": {
+        "areas": [],
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.0336,
+        "p95Ms": 0.067903
+      }
+    },
+    {
+      "id": "door-opening-900mm",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [],
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "areaError": 24,
+        "medianMs": 0.13991,
+        "p95Ms": 0.398217
+      },
+      "heuristic": {
+        "areas": [],
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "areaError": 24,
+        "medianMs": 0.245225,
+        "p95Ms": 0.844338
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.075345,
+        "p95Ms": 0.175537
+      }
+    },
+    {
+      "id": "many-tables",
+      "expected": [
+        24
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          18.24
+        ],
+        "tp": 0,
+        "fp": 13,
+        "fn": 1,
+        "areaError": 0,
+        "medianMs": 0.321784,
+        "p95Ms": 0.742752
+      },
+      "heuristic": {
+        "areas": [
+          0.48,
+          0.48,
+          0.48,
+          0.48,
+          22.08
+        ],
+        "tp": 0,
+        "fp": 5,
+        "fn": 1,
+        "areaError": 0,
+        "medianMs": 0.530135,
+        "p95Ms": 1.083086
+      },
+      "explicit": {
+        "areas": [
+          24
+        ],
+        "tp": 1,
+        "fp": 0,
+        "fn": 0,
+        "areaError": 0,
+        "medianMs": 0.021257,
+        "p95Ms": 0.022416
+      }
+    },
+    {
+      "id": "thin-wall-60mm",
+      "expected": [
+        11.88,
+        11.88
+      ],
+      "currentPolygonizer": {
+        "areas": [
+          0.24,
+          11.88,
+          11.88
+        ],
+        "tp": 2,
+        "fp": 1,
+        "fn": 0,
+        "areaError": 0.24,
+        "medianMs": 0.027837,
+        "p95Ms": 0.092356
+      },
+      "heuristic": {
+        "areas": [
+          0.24,
+          11.88,
+          11.88
+        ],
+        "tp": 2,
+        "fp": 1,
+        "fn": 0,
+        "areaError": 0.24,
+        "medianMs": 0.224283,
+        "p95Ms": 0.517184
+      },
+      "explicit": {
+        "areas": [
+          0.24,
+          11.88,
+          11.88
+        ],
+        "tp": 2,
+        "fp": 1,
+        "fn": 0,
+        "areaError": 0.24,
+        "medianMs": 0.172063,
+        "p95Ms": 0.256691
+      }
+    }
+  ],
+  "symbolRows": [
+    {
+      "id": "washbasin",
+      "result": "洗面器",
+      "category": "洗面器",
+      "unchanged": true
+    },
+    {
+      "id": "chair",
+      "result": "椅子",
+      "category": "椅子",
+      "unchanged": true
+    },
+    {
+      "id": "ambiguous-wc-basin",
+      "result": "要確認",
+      "category": "洗面器",
+      "unchanged": true
+    }
+  ]
+}

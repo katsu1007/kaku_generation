@@ -1,0 +1,15 @@
+// Invented L-shaped slab: 4 x 3m minus a 1 x 1m corner; thickness 0.1m
+width = 4000mm
+depth = 3000mm
+notch = 1000mm
+height = 100mm
+profile = startSketchOn(XY)
+ |> startProfile(at = [0mm, 0mm])
+ |> line(end = [width, 0mm])
+ |> line(end = [0mm, depth - notch])
+ |> line(end = [-notch, 0mm])
+ |> line(end = [0mm, notch])
+ |> line(end = [-(width - notch), 0mm])
+ |> close()
+slab = extrude(profile, length = height)
+

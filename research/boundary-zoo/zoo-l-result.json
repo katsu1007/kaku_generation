@@ -1,0 +1,60 @@
+{
+  "ok": true,
+  "message": "KCL code executed successfully",
+  "mock_preflight": {
+    "status": "succeeded",
+    "message": "KCL code mock executed successfully",
+    "diagnostics": {},
+    "error_family": null
+  },
+  "real_execution": {
+    "status": "succeeded",
+    "message": "KCL code executed successfully",
+    "diagnostics": {},
+    "error_family": null
+  },
+  "inspection": {
+    "sketch_constraints_status": "succeeded",
+    "sketch_constraints": {
+      "fully_constrained": [],
+      "under_constrained": [],
+      "over_constrained": [],
+      "errors": [],
+      "total_sketches": 0,
+      "kcl_executes_successfully": true,
+      "kcl_error": null,
+      "warnings": [],
+      "execution_errors": [],
+      "execution_fatals": []
+    },
+    "rendered_snapshots_status": "not_requested",
+    "completed_snapshot_views": [],
+    "snapshot_errors": {},
+    "physical_analysis_status": "succeeded",
+    "physical_properties": {
+      "volume": {
+        "value": 1.1000000263253848,
+        "unit": "m3"
+      },
+      "surface_area": {
+        "value": 23.400000035762787,
+        "unit": "m2"
+      },
+      "bounding_box": {
+        "center": {
+          "x": 2,
+          "y": 1.5,
+          "z": 0.05000000074505806
+        },
+        "dimensions": {
+          "x": 4,
+          "y": 3,
+          "z": 0.10000000149011612
+        },
+        "unit": "m"
+      }
+    },
+    "physical_property_errors": {}
+  },
+  "exports": []
+}

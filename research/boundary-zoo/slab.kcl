@@ -1,0 +1,11 @@
+// Invented measurement control, millimetres. No project data.
+width = 4000mm
+depth = 3000mm
+height = 100mm
+profile = startSketchOn(XY)
+  |> startProfile(at = [0mm, 0mm])
+  |> line(end = [width, 0mm])
+  |> line(end = [0mm, depth])
+  |> line(end = [-width, 0mm])
+  |> close()
+slab = extrude(profile, length = height)

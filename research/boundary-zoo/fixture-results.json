@@ -1,0 +1,92 @@
+{
+  "scope": "legacy.readWithFixtures detector; no final app shape classification",
+  "repeats": 1,
+  "rows": [
+    {
+      "id": "plain-room",
+      "expectedEquipment": [],
+      "current": {
+        "ms": 810.5,
+        "fixtures": [],
+        "areas": [
+          23.8796
+        ]
+      },
+      "dualStream": {
+        "ms": 340.29999999993015,
+        "fixtures": [],
+        "areas": [
+          23.8796
+        ]
+      },
+      "unchanged": true
+    },
+    {
+      "id": "table-island",
+      "expectedEquipment": [],
+      "current": {
+        "ms": 339.29999999993015,
+        "fixtures": [],
+        "areas": [
+          23.8796
+        ]
+      },
+      "dualStream": {
+        "ms": 319.69999999995343,
+        "fixtures": [],
+        "areas": [
+          23.8796
+        ]
+      },
+      "unchanged": true
+    },
+    {
+      "id": "door-swing",
+      "expectedEquipment": [],
+      "current": {
+        "ms": 333.80000000004657,
+        "fixtures": [],
+        "areas": [
+          23.9168
+        ]
+      },
+      "dualStream": {
+        "ms": 322.0999999999767,
+        "fixtures": [],
+        "areas": [
+          23.9168
+        ]
+      },
+      "unchanged": true
+    },
+    {
+      "id": "synthetic-labelled-basin",
+      "expectedEquipment": [
+        {
+          "t": "basin",
+          "b": [
+            1.7,
+            1.75,
+            2.3,
+            2.25
+          ]
+        }
+      ],
+      "current": {
+        "ms": 323.5,
+        "fixtures": [],
+        "areas": [
+          23.8796
+        ]
+      },
+      "dualStream": {
+        "ms": 320.4000000000233,
+        "fixtures": [],
+        "areas": [
+          23.8796
+        ]
+      },
+      "unchanged": true
+    }
+  ]
+}
