@@ -40,6 +40,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
   const fx = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const DR = (doors || []).filter(d => d && d.c);
+  const STORE = /^(CL|WIC|SIC|PS|EPS|DS|MB|UB|収納|物入|押入|納戸|パントリー|クロ[ーｰ]?ゼット|キッチン|LDK|DK|浴槽|シャワー|テラス席|バルコニー)$/i;   // 収納・PS などの短い名前（細長い収納が外の帯に見えることがある・2026-12-26）
   const ROOMTX = /室|所|庫|ホール|廊下|便所|トイレ|WC|洗面|湯沸|給湯|倉|ロッカ|更衣|事務|会議|応接|休憩|ロビー|玄関|風除|階段/;
   /* 区画の索引（2m のマス） */
   const fg = new Map();
@@ -59,7 +60,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
     if (wrap.has(f) || f.area > 200 || f.hand) continue;
     if (String(f.name || '').trim()) continue;
     if (fx.some(c => pip(c[0], c[1], f.poly)) || DR.some(d => pip(d.c[0], d.c[1], f.poly))) continue;
-    if ((texts || []).some(t => t && ROOMTX.test(String(t.t || '')) && pip(t.x, t.y, f.poly))) continue;
+    if ((texts || []).some(t => t && (ROOMTX.test(String(t.t || '')) || STORE.test(String(t.t || '').normalize('NFKC').replace(/\s+/g, ''))) && pip(t.x, t.y, f.poly))) continue;
     cand.push(f);
     const P = f.poly; let tot = 0, thin = 0;
     for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;

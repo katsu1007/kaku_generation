@@ -43,7 +43,7 @@ import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
 import { createShapeIndex } from './fixshape.js';
 import { planPropagation, outlinePoints, outlineSized, outlineDistance, signatureOf, signatureDistance, PROP_DIST_MAX } from './fixpropagate.js';
 import { judgeRooms, ROOM_JUDGE } from './roomjudge.js';
-import { computeZones, splitFacesByLine, detectTableAreas } from './zones.js';
+import { computeZones, splitFacesByLine, detectTableAreas, nameLate } from './zones.js';
 import { supplementFaces, polygonizeFaces } from './polygonize.js';
 import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
@@ -2658,6 +2658,12 @@ function stepRooms(ctx) {
             (A2.regions || []).filter(r => (r.type === 'title' || r.type === 'table') && !(A.regions || []).some(o => o.type === r.type && JSON.stringify(o.box) === JSON.stringify(r.box))).forEach(r => { (A.regions || (A.regions = [])).push(r); });
             if (A.stats) A.stats.out = (A.stats.out || 0) + add.length; }
         } catch (e2) { console.warn('表題欄・表の見直しに失敗', e2); } }
+        /* 候補を作った後に足した区画の仕上げ：名前のある区画を候補に足し、隣の区画の名前から外す（js/zones.js の nameLate・2026-12-26） */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const NL = nameLate({ zones: p.drawing.zones || [], faces: p.drawing.plan.faces, texts: res.texts || [], off: p.drawing.faceOff || {}, marks: (p.drawing.analysis && p.drawing.analysis.marks) || null });
+          if (NL.added.length) p.drawing.zones = NL.zones.map(z => z.id ? z : { id: uid('z'), fixed: false, ...z });
+          if (NL.renamed.length) { p.drawing.plan = { ...p.drawing.plan, faces: NL.faces }; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('後から足した区画の名前を見直せませんでした', e2); } }
         /* 家具→器具の昇格（js/fixpromote.js。むぎの sw.59・61）：便所・湯沸室などの中で、辞書の形判定が単独で
          * 確定した便器・小便器・洗面器・流し台の家具クラスタを器具に足す（家具の線のかたまりで描かれた衛生器具）。
          * ゾーン・補足区画・解析が全部済んだ後に足すので、それらの数字は変わらない。昇格したクラスタには印を付け、

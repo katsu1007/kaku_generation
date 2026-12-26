@@ -6,7 +6,8 @@ import { absorbBoxes } from '../js/facemerge.js';
 import { roomHoles } from '../js/drawing.js';
 import { mergeOpen } from '../js/openmerge.js';
 import { splitByNames, rezoneCut } from '../js/namesplit.js';
-import { computeZones } from '../js/zones.js';
+import { computeZones, nameLate } from '../js/zones.js';
+import { outsideFaces } from '../js/outside.js';
 import { isRoomName, classify } from '../js/reader2/text.js';
 
 const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -62,4 +63,23 @@ test('名前の違う小さい区画（PS・汚物処理）は、隣の廊下の
   assert.deepEqual(zones.map(z => [z.name, z.faces]).sort(), [['PS', [2]], ['廊下', [1]]]);
   const no = computeZones({ segs: [...room(0, 0, 9, 1.8), ...room(9.12, 0, 10.4, 1.3)], faces: [F(1, 0, 0, 9, 1.8), F(2, 9.12, 0, 10.4, 1.3)], texts: [{ t: '廊下', x: 4, y: 1 }] });
   assert.ok(!no.some(z => z.name === 'PS'), '文字が無ければ名前は付かない');
+});
+
+test('後から足した区画（浴室など）は、名前の文字が中にあれば候補に足し、隣の区画の名前から外す。区画ではないと決めた所には掛けない', () => {
+  const P = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const faces = [{ i: 4, name: '洗面脱衣室・浴室', area: 3, cx: 1, cy: 1, poly: P(0, 0, 2, 1.5) }, { i: 8, name: '', area: 3, cx: 3, cy: 1, poly: P(2.1, 0, 4, 1.5) }];
+  const texts = [{ t: '洗面脱衣室', x: 1, y: 0.7 }, { t: '浴室', x: 3, y: 0.7 }], zones = [{ name: '洗面脱衣室', faces: [4], area: 3 }];
+  const r = nameLate({ zones, faces, texts });
+  assert.deepEqual(r.zones.map(z => z.name), ['洗面脱衣室', '浴室']); assert.deepEqual(r.zones[1].faces, [8]);
+  assert.equal(r.faces[0].name, '洗面脱衣室'); assert.deepEqual(r.renamed, [4]);
+  assert.equal(nameLate({ zones, faces, texts, off: { 8: true } }).added.length, 0);
+  assert.equal(nameLate({ zones, faces: [faces[0]], texts }).faces[0].name, '洗面脱衣室・浴室', '浴室の区画が無い時は、名前を残す');
+});
+
+test('細長い収納（CL）は、名前があるので建物の外の帯と見ない', () => {
+  const P = [[8.3, 8], [9, 8], [9, 4.6], [8.3, 4.6]], room = { i: 1, name: '洋室', area: 14, poly: [[4, 4.6], [8.1, 4.6], [8.1, 8], [4, 8]] };
+  const segs = [...[room.poly, P].flatMap(q => q.map((a, k) => { const b = q[(k + 1) % q.length]; return [a[0], a[1], b[0], b[1]]; }))];
+  const f = { i: 5, name: '', area: 2.4, poly: P };
+  const no = outsideFaces({ faces: [room, f], segs, texts: [] }), yes = outsideFaces({ faces: [room, f], segs, texts: [{ t: 'CL', x: 8.6, y: 6.3 }] });
+  assert.ok(!yes.includes(5)); assert.ok(no.length >= yes.length);
 });

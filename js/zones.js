@@ -208,7 +208,6 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
   const compFaces = new Map();
   const compFaceArea = new Map();
   for (const f of F) { if (excluded.has(f.i)) continue; const c = cellOf(f.cx, f.cy); if (c >= 0) { compFaces.set(c, (compFaces.get(c) || 0) + 1); compFaceArea.set(c, (compFaceArea.get(c) || 0) + (+f.area || 0)); } }
-  const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const roomSeeds = new Map(), noteSeeds = new Map();
   for (const t of J.texts) {
     const c = cellOf(t.x, t.y); if (c < 0) continue;
@@ -394,15 +393,7 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
    * 使う名前：区画の中の文字（部屋の名前・PS・収納の CL）か、区画の名前（部屋の名前の物）。大きい区画の中に小さい区画がある時は、一番小さい区画の名前にする。
    * 名前の違う区画が2つ以上あるゾーンだけで、ゾーンの名前と違う名前の区画を抜き出す。名前の無い区画は動かさない（家具で切れた床かもしれないので） */
   {
-    const own = new Map(), key = t => String(t || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase();
-    const live = F.filter(f => !excluded.has(f.i) && f.area >= 0.8 && f.area <= 200);
-    for (const t of J.texts) {
-      const n = key(t.t); if (!(isRoomName(t.t) || SHAFT_RE.test(n)) || SKIP_NAMES.has(t.t)) continue;
-      let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f;
-      if (!ff || SHAFT_RE.test(n) && ff.area > (n === 'SK' ? 3 : 10)) continue;
-      if (!own.has(ff.i)) own.set(ff.i, []); own.get(ff.i).push(t.t);
-    }
-    for (const f of live) if (!own.has(f.i) && f.name && isRoomName(f.name) && !SKIP_NAMES.has(f.name)) own.set(f.i, [f.name]);
+    const live = F.filter(f => !excluded.has(f.i) && f.area >= 0.8 && f.area <= 200), own = ownNames(live, J.texts), key = nkey;
     const add = f => { zones.push({ name: own.get(f.i)[0], faces: [f.i], area: Math.round(f.area * 10) / 10, x: Math.round(f.cx * 100) / 100, y: Math.round(f.cy * 100) / 100 }); faceZone.set(f.i, zones.length - 1); };
     /* どの候補にも入らなかった区画でも、名前があれば候補にする（壁の線が1本ずつ離れていて家具と見られた図面・2㎡未満の収納など） */
     for (const f of live) if (own.has(f.i) && !faceZone.has(f.i)) add(f);
@@ -448,4 +439,33 @@ export function splitFacesByLine(faces = [], pts = []) {
   const A = [], B = [];
   (faces || []).forEach(f => { (side(f.cx, f.cy) === 0 ? A : B).push(f.i); });
   return [A, B];
+}
+
+const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+const nkey = t => String(t || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase();
+/* 区画の自分の名前：区画の中の文字（部屋の名前・PS・収納の CL。大きい区画の中に小さい区画がある時は、一番小さい区画の物）か、区画の名前（部屋の名前の物）。区画の番号 → 名前の並び */
+function ownNames(live, texts) {
+  const own = new Map();
+  for (const t of texts) {
+    const n = nkey(t.t); if (!(isRoomName(t.t) || SHAFT_RE.test(n)) || SKIP_NAMES.has(t.t)) continue;
+    let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f;
+    if (!ff || SHAFT_RE.test(n) && ff.area > (n === 'SK' ? 3 : 10)) continue;
+    if (!own.has(ff.i)) own.set(ff.i, []); own.get(ff.i).push(t.t);
+  }
+  for (const f of live) if (!own.has(f.i) && f.name && isRoomName(f.name) && !SKIP_NAMES.has(f.name)) own.set(f.i, [f.name]);
+  return own;
+}
+/* 候補を作った後に足した区画（補足区画など）の仕上げ（kaku_generation・2026-12-26）：
+ * 1. どの候補にも入っていない、名前のある区画を候補に足す（家具と見られて区画に出ていなかった浴室など）
+ * 2. ほかの区画の中に書いてある部屋の名前を、隣の区画の名前から外す（「洗面脱衣室・浴室」→「洗面脱衣室」。浴室の区画が後からできた時）
+ * 「区画ではない」にした区画（off）・表や表題欄（marks）は見ない。戻り：{ zones, faces, added: [区画の番号], renamed: [区画の番号] } */
+export function nameLate({ zones = [], faces = [], texts = [], off = {}, marks = null } = {}) {
+  const out = i => { const m = marks && (marks[i] || marks[String(i)]); return !!(off && off[i]) || !!(m && m.s === 'out' && /^(table|title|frame)$/.test(m.type)); };
+  const live = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && !out(f.i) && f.area >= 0.8 && f.area <= 200), J = joinTexts(texts || []), own = ownNames(live, J.texts);
+  const inZone = new Set((zones || []).flatMap(z => z.faces || [])), add = live.filter(f => own.has(f.i) && !inZone.has(f.i) && J.texts.some(t => own.get(f.i).includes(t.t) && inPoly(t.x, t.y, f.poly)));   // 後から足すのは、文字が中にある区画だけ
+  const Z = add.map(f => ({ name: own.get(f.i)[0], faces: [f.i], area: Math.round(f.area * 10) / 10, x: Math.round(f.cx * 100) / 100, y: Math.round(f.cy * 100) / 100 })), renamed = [];
+  /* 名前の文字が、その区画の中に無く、ほかの区画の中にだけある時に外す。全部は外さない */
+  const at = new Map(); for (const t of J.texts) { let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f; if (ff) { const k = nkey(t.t); if (!at.has(k)) at.set(k, new Set()); at.get(k).add(ff.i); } }
+  const G = (faces || []).map(f => { const p = String((f && f.name) || '').split('・'); if (p.length < 2) return f; const keep = p.filter(n => { const h = at.get(nkey(n)); return !h || h.has(f.i); }); if (!keep.length || keep.length === p.length) return f; renamed.push(f.i); return { ...f, name: keep.join('・') }; });
+  return { zones: Z.length ? [...zones, ...Z] : zones, faces: renamed.length ? G : faces, added: add.map(f => f.i), renamed };
 }
