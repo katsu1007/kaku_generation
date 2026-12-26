@@ -92,3 +92,16 @@ test('名前の無い小さい部屋に「洗面」とだけ書いてある時�
   assert.equal(run(1.2, 'トイレ').zones[0].name, 'トイレ');
   assert.equal(run(1.2, '', 30).zones[0].name, '');
 });
+
+test('広い便所の端のブースは、扉でつながる便所の候補に入れる。扉の無い小さい区画・ほかの部屋の名前がある区画は入れない', () => {
+  const big = F(0, 0, 1.2, 8, 6, 'トイレ'), booths = [0, 1, 2, 3].map(k => F(k + 1, k * 2, 0, k * 2 + 0.9, 1.1));
+  const X = booths.flatMap(b => [b.poly[0][0], b.poly[1][0]]), segs = [...X.slice(1).map((x, k) => [X[k], 0, x, 0]), [X[7], 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0], ...X.map(x => [x, 0, x, 1.1]), ...X.slice(1).map((x, k) => [X[k], 1.1, x, 1.1]), [X[7], 1.1, 8, 1.1], ...X.slice(1).map((x, k) => [X[k], 1.2, x, 1.2]), [X[7], 1.2, 8, 1.2]];
+  const doors = [0, 1, 2].map(k => ({ c: [k * 2 + 0.1, 1.15], m: [k * 2 + 0.7, 1.15], r: 0.6 }));
+  const z = computeZones({ segs, faces: [big, ...booths], texts: [{ t: 'トイレ', x: 4, y: 4 }], doors, fixtures: [] }).find(q => q.name === 'トイレ');
+  assert.ok(z.faces.includes(1) && z.faces.includes(2) && z.faces.includes(3), JSON.stringify(z.faces)); assert.ok(!z.faces.includes(4), '扉が無い');
+});
+
+test('「体育館」「オフィス」なども部屋の名前。「バルコニー」「ポーチ」は部屋の名前にしない', () => {
+  for (const t of ['体育館', 'オフィス', 'ユーティリティ', '試着室', '小上がり', 'スタディコーナー']) assert.ok(isRoomName(t), t);
+  for (const t of ['バルコニー', 'ポーチ', 'ゴミ置場', 'オフィス家具一式', 'シャワー']) assert.ok(!isRoomName(t), t);
+});
