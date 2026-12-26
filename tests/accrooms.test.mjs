@@ -1,0 +1,65 @@
+/* 部屋の広さ・部屋の候補の決まり（2026-12-26 に足した物）のテスト。
+ * 期待値は四角い部屋の寸法から手で書いた（図面の正解・読み取りの点数ではない） */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { absorbBoxes } from '../js/facemerge.js';
+import { roomHoles } from '../js/drawing.js';
+import { mergeOpen } from '../js/openmerge.js';
+import { splitByNames, rezoneCut } from '../js/namesplit.js';
+import { computeZones } from '../js/zones.js';
+import { isRoomName, classify } from '../js/reader2/text.js';
+
+const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const box = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+const F = (i, x0, y0, x1, y1, name = '', area = null) => ({ i, name, area: area == null ? (x1 - x0) * (y1 - y0) : area, peri: 0, ch: 0, poly: sq(x0, y0, x1, y1), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 });
+
+test('部屋の真ん中の箱（机など）は、部屋の広さに入っている分を二重に足さない', () => {
+  const desk = F(1, 3, 3, 4.4, 3.7);
+  const area = (host, b) => { const r = absorbBoxes({ faces: [host, b], segs: [] }), f = r.faces.find(q => q.merged); return f ? f.area : null; };
+  assert.equal(area(F(0, 0, 0, 8, 8), desk), 64, '形の広さと同じ＝もう入っている');
+  assert.equal(area(F(0, 0, 0, 8, 8, '', 63.02), desk), 64, '足りない分だけ足す');
+  const side = F(1, 8.02, 3, 8.6, 4.4), a = area(F(0, 0, 0, 8, 8), side); if (a != null) assert.ok(Math.abs(a - 64 - side.area) < 0.02, '形の外の箱は今まで通り足す');
+});
+
+test('穴（家具の下）を床に数える時、区画の広さに入っている分は引く。穴の外のかけらは引かない', () => {
+  /* 部屋 6×5。真ん中に 2×1 の机の穴がある区画（輪が1つの形なので、右から切り込みで表す） */
+  const poly = [[0, 0], [6, 0], [6, 2], [2, 2], [2, 3], [6, 3], [6, 5], [0, 5]], segs = [...box(0, 0, 6, 5), ...box(2, 2, 6, 3)];
+  const f = a => ({ i: 1, name: '事務室', poly, area: a }), h0 = roomHoles([f(26)], [], segs, []);
+  assert.ok(h0.area > 3, '机の所は穴 ' + h0.area);
+  assert.ok(roomHoles([f(28)], [], segs, []).area <= h0.area - 1.9, '広さに 2㎡ 入っていれば、その分は足さない');
+  assert.ok(Math.abs(roomHoles([f(28)], [], segs, [], { parts: [[-1, -1, 2]] }).area - h0.area) < 0.05, 'その 2㎡ が別の所なら、引かない');
+});
+
+test('くびれの無い短い境目（廊下を横切る見えない線）はまとめる。出入口はまとめない', () => {
+  const segs = [[0, 0, 10, 0], [0, 1.5, 10, 1.5], [0, 0, 0, 1.5], [10, 0, 10, 1.5]];
+  assert.equal(mergeOpen({ faces: [F(0, 0, 0, 4.98, 1.5), F(1, 5.02, 0, 10, 1.5)], segs }).merged.length, 1, '同じ幅の廊下');
+  assert.equal(mergeOpen({ faces: [F(0, 0, 0, 4.98, 1.5), F(1, 5.02, -2, 10, 3)], segs: [] }).merged.length, 0, '広がる方は出入口');
+  assert.equal(mergeOpen({ faces: [F(0, 0, 0, 4.98, 1.5, '廊下'), F(1, 5.02, 0, 10, 1.5, '倉庫')], segs }).merged.length, 0, '名前が違う');
+});
+
+test('分けた区画が、どの候補にも入らなくなったら候補を足す', () => {
+  const cut = { 4: { into: [10, 11] } }, faces = [{ ...F(10, 0, 0, 1, 5, '廊下') }, { ...F(11, 1, 0, 5, 5, 'ラウンジ') }];
+  const z = rezoneCut([{ id: 'a', name: '廊下', faces: [4] }], cut, faces, () => 'n1');
+  assert.deepEqual(z.map(q => [q.name, q.faces]), [['廊下', [10]], ['ラウンジ', [11]]]);
+  assert.equal(rezoneCut([{ id: 'a', name: '廊下', faces: [7] }], cut, faces).length, 1, '初めから候補に無い区画は足さない');
+});
+
+test('区画の名前に無い部屋名（ラウンジ）も、壁の線が開口の両側にあれば分ける', () => {
+  const poly = [[0, 0], [4, 0], [4, 3], [1.2, 3], [1.2, 8], [0, 8]], wall = [[1.2, 3, 4, 3], [-2, 3, -0.1, 3], [0, 0, 4, 0], [4, 0, 4, 3], [1.2, 3, 1.2, 8], [0, 0, 0, 8], [-0.1, 0, -0.1, 8]];
+  const go = t => splitByNames({ faces: [{ i: 4, no: 1, name: '廊下', area: 18, peri: 22, poly }], segs: wall, texts: [{ t, x: 2.5, y: 1.5 }, { t: '廊下', x: 0.6, y: 6 }] });
+  assert.ok(go('ラウンジ').cut[4]); assert.ok(!go('受付カウンター').cut[4], '家具の名前では分けない');
+});
+
+test('部屋の名前だけの言葉（客席・1年1組・WIC など）を部屋の名前と見る。長い文・器具・中心線の印は見ない', () => {
+  for (const t of ['客席', 'サロン', '1年1組', 'WIC', '洗面脱衣室', '汚物処理', '用具庫', '多目的', '会議室', '通 路']) assert.ok(isRoomName(t), t);
+  for (const t of ['客席床タイル貼り', '通路幅1200', 'CL', 'シャワー', '洗面', 'キッチン台', '製造番号', 'CH=2700']) assert.ok(!isRoomName(t), t);
+  assert.notEqual(classify('客席'), 'room', '表・表題欄で使う見分けは変えていない');
+});
+
+test('名前の違う小さい区画（PS・汚物処理）は、隣の廊下の候補に入れない。名前があれば必ず候補に出す', () => {
+  const room = (x0, y0, x1, y1) => box(x0, y0, x1, y1);
+  const zones = computeZones({ segs: [...room(0, 0, 9, 1.8), ...room(9.12, 0, 10.4, 1.3)], faces: [F(1, 0, 0, 9, 1.8), F(2, 9.12, 0, 10.4, 1.3)], texts: [{ t: '廊下', x: 4, y: 1 }, { t: 'PS', x: 9.7, y: 0.6 }] });
+  assert.deepEqual(zones.map(z => [z.name, z.faces]).sort(), [['PS', [2]], ['廊下', [1]]]);
+  const no = computeZones({ segs: [...room(0, 0, 9, 1.8), ...room(9.12, 0, 10.4, 1.3)], faces: [F(1, 0, 0, 9, 1.8), F(2, 9.12, 0, 10.4, 1.3)], texts: [{ t: '廊下', x: 4, y: 1 }] });
+  assert.ok(!no.some(z => z.name === 'PS'), '文字が無ければ名前は付かない');
+});

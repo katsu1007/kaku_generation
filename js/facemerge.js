@@ -219,7 +219,12 @@ export function absorbBoxes({ faces, open = {}, fixtures = [], doors = [], segs 
     const mem = [host, ...bx], i = next++, keepOpen = {};
     mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; delete op[k]; } });
     if (keepOpen[String(host.i)]) op[String(i)] = keepOpen[String(host.i)];
-    const nf = { ...host, i, area: Math.round((host.area + bx.reduce((s, f) => s + f.area, 0)) * 100) / 100, poly: host.poly.map(p => [p[0], p[1]]), merged: mem.map(f => f.i), boxes: bx.length };
+    /* 部屋の形の中にある箱（部屋の真ん中の机など）は、読み取りの部品が部屋の広さにもう入れてある（輪郭の中を全部床と数える）。
+     * もう一度足すと二重になる（事務室 70.1㎡ に机8つ分が足されて 76.6㎡ になっていた・2026-12-26）ので、
+     * 形の中の箱は、部屋の広さが形の広さに足りない分（部品が「壁で囲まれた小部屋」と見て抜いた所）までしか足さない。形の外の箱（壁に付いた棚など）は今まで通り足す */
+    const inH = bx.filter(f => { const q = inPt(f.poly); return pip(q[0], q[1], host.poly); }), sum = L => L.reduce((s, f) => s + f.area, 0);
+    const add = sum(bx) - sum(inH) + Math.min(sum(inH), Math.max(0, polyA(host.poly) - host.area));
+    const nf = { ...host, i, area: Math.round((host.area + add) * 100) / 100, poly: host.poly.map(p => [p[0], p[1]]), merged: mem.map(f => f.i), boxes: bx.length };
     out.push(nf); merged.push({ i, from: mem.map(f => f.i) }); split[i] = { faces: mem, open: keepOpen };
   });
   return { faces: (faces || []).filter(f => !taken.has(f)).concat(out), open: op, merged, split };

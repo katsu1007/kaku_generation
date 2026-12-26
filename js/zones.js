@@ -8,10 +8,12 @@
  * 戻り値：[{ name, faces:[区画の i], area（概算㎡）, x, y（名前を出す位置） }]。名前が無い領域は name:''。
  * 面積は格子からの概算で、区画の面積とは別物（見積には使わない）。 */
 
-import { joinTexts, classify } from './reader2/text.js';
+import { joinTexts, classify, isRoomName } from './reader2/text.js';
 
 const NOTE_RE = /^(壁|床|天井|巾木)\s*[:：]|^CH\s*[=＝:：]/i;
 const SKIP_NAMES = new Set(['事務所棟']);
+/* 囲まれた小さい区画の中にある時だけ、名前と見る文字（配管の所・収納・掃除用流しの囲い・ユニットバス。「CL」は中心線の印にも使うので、区画の中だけ） */
+const SHAFT_RE = /^(PS|EPS|DS|MB|PB|CL|WIC|SIC|SK|UB)$/;
 
 /* 表・ラベル帯の検出（zones の候補から外すために作った物を、範囲としても返す）。
  * 区画の並び（格子状のマス・材料名だけの大きな四角・表の見出しのある四角）から表の範囲を見つけ、
@@ -207,7 +209,7 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
   const roomSeeds = new Map(), noteSeeds = new Map();
   for (const t of J.texts) {
     const c = cellOf(t.x, t.y); if (c < 0) continue;
-    if (classify(t.t) === 'room' && !SKIP_NAMES.has(t.t)) {
+    if (isRoomName(t.t) && !SKIP_NAMES.has(t.t)) {
       let comp = c, cell = Math.floor((t.y - gy) / CS) * W + Math.floor((t.x - gx) / CS);
       /* 小さい囲みの中の名前は、その名前が指す大きな床の種にする。
        * 条件：自分の領域が10㎡未満／移す先が3倍以上大きい／移す先が0.8m以内に接している。
@@ -384,6 +386,36 @@ export function computeZones({ segs = [], faces = [], texts = [], doors = [], ma
       if (d < bd) { bd = d; bz = az; }
     }
     if (bz >= 0 && zones[bz]) { zones[bz].faces.push(f.i); faceZone.set(f.i, bz); }
+  }
+  /* 6.7) 自分の名前を持つ区画は、名前の違う部屋に入れない（2㎡未満の便所・PS・汚物処理などが、隣の廊下に寄せられていた。kaku_generation・2026-12-26）。
+   * 使う名前：区画の中の文字（部屋の名前・PS・収納の CL）か、区画の名前（部屋の名前の物）。大きい区画の中に小さい区画がある時は、一番小さい区画の名前にする。
+   * 名前の違う区画が2つ以上あるゾーンだけで、ゾーンの名前と違う名前の区画を抜き出す。名前の無い区画は動かさない（家具で切れた床かもしれないので） */
+  {
+    const own = new Map(), key = t => String(t || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase();
+    const live = F.filter(f => !excluded.has(f.i) && f.area >= 0.8 && f.area <= 200);
+    for (const t of J.texts) {
+      const n = key(t.t); if (!(isRoomName(t.t) || SHAFT_RE.test(n)) || SKIP_NAMES.has(t.t)) continue;
+      let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f;
+      if (!ff || SHAFT_RE.test(n) && ff.area > (n === 'SK' ? 3 : 10)) continue;
+      if (!own.has(ff.i)) own.set(ff.i, []); own.get(ff.i).push(t.t);
+    }
+    for (const f of live) if (!own.has(f.i) && f.name && isRoomName(f.name) && !SKIP_NAMES.has(f.name)) own.set(f.i, [f.name]);
+    const add = f => { zones.push({ name: own.get(f.i)[0], faces: [f.i], area: Math.round(f.area * 10) / 10, x: Math.round(f.cx * 100) / 100, y: Math.round(f.cy * 100) / 100 }); faceZone.set(f.i, zones.length - 1); };
+    /* どの候補にも入らなかった区画でも、名前があれば候補にする（壁の線が1本ずつ離れていて家具と見られた図面・2㎡未満の収納など） */
+    for (const f of live) if (own.has(f.i) && !faceZone.has(f.i)) add(f);
+    zones.slice().forEach(z => {
+      const L = z.faces.filter(i => own.has(i)); if (!L.length) return;
+      /* 名前の無い候補（天井高・仕上げの注記を名前の代わりにした物も）は、その床の半分以上が1つの名前の区画なら、その名前にする */
+      if (!z.name || NOTE_RE.test(z.name) || classify(z.name) === 'ch') {
+        const all = z.faces.reduce((t, i) => t + (+byI.get(i).area || 0), 0), top = L.slice().sort((a, b) => byI.get(b).area - byI.get(a).area)[0];
+        if (byI.get(top).area >= all * 0.5) z.name = own.get(top)[0];
+      }
+      if (z.faces.length < 2) return;
+      const zn = key(z.name), out = L.filter(i => !own.get(i).some(n => key(n) === zn)); if (!out.length) return;
+      if (out.length === z.faces.length) out.shift();   // 全部は抜かない
+      const by = new Map(); out.forEach(i => { const k = key(own.get(i)[0]); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
+      for (const [, I] of by) for (const i of I) { const f = byI.get(i); z.faces = z.faces.filter(q => q !== i); z.area = Math.max(0, Math.round((z.area - f.area) * 10) / 10); add(f); }
+    });
   }
   /* 区画が入らないゾーンは、広い開けた場所の目印としてだけ残す（20㎡以上）。
    * 件数の上限（60）は区画なしゾーンにだけ効かせ、区画が入ったゾーンは
