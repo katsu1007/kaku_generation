@@ -22,7 +22,7 @@ export function mergeByFurniture({ faces, open = {}, segs = [], clusters = [], f
   const cOf = f => { const b = bb.get(f); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
   const wraps = g => { let k = 0; for (const f of F) { if (f === g || f.area >= g.area) continue; const c = cOf(f); if (pip(c[0], c[1], g.poly) && ++k >= 2) return true; } return false; };
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
-  const bad = new Set(F.filter(f => f.hand || f.area > maxOne || /階段/.test(String(f.name || '')) || stairTx.some(t => pip(t.x, t.y, f.poly)) || wraps(f)));
+  const bad = new Set(F.filter(f => f.hand || f.area > maxOne || /階段/.test(String(f.name || '')) || stairTx.some(t => (f.area <= 25 || /階段/.test(String(t.t))) && pip(t.x, t.y, f.poly)) || wraps(f)));   // 広い部屋の「UP」は、部屋から階段へ上がる矢印
   const big = new Set(F.filter(f => f.area > maxOne || wraps(f)));
   const wetB = (fixtures || []).filter(x => x && x.b && WET.has(x.t)).map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]);
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);

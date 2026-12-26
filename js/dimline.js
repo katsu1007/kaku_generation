@@ -87,8 +87,9 @@ function dimOutOnce({ faces = [], segs = [], off = {}, minShare = 0.2, ids = [] 
 /* 部屋の中を通る寸法線（2026-12-15）：部屋の内のり寸法などで、線の上（15cm 以内・中ほど）に長さとぴったり同じ数字（1cm 以内）があり、
  * 壁の2本線ではなく、少なくとも片方の端が壁（2本線）の線に 5cm 以内で突き当たる線（または、そういう線が2本以上まっすぐつながる物。2026-12-26）。
  * そのうち、線の両側（15cm）がちがう区画（どちらも 200㎡ 以下）で、その境目が 2m 以上続く線だけ返す（区画をまとめる時に境目の線と見ない）。
+ * all：両側の区画を見ずに、寸法線と分かった物を全部返す（家具の下の床をたどる時。js/floorfill.js・2026-12-27）
  * 返す物：segs の番号の配列 */
-export function innerDimSegs(segs = [], texts = [], faces = [], { minRun = 2 } = {}) {
+export function innerDimSegs(segs = [], texts = [], faces = [], { minRun = 2, all = false } = {}) {
   const T = (texts || []).map(t => { const s = String((t && t.t) || '').trim(); return { s, v: +s.replace(/,/g, '') / 1000, x: +t.x, y: +t.y }; })
     .filter(t => DIM.test(t.s) && t.v >= 1 && isFinite(t.x) && isFinite(t.y));
   if (!T.length) return [];
@@ -132,6 +133,7 @@ export function innerDimSegs(segs = [], texts = [], faces = [], { minRun = 2 } =
   const lineUp = i => { const s = segs[i], d = dirOf(i), m = [(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]; return D.filter(k => { const q = segs[k], b = dirOf(k), n = [(q[0] + q[2]) / 2 - m[0], (q[1] + q[3]) / 2 - m[1]]; return Math.abs(d[0] * b[0] + d[1] * b[1]) > 0.9995 && Math.abs(-n[0] * d[1] + n[1] * d[0]) <= 0.03 && Math.hypot(n[0], n[1]) <= 12; }).reduce((t, k) => { const u = segs[k][0] * d[0] + segs[k][1] * d[1]; return t.some(v => Math.abs(v - u) < 0.1) ? t : [...t, u]; }, []).length >= 3; };
   const long = i => { const s = segs[i]; return Math.hypot(s[2] - s[0], s[3] - s[1]) >= minRun; }, rowD = new Set(D.filter(lineUp));
   const ok = new Set(D.filter(i => rowD.has(i) || long(i) && (ends(i).some(p => wallEnd(i, p[0], p[1])) || chained(i))));
+  if (all) return [...ok];
   D.forEach(i => { if (!ok.has(i)) return; const s = segs[i], L = Math.hypot(s[2] - s[0], s[3] - s[1]), ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L;
     /* 両側の区画がちがう所の長さ */
     const nx = -uy, ny = ux, runs = new Map(); const n = Math.max(4, Math.round(L / 0.25));

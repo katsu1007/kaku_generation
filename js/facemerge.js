@@ -276,14 +276,16 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
   const out = [], added = [], op = { ...open };
   for (const f2 of V) {
-    if (f2.area < minArea) continue;
+    /* 部屋の名前の字がある所は、小さくても部屋（「WC」と書いた手洗い場 0.9㎡。洗面台の線で切れて残った所・2026-12-27） */
+    const named = (texts || []).some(t => t && isRoomName(t.t) && pip(t.x, t.y, f2.poly)), sm = named ? 0.75 : 1;
+    if (f2.area < minArea * sm) continue;
     if (polyA(f2.poly) > f2.area * 1.25) { no(f2, 'ring'); continue; }
     if (wraps(f2, V)) { no(f2, 'wraps'); continue; }
     { const q = inPt(f2.poly); if ((skipBoxes || []).some(b => q[0] >= Math.min(b[0], b[2]) && q[0] <= Math.max(b[0], b[2]) && q[1] >= Math.min(b[1], b[3]) && q[1] <= Math.max(b[1], b[3]))) { no(f2, 'table'); continue; } }
     const xs = f2.poly.map(p => p[0]), ys = f2.poly.map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), st = Math.max(0.05, Math.sqrt(f2.area) / 8);
     /* 細い帯（壁の中・見出しの帯）・机の天板のような細長い物・ぎざぎざの切れ端は足さない */
-    if (Math.min(x1 - x0, y1 - y0) < minShort) { no(f2, 'thin'); continue; }
+    if (Math.min(x1 - x0, y1 - y0) < minShort * sm) { no(f2, 'thin'); continue; }
     /* 便器・小便器が1つだけ入る 3.5㎡ までの区画はトイレのブース。ブースの前が少し付いた L字でも足す（形の決まりを 45% までゆるめる） */
     const booth = f2.area <= 3.5 && (toilets || []).filter(c => pip(c[0], c[1], f2.poly)).length === 1;
     if (f2.area < (x1 - x0) * (y1 - y0) * (booth ? Math.min(minFill, 0.45) : minFill)) { no(f2, 'ragged'); continue; }
@@ -305,7 +307,6 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
        （日本モウルドの1階プランの左の便所のブース2つが、どの区画にも入らずタップで選べなかった・かつ・2026-12-01） */
     /* 中に部屋の名前の字がある所も、まわりが埋まっていても部屋として補う（「スタッフ室」が、机と流しで切れて丸ごと抜けていた・2026-12-27）。
        ただし、すぐ外（6cm）が1つの区画でぐるっと囲まれている所（まわりの8割超。寝室の中の「BED1」と書いたベッドなど）は、壁が無い＝家具なので補わない */
-    const named = (texts || []).some(t => t && isRoomName(t.t) && pip(t.x, t.y, f2.poly));
     if (named && !booth && hugged(f2.poly, cur) > 0.8) { no(f2, 'furniture'); continue; }
     if (!booth && !named && rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
     /* エレベーター・パイプスペース・階段の文字がある所は補わない */

@@ -8,9 +8,11 @@
  * 戻り値：[{ name, faces:[区画の i], area（概算㎡）, x, y（名前を出す位置） }]。名前が無い領域は name:''。
  * 面積は格子からの概算で、区画の面積とは別物（見積には使わない）。 */
 
-import { joinTexts, classify, isRoomName } from './reader2/text.js';
+import { joinTexts, classify, isRoomName, isLabelName, cleanRoomName } from './reader2/text.js';
 
 const NOTE_RE = /^(壁|床|天井|巾木)\s*[:：]|^CH\s*[=＝:：]/i;
+/* 画面に出す・部屋に付ける候補の名前：「CH=3012」「壁：クロス」のような注記だけの物は名前にしない（部屋らしさの手がかり roomjudge.js では、注記のある所として使う・2026-12-27） */
+export const zoneLabel = z => { const n = String((z && z.name) || ''); return NOTE_RE.test(n.normalize('NFKC')) || classify(n) === 'ch' ? '' : n; };
 const SKIP_NAMES = new Set(['事務所棟']);
 /* 囲まれた小さい区画の中にある時だけ、名前と見る文字（配管の所・収納・掃除用流しの囲い・ユニットバス。「CL」は中心線の印にも使うので、区画の中だけ） */
 const SHAFT_RE = /^(PS|EPS|DS|MB|PB|CL|WIC|SIC|SK|UB)$/;
@@ -494,7 +496,19 @@ function ownNames(live, texts) {
  * 1. どの候補にも入っていない、名前のある区画を候補に足す（家具と見られて区画に出ていなかった浴室など）
  * 2. ほかの区画の中に書いてある部屋の名前を、隣の区画の名前から外す（「洗面脱衣室・浴室」→「洗面脱衣室」。浴室の区画が後からできた時）
  * 「区画ではない」にした区画（off）・表や表題欄（marks）は見ない。戻り：{ zones, faces, added: [区画の番号], renamed: [区画の番号] } */
-export function nameLate({ zones = [], faces = [], texts = [], off = {}, marks = null } = {}) {
+const APPLIANCE = /^(冷蔵庫|冷凍庫|冷凍冷蔵庫|洗濯機|乾燥機|食洗機|製氷機|コピー機|複合機|自販機|自動販売機|金庫|券売機)[0-9]*$/;   // 部屋の名前の字がほかに無ければ、そのまま（食品工場の「冷蔵庫」は部屋）
+const WC_NAME = /^(男子|女子|男|女|来客用?|多目的|身障者)?(便所|トイレ|WC|手洗い?)$/i;
+export function nameLate({ zones = [], faces = [], texts = [], off = {}, marks = null, fixtures = [] } = {}) {
+  /* 4. 40㎡ を超える部屋に便所の名前だけが付いていて、中に便器も小便器も無い時は、入口の所に書いてある隣の便所の名前（待合室に「男子トイレ」）。名前を外す */
+  const wcC = (fixtures || []).filter(x => x && x.b && /^(toilet|urinal)$/.test(x.t)).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]), wrong = new Set((faces || []).filter(f => f && f.poly && f.area > 40 && f.name && String(f.name).split('・').every(n => WC_NAME.test(nkey(n))) && !wcC.some(c => inPoly(c[0], c[1], f.poly))).map(f => f.i));
+  /* 5. 便所の候補に、便器の無い 40㎡ を超える区画が一緒に入っている時は、その区画を別の候補に分ける（待合室と、その奥の「女子トイレ」） */
+  { const byI = new Map((faces || []).filter(Boolean).map(f => [f.i, f])), Zn = [], got = [];
+    for (const z of zones || []) { const big = WC_NAME.test(nkey(z.name)) && (z.faces || []).length > 1 ? z.faces.filter(i => { const f = byI.get(i); return f && f.poly && f.area > 40 && !wcC.some(c => inPoly(c[0], c[1], f.poly)); }) : [];
+      if (!big.length || big.length === z.faces.length) { Zn.push(z); continue; }
+      const rest = z.faces.filter(i => !big.includes(i)); Zn.push({ ...z, faces: rest, area: Math.round(rest.reduce((a, i) => a + ((byI.get(i) || {}).area || 0), 0) * 10) / 10 });
+      for (const i of big) { const f = byI.get(i); got.push(i); Zn.push({ name: f.name && !WC_NAME.test(nkey(f.name)) ? f.name : '', faces: [i], area: Math.round(f.area * 10) / 10, x: Math.round(f.cx * 100) / 100, y: Math.round(f.cy * 100) / 100 }); } }
+    if (got.length) { const o = nameLate({ zones: Zn, faces, texts, off, marks, fixtures }); return { ...o, renamed: [...new Set([...got, ...o.renamed])] }; } }
+  if (wrong.size) { const o = nameLate({ zones: zones.map(z => ((z.faces || []).some(i => wrong.has(i)) && z.name && WC_NAME.test(nkey(z.name)) ? { ...z, name: '' } : z)), faces: faces.map(f => (f && wrong.has(f.i) ? { ...f, name: '' } : f)), texts: (texts || []).filter(t => !(t && WC_NAME.test(nkey(t.t)) && faces.some(f => f && wrong.has(f.i) && inPoly(t.x, t.y, f.poly)))), off, marks }); return { ...o, renamed: [...new Set([...wrong, ...o.renamed])] }; }
   const out = i => { const m = marks && (marks[i] || marks[String(i)]); return !!(off && off[i]) || !!(m && m.s === 'out' && /^(table|title|frame)$/.test(m.type)); };
   const live = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && !out(f.i) && f.area >= 0.8 && f.area <= 200), J = joinTexts(texts || []), own = ownNames(live, J.texts);
   const inZone = new Set((zones || []).flatMap(z => z.faces || [])), add = live.filter(f => own.has(f.i) && !inZone.has(f.i) && J.texts.some(t => own.get(f.i).includes(t.t) && inPoly(t.x, t.y, f.poly)));   // 後から足すのは、文字が中にある区画だけ
@@ -510,7 +524,25 @@ export function nameLate({ zones = [], faces = [], texts = [], off = {}, marks =
       return f.poly.some((a, k) => { const b = f.poly[(k + 1) % f.poly.length], dx = b[0] - a[0], dy = b[1] - a[1], q = Math.max(0, Math.min(1, ((t.x - a[0]) * dx + (t.y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a[0] + dx * q - t.x, a[1] + dy * q - t.y) <= 0.2; }); });
     if (ff && !ff.name && ff.area >= 1 && ff.area <= 12) wash.set(ff.i, s); }
   const Zs = (Z.length ? [...zones, ...Z] : zones).map(z => { if (z.name) return z; const k = (z.faces || []).find(i => wash.has(i)); return k == null || (z.faces || []).some(i => (faces.find(f => f.i === i) || {}).name) ? z : { ...z, name: wash.get(k) }; });
+  /* 6. 名前の無い区画・家具や家電の札（「受付カウンター」「冷蔵庫」）だけが名前になっている区画の中に、部屋の名前の字があれば、それを名前にする（後からまとめた区画は番号が新しく、名前の提案が付いていない・2026-12-27） */
+  const inName = new Map(); for (const f of live) { const nm = cleanRoomName(f.name); if (nm && !APPLIANCE.test(nkey(nm))) continue;
+    const u = [...new Set(J.texts.filter(t => isRoomName(t.t) && !isLabelName(t.t) && !SKIP_NAMES.has(t.t) && !SHAFT_RE.test(nkey(t.t)) && at.get(nkey(t.t)) && at.get(nkey(t.t)).has(f.i) && inPoly(t.x, t.y, f.poly)).map(t => t.t))]; if (u.length && u.length <= 2 && !(f.name && u.join('・') === f.name)) inName.set(f.i, u.join('・')); }
   const named = new Set(); Zs.forEach((z, n) => { if (z.name && !(zones[n] || {}).name && n < (zones || []).length) (z.faces || []).forEach(i => { if (wash.has(i)) named.add(i); }); });
-  const G2 = named.size ? G.map(f => (named.has(f.i) ? { ...f, name: wash.get(f.i) } : f)) : G;
-  return { zones: Z.length || named.size ? Zs : zones, faces: renamed.length || named.size ? G2 : faces, added: add.map(f => f.i), renamed: [...renamed, ...named] };
+  const G2 = named.size || inName.size ? G.map(f => (named.has(f.i) ? { ...f, name: wash.get(f.i) } : inName.has(f.i) ? { ...f, name: inName.get(f.i) } : f)) : G;
+  return { zones: Z.length || named.size ? Zs : zones, faces: renamed.length || named.size || inName.size ? G2 : faces, added: add.map(f => f.i), renamed: [...new Set([...renamed, ...named, ...inName.keys()])] };
+}
+
+/* 部屋のすぐ外に、部屋の名前と天井の高さが並べて書いてある時（窓の外の「待合室　CH:2980」）、名前の無い区画の「名前の候補」（guess）と天井高にする（kaku_generation・2026-12-27）。
+ * 名前と CH の字が横に並んでいて（上下 30cm・4m 以内）、どちらもどの区画の中にも無く、区画のふちから 1.3m 以内。そういう見出しが区画のまわり 3m に2つ以上ある時は決めない（上の図の見出しと下の図の見出し）。
+ * 戻り：{ 区画の番号: { guess, ch } } */
+export function nameNear({ faces = [], texts = [], off = {}, marks = null } = {}) {
+  const out = i => { const m = marks && (marks[i] || marks[String(i)]); return !!(off && off[i]) || !!(m && m.s === 'out'); }, J = joinTexts(texts || []).texts, P = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area <= 200), live = P.filter(f => !out(f.i) && f.area >= 2), r = {};
+  const inAny = t => live.some(f => inPoly(t.x, t.y, f.poly)), dist = (t, f) => { let d = 1e9; f.poly.forEach((a, k) => { const b = f.poly[(k + 1) % f.poly.length], dx = b[0] - a[0], dy = b[1] - a[1], q = Math.max(0, Math.min(1, ((t.x - a[0]) * dx + (t.y - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + dx * q - t.x, a[1] + dy * q - t.y)); }); return d; };
+  const CH = J.map(t => { const m = /^[※(（]*(?:CH|天井高)[=:≒≈]*([1-5][,.]?\d{1,3})(?:mm)?[)）]*$/i.exec(nkey(t.t)); if (!m) return null; let v = +m[1].replace(',', ''); if (v > 100) v /= 1000; return v >= 1.5 && v <= 5 ? { x: t.x, y: t.y, v } : null; }).filter(t => t && !inAny(t));
+  if (!CH.length) return r;
+  const H = []; for (const t of J) { if (!isRoomName(t.t) || SKIP_NAMES.has(t.t) || SHAFT_RE.test(nkey(t.t)) || inAny(t)) continue; const c = CH.filter(c => Math.abs(c.y - t.y) <= 0.3 && Math.abs(c.x - t.x) <= 4).sort((a, b) => Math.abs(a.x - t.x) - Math.abs(b.x - t.x))[0]; if (c) H.push({ t, c }); }
+  for (const f of live) { if (f.name || f.guess || f.area < 8) continue; const h = H.map(h => ({ h, d: Math.min(dist(h.t, f), dist(h.c, f)) })).filter(o => o.d <= 3);
+    if (h.length !== 1 || h[0].d > 1.3 || live.some(g => g !== f && Math.min(dist(h[0].h.t, g), dist(h[0].h.c, g)) < h[0].d && g.area >= 8)) continue;
+    r[f.i] = { guess: h[0].h.t.t, ch: h[0].h.c.v }; }
+  return r;
 }

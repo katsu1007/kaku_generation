@@ -42,3 +42,8 @@ test('机の間に並んだ寸法線を見分ける。1つだけの物・数字�
   assert.deepEqual(innerDimSegs(W.concat(D.slice(0, 1)), T.slice(0, 1), faces), []);
   assert.deepEqual(innerDimSegs(W.concat(D), T.map(t => ({ ...t, t: '1,500' })), faces), []);
 });
+test('all：両側の区画が同じでも、寸法線と分かった線は全部返す（家具の下の床をたどる時）', () => {
+  const segs = [[0, 0, 6, 0], [6, 0, 6, 4], [6, 4, 0, 4], [0, 4, 0, 0], [-0.15, -0.15, 6.15, -0.15], [6.15, -0.15, 6.15, 4.15], [6.15, 4.15, -0.15, 4.15], [-0.15, 4.15, -0.15, -0.15], [0, 2, 6, 2]], one = [{ i: 1, area: 24, poly: [[0, 0], [6, 0], [6, 4], [0, 4]] }], T = [{ t: '6,000', x: 3, y: 2.05 }];
+  assert.deepEqual(innerDimSegs(segs, T, one), []); assert.deepEqual(innerDimSegs(segs, T, one, { all: true }), [8]);
+  assert.deepEqual(innerDimSegs(segs, [{ t: '5,000', x: 3, y: 2.05 }], one, { all: true }), []);
+});

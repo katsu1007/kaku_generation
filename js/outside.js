@@ -29,7 +29,13 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const a0 = f => (f.edgeFill && Number.isFinite(f.edgeFill.a0) ? f.edgeFill.a0 : f.area);
   const wrap = new Set(F.filter(f => a0(f) > 300 && F.filter(h => h !== f && h.area >= 10 && inBox(bb.get(h), bb.get(f))).length >= 3));
   const out = new Set();
-  if (!wrap.size) return hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts);
+  /* 図面の余白：線の広がりの辺の3つ以上にぴったり沿い（6cm 以内）、広がりの6割以上の広さで、5㎡ 以上の部屋のまわりを3方以上囲んでいる区画（小さい事務所の図：閉じていない廊下の字が余白の中にあり、余白が「廊下」270㎡ になっていた・2026-12-27）。名前があっても外 */
+  if (segs.length) { let e = [1e9, 1e9, -1e9, -1e9]; for (const q of segs) if (q) e = [Math.min(e[0], q[0], q[2]), Math.min(e[1], q[1], q[3]), Math.max(e[2], q[0], q[2]), Math.max(e[3], q[1], q[3])];
+    for (const f of F) { const b = bb.get(f); if (f.hand || f.area < 0.6 * (e[2] - e[0]) * (e[3] - e[1]) || [0, 1, 2, 3].filter(k => Math.abs(b[k] - e[k]) <= 0.06).length < 3) continue;
+      /* 部屋（5㎡ 以上）の四角の、上下左右 1.5m 以内の3方以上にこの区画がある＝部屋のまわりをぐるっと囲んでいる */
+      const round = h => { const c = bb.get(h), mx = (c[0] + c[2]) / 2, my = (c[1] + c[3]) / 2; return [[c[0], my, -1, 0], [c[2], my, 1, 0], [mx, c[1], 0, -1], [mx, c[3], 0, 1]].filter(([x, y, dx, dy]) => [0.2, 0.4, 0.7, 1, 1.5].some(o => pip(x + dx * o, y + dy * o, f.poly))).length >= 3; };
+      if (F.some(h => h !== f && h.area >= 5 && h.area < f.area / 2 && round(h))) { out.add(f); if (why) why.push({ i: f.i, area: Math.round(f.area * 100) / 100, page: 1 }); } } }
+  if (!wrap.size) return [...new Set([...[...out].map(f => f.i), ...hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts)])];
   /* 線の索引（1m のマス・線が通るマスだけ） */
   const g = new Map(), add = (x, y, k) => { const key = x * 100003 + y; let a = g.get(key); if (!a) g.set(key, a = []); if (a[a.length - 1] !== k) a.push(k); };
   segs.forEach((q, k) => { if (!q) return; const L = Math.hypot(q[2] - q[0], q[3] - q[1]), n = Math.max(1, Math.ceil(L / 0.1));
@@ -43,7 +49,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
     const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L, mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
     let hit = false; for (const d of [0.08, 0.12, 0.18, 0.25, 0.35]) { for (const sg of [1, -1]) { if (crossN([mx, my], [mx - uy * d * sg, my + ux * d * sg]) >= 1) { hit = true; break; } } if (hit) break; }
     if (hit) pl += L; }
-  if (!tl || pl < tl * 0.3) return [];
+  if (!tl || pl < tl * 0.3) return [...out].map(f => f.i);
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
   const fx = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const DR = (doors || []).filter(d => d && d.c);

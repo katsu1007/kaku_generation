@@ -112,8 +112,13 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
   const DR = (doors || []).filter(d => d && d.c && +d.r > 0);
-  const nearDoor = (x, y) => DR.some(d => Math.hypot(x - d.c[0], y - d.c[1]) <= +d.r + 0.25);
-  const bad = new Set(F.filter(f => f.hand || (skip && skip.has(f.i)) || wrapsN(f) || /階段/.test(String(f.name || '')) || stairTx.some(t => pip(t.x, t.y, f.poly))));
+  /* 扉のそば：閉じた時の扉の線（吊り元から弧の両端へ）から 30cm 以内か、開く範囲（4分の1の円＋25cm）の中。扉の近くでも、その外の床はふつうに見る
+     （両開きの扉の真ん中から部屋の中へのびる境目が、丸ごと「扉のそば」になっていた・2026-12-27）。弧の真ん中（m）が分からない扉は、今まで通り吊り元から幅＋25cm */
+  const DV = DR.map(d => { if (!d.m) return null; const a = Math.atan2(d.m[1] - d.c[1], d.m[0] - d.c[0]); return [a - Math.PI / 4, a + Math.PI / 4].map(t => [Math.cos(t), Math.sin(t)]); });
+  const nearDoor = (x, y) => DR.some((d, i) => { const px = x - d.c[0], py = y - d.c[1], r = +d.r, h = Math.hypot(px, py); if (h > r + 0.31) return false; const V = DV[i]; if (!V) return h <= r + 0.25;
+    if (h <= r + 0.25 && V[0][0] * py - V[0][1] * px >= 0 && V[1][0] * py - V[1][1] * px <= 0) return true;
+    return V.some(([ux, uy]) => { const t = Math.max(0, Math.min(r, px * ux + py * uy)); return Math.hypot(px - t * ux, py - t * uy) <= 0.3; }); });
+  const bad = new Set(F.filter(f => f.hand || (skip && skip.has(f.i)) || wrapsN(f) || /階段/.test(String(f.name || '')) || stairTx.some(t => (f.area <= 25 || /階段/.test(String(t.t))) && pip(t.x, t.y, f.poly))));   // 25㎡ を超える部屋の「UP」は、部屋から階段へ上がる矢印（部屋そのものは階段ではない）
   const pair = new Map(), pk = (a, b) => a.i < b.i ? a.i + '|' + b.i : b.i + '|' + a.i;
   const step = 0.2;
   for (const f of F) { if (bad.has(f)) continue;

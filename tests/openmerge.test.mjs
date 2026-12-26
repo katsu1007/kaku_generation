@@ -119,3 +119,14 @@ test('late：後からのまとめ直しは、くびれの無い境目で、ど�
   assert.equal(mergeOpen({ faces, segs: B, only, late: true, fixtures: [{ t: 'counter', b: [1, 0, 1.6, 0.5] }] }).merged.length, 0, '器具がある組');
   assert.equal(mergeOpen({ faces, segs: B, only, late: true, skip: new Set([1]) }).merged.length, 0, '対象外の区画');
 });
+test('扉のそば：閉じた扉の線と開く範囲だけを外す。両開きの扉の真ん中から部屋の中へのびる境目は、ふつうに見る', () => {
+  const r = 0.8, d = (x, s) => ({ c: [x, 0], m: [x + s * r * Math.SQRT1_2, -r * Math.SQRT1_2], r }), two = [d(3.2, 1), d(4.8, -1)], A = f0(0, [[0, 0], [4, 0], [4, 2.6], [0, 2.6]]), B = f0(1, [[4, 0], [8, 0], [8, 4], [4, 4]]);   // B の方が高いので「くびれの無い境目」ではない
+  assert.equal(mergeOpen({ faces: [A, B], doors: two }).merged.length, 1);
+  assert.equal(mergeOpen({ faces: [A, B], doors: [{ c: [4, 0], r: 2.6 }] }).merged.length, 0, '弧の真ん中が分からない扉は、今まで通り吊り元のまわりを外す');
+});
+test('25㎡ を超える部屋の「UP」は、部屋から階段へ上がる矢印。小さい区画の「UP」は階段なのでまとめない', () => {
+  const T = [{ t: 'UP', x: 1, y: 1 }], S = (w) => [f0(0, [[0, 0], [w, 0], [w, 4], [0, 4]]), f0(1, [[w, 0], [w + 3, 0], [w + 3, 4], [w, 4]])];
+  assert.equal(mergeOpen({ faces: S(7), texts: T }).merged.length, 1); assert.equal(mergeOpen({ faces: S(3), texts: T }).merged.length, 0);
+  assert.equal(mergeOpen({ faces: S(7), texts: [{ t: '階段', x: 1, y: 1 }] }).merged.length, 0);
+});
+function f0(i, poly) { let a = 0; poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }); return { i, name: '', area: Math.abs(a) / 2, peri: 0, ch: 0, poly }; }

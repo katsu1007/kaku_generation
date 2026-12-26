@@ -1,4 +1,5 @@
 // 図枠の内側の見分け方（outside.js）の確かめ：窓ぎわの足し込みで 300㎡ を越えた部屋は、図枠と見ない
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { outsideFaces } from '../js/outside.js';
 
@@ -23,3 +24,11 @@ assert.ok(outsideFaces({ faces: [L2, ...rooms, tiny], segs }).includes(9), '今�
   assert.deepEqual(outsideFaces({ faces: F2, fixtures, texts: [{ t: 'ＣＬ', x: 6.5, y: 1.5 }] }), [], '収納の字がある');
 }
 console.log('outside ok');
+test('図面の余白：線の広がりの端まで広がり、部屋を丸ごと囲む区画は、中に「廊下」の字があっても外。部屋を囲まない広い部屋・回廊は外にしない', () => {
+  const R = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], L = P => P.map((p, k) => [...p, ...P[(k + 1) % P.length]]), f = (i, p, area, name = '') => ({ i, name, area, poly: p });
+  const page = R(0, 0, 20, 14), F = [f(0, page, 250, '廊下'), f(1, R(3, 3, 8, 6), 15), f(2, R(3, 6.2, 6, 9), 8), f(3, R(6.2, 6.2, 8, 9), 5)], S = [page, F[1].poly, F[2].poly, F[3].poly].flatMap(L), T = [{ t: '廊下', x: 1, y: 7 }];
+  assert.deepEqual(outsideFaces({ faces: F, segs: S, texts: T }), [0]);
+  assert.deepEqual(outsideFaces({ faces: [f(0, page, 80, '廊下'), ...F.slice(1)], segs: S, texts: T }), [], '回廊（広がりの6割より小さい）');
+  assert.deepEqual(outsideFaces({ faces: [F[0], f(1, R(3, 3, 5, 4), 2), f(2, R(3, 6, 5, 7), 2)], segs: S, texts: T }), [], '中は小さい囲いだけ（ブース・棚）');
+  assert.deepEqual(outsideFaces({ faces: [f(0, R(0, 0, 20, 14), 200, 'ホール'), f(1, R(0, 0, 4, 4), 16), f(2, R(16, 10, 20, 14), 16)], segs: S, texts: [] }), [], '角に小部屋がある大きいホール（2方だけ接する）');
+});

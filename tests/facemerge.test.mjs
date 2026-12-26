@@ -83,6 +83,12 @@ test('fillGaps：中に部屋の名前の字がある所は、まわりが区画
   assert.equal(fillGaps({ faces, v2faces, texts: [{ t: 'スタッフ室', x: 4, y: 4 }, { t: 'EV', x: 4, y: 3.5 }] }).added.length, 0, 'EV の字がある所は補わない');
 });
 
+test('fillGaps：「WC」などの字がある所は、少し小さくても（0.9㎡・短い辺 0.7m）補う。字が無ければ補わない', async () => {
+  const { fillGaps } = await import('../js/facemerge.js'), sm = [{ i: 0, name: '', area: 0.91, peri: 4, poly: [[0, 0], [1.3, 0], [1.3, 0.7], [0, 0.7]] }], faces = [{ i: 5, name: '', area: 20, peri: 18, poly: [[3, 0], [8, 0], [8, 4], [3, 4]] }];
+  assert.equal(fillGaps({ faces, v2faces: sm }).added.length, 0);
+  assert.equal(fillGaps({ faces, v2faces: sm, texts: [{ t: 'WC', x: 0.6, y: 0.3 }] }).added.length, 1);
+});
+
 test('mergeSplitFaces：3㎡以上の別々の区画に違う部屋の名前の字がある時はまとめない。小さい机の上の字・同じ名前はまとめる', () => {
   const two = [f(0, sq(0, 0, 2, 3)), f(1, sq(2, 0, 4, 3))], tx = (a, b) => [{ t: a, x: 1, y: 1 }, { t: b, x: 3, y: 1 }];
   assert.equal(mergeSplitFaces({ faces: two, v2faces: v2, texts: tx('BEDROOM', 'KITCHEN') }).merged.length, 0);

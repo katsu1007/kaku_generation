@@ -71,7 +71,7 @@ test('後から足した区画（浴室など）は、名前の文字が中に�
   const texts = [{ t: '洗面脱衣室', x: 1, y: 0.7 }, { t: '浴室', x: 3, y: 0.7 }], zones = [{ name: '洗面脱衣室', faces: [4], area: 3 }];
   const r = nameLate({ zones, faces, texts });
   assert.deepEqual(r.zones.map(z => z.name), ['洗面脱衣室', '浴室']); assert.deepEqual(r.zones[1].faces, [8]);
-  assert.equal(r.faces[0].name, '洗面脱衣室'); assert.deepEqual(r.renamed, [4]);
+  assert.equal(r.faces[0].name, '洗面脱衣室'); assert.equal(r.faces[1].name, '浴室', '足した区画にも、中の字を名前として付ける'); assert.deepEqual(r.renamed, [4, 8]);
   assert.equal(nameLate({ zones, faces, texts, off: { 8: true } }).added.length, 0);
   assert.equal(nameLate({ zones, faces: [faces[0]], texts }).faces[0].name, '洗面脱衣室・浴室', '浴室の区画が無い時は、名前を残す');
 });
@@ -111,3 +111,31 @@ test('「洗面・ランドリー」と1つの文字で書いてある名前は�
   const r = nameLate({ zones: [{ id: 'a', name: '洗面・ランドリー', faces: [1] }, { id: 'b', name: '', faces: [2] }], faces: [A, B], texts: [{ t: '洗面・ランドリー', x: 1, y: 1 }, { t: '洗面', x: 5, y: 1 }] });
   assert.equal(r.faces.find(f => f.i === 1).name, '洗面・ランドリー');
 });
+test('nameLate：40㎡ を超える部屋に便所の名前だけが付いていて、便器が無ければ名前を外す', () => {
+  const F = [{ i: 1, name: '男子トイレ', area: 80, cx: 5, cy: 4, poly: [[0, 0], [10, 0], [10, 8], [0, 8]] }], T = [{ t: '男子トイレ', x: 9, y: 7.8 }], Z = [{ id: 'a', name: '男子トイレ', faces: [1] }];
+  const r = nameLate({ zones: Z, faces: F, texts: T }); assert.equal(r.faces[0].name, ''); assert.equal(r.zones[0].name, ''); assert.deepEqual(r.renamed, [1]);
+  assert.equal(nameLate({ zones: Z, faces: F, texts: T, fixtures: [{ t: 'toilet', b: [1, 1, 1.4, 1.7] }] }).faces[0].name, '男子トイレ');
+});
+test('nameLate：便所の候補に、便器の無い大きい区画が入っていれば別の候補に分ける', () => {
+  const R = (i, a, b, c, d) => ({ i, name: '', area: (c - a) * (d - b), cx: (a + c) / 2, cy: (b + d) / 2, poly: [[a, b], [c, b], [c, d], [a, d]] }), F = [R(1, 0, 0, 10, 8), R(2, 10.2, 0, 12, 2), R(3, 10.2, 2.1, 12, 4)], Z = [{ id: 'a', name: '女子トイレ', faces: [1, 2, 3], area: 87 }];
+  const r = nameLate({ zones: Z, faces: F, texts: [] }); assert.deepEqual(r.zones.map(z => [z.name, z.faces, z.area]), [['女子トイレ', [2, 3], 7], ['', [1], 80]]);
+  assert.equal(nameLate({ zones: Z, faces: F, texts: [], fixtures: [{ t: 'urinal', b: [1, 1, 1.4, 1.4] }] }).zones.length, 1, '小便器がある広い便所は分けない');
+});
+import { nameNear } from '../js/zones.js';
+test('nameNear：窓の外に並べて書いた「待合室　CH:2980」を、名前の候補と天井高にする。見出しが2つある・CH が無い・離れている時は決めない', () => {
+  const F = [{ i: 1, name: '', area: 80, cx: 5, cy: 4, poly: [[0, 0], [10, 0], [10, 8], [0, 8]] }], T = [{ t: '待合室', x: 1, y: -1 }, { t: 'CH:2980', x: 3.5, y: -1 }];
+  assert.deepEqual(nameNear({ faces: F, texts: T }), { 1: { guess: '待合室', ch: 2.98 } });
+  assert.deepEqual(nameNear({ faces: F, texts: T.slice(0, 1) }), {});
+  assert.deepEqual(nameNear({ faces: F, texts: T.map(t => ({ ...t, y: -1.6 })) }), {});
+  assert.deepEqual(nameNear({ faces: F, texts: [...T, { t: '男子トイレ', x: 1, y: 9 }, { t: 'CH:2394', x: 3.5, y: 9 }] }), {});
+  assert.deepEqual(nameNear({ faces: [{ ...F[0], name: '受付' }], texts: T }), {});
+});
+test('nameLate：名前の無い区画・家具や家電の札だけの区画は、中の部屋名の字を名前にする。ほかの小さい区画の中の字・3つ以上ある時・ちゃんとした名前がある時は変えない', () => {
+  const P = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], f = (i, name, ...b) => ({ i, name, area: (b[2] - b[0]) * (b[3] - b[1]), cx: 0, cy: 0, poly: P(...b) }), T = (...a) => a.map(([t, x, y]) => ({ t, x, y })), one = (n, t, more = []) => nameLate({ faces: [f(1, n, 0, 0, 6, 4), ...more], texts: t }).faces[0].name;
+  assert.equal(one('', T(['給湯室', 1, 1])), '給湯室'); assert.equal(one('受付カウンター 下部:地袋', T(['受付カウンター 下部:地袋', 2, 2], ['事務室', 1, 1])), '事務室');
+  assert.equal(one('冷蔵庫', T(['冷蔵庫', 2, 2], ['給湯室', 1, 1])), '給湯室'); assert.equal(one('冷蔵庫', T(['冷蔵庫', 2, 2])), '冷蔵庫');
+  assert.equal(one('', T(['倉庫', 1, 1]), [f(2, '', 0.2, 0.2, 2, 2)]), '', '中の小さい区画の字'); assert.equal(one('', T(['倉庫', 1, 1], ['会議室', 3, 1], ['事務室', 5, 1])), '');
+  assert.equal(one('営業課', T(['倉庫', 1, 1])), '営業課');
+});
+import { zoneLabel } from '../js/zones.js';
+test('zoneLabel：天井高・仕上げの注記だけの候補は「名前なし」', () => { assert.deepEqual(['CH=3012', 'ＣＨ：2400', '壁：クロス', '会議室A', ''].map(name => zoneLabel({ name })), ['', '', '', '会議室A', '']); });
