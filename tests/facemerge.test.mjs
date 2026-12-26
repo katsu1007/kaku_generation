@@ -73,3 +73,26 @@ test('壁の中の細長い帯（外壁の2本線の間）まで広がった試�
   const cut = [f(0, sq(0, 0, 4, 1.2)), f(1, sq(0, 1.7, 4, 3))];
   assert.equal(cavityArea(v2[0], cut, desk), 0);
 });
+
+test('fillGaps：中に部屋の名前の字がある所は、まわりが区画で埋まっていても補う', async () => {
+  const { fillGaps } = await import('../js/facemerge.js'), R = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], f = (i, p) => ({ i, name: '', area: (p[1][0] - p[0][0]) * (p[2][1] - p[1][1]), peri: 0, poly: p });
+  /* 真ん中 x 3〜5・y 3〜5 だけが抜けている */
+  const faces = [f(0, R(0, 0, 8, 2.9)), f(1, R(0, 5.1, 8, 8)), f(2, R(0, 3, 2.9, 5)), f(3, R(5.1, 3, 8, 5))], v2faces = [f(0, R(3, 3, 5, 5))];
+  assert.equal(fillGaps({ faces, v2faces }).added.length, 0, '名前が無ければ今まで通り');
+  assert.equal(fillGaps({ faces, v2faces, texts: [{ t: 'スタッフ室', x: 4, y: 4 }] }).added.length, 1, '名前がある');
+  assert.equal(fillGaps({ faces, v2faces, texts: [{ t: 'スタッフ室', x: 4, y: 4 }, { t: 'EV', x: 4, y: 3.5 }] }).added.length, 0, 'EV の字がある所は補わない');
+});
+
+test('mergeSplitFaces：3㎡以上の別々の区画に違う部屋の名前の字がある時はまとめない。小さい机の上の字・同じ名前はまとめる', () => {
+  const two = [f(0, sq(0, 0, 2, 3)), f(1, sq(2, 0, 4, 3))], tx = (a, b) => [{ t: a, x: 1, y: 1 }, { t: b, x: 3, y: 1 }];
+  assert.equal(mergeSplitFaces({ faces: two, v2faces: v2, texts: tx('BEDROOM', 'KITCHEN') }).merged.length, 0);
+  assert.equal(mergeSplitFaces({ faces: two, v2faces: v2, texts: tx('会議室', '会議室') }).merged.length, 1);
+  const desk = [f(0, sq(0, 0, 3.4, 3)), f(1, sq(3.4, 0, 4, 3))];
+  assert.equal(mergeSplitFaces({ faces: desk, v2faces: v2, texts: [{ t: '事務室', x: 1, y: 1 }, { t: '工事課', x: 3.7, y: 1 }] }).merged.length, 1);
+});
+test('fillGaps：1つの部屋の中の「BED1」と書いたベッドは、名前があっても区画にしない', async () => {
+  const { fillGaps } = await import('../js/facemerge.js');
+  const ring = { i: 0, name: '', area: 11, peri: 14, ch: 0, poly: [[0, 0], [4, 0], [4, 3.2], [0, 3.2], [0, 1.6], [1, 1.6], [1, 2.6], [3, 2.6], [3, 0.6], [1, 0.6], [1, 1.59], [0, 1.59]] };
+  const why = [], bed = { i: 5, name: '', area: 4, peri: 8, ch: 0, poly: sq(1, 0.6, 3, 2.6) };
+  assert.equal(fillGaps({ faces: [ring], open: {}, v2faces: [bed], v2open: {}, texts: [{ t: 'BEDROOM 1', x: 2, y: 1.6 }], why }).added.length, 0); assert.equal(why[0].r, 'furniture', JSON.stringify(why));
+});

@@ -165,7 +165,7 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   const wall = new Set(), near = [];
   bands.forEach(q => { if (!hitBB(q.bb || bbOf(corners(q)), win)) return; const om = (q.o0 + q.o1) / 2, k = Math.max(3, Math.ceil((q.t1 - q.t0) / 0.05)); let n = 0;
     for (let a = 0; a < k; a++) { const p = atBand(q, q.t0 + (q.t1 - q.t0) * (a + 0.5) / k, om), i = id(p[0], p[1]); if (i >= 0 && g[i] === 1) n++; }
-    if (n > O.inn * k) return;   // 部屋の区画の中を通る帯（机と机の間、棚の線の続きなど）は、この部屋の壁ではない
+    if (n > O.inn * k || (q.a == null && n / k * (q.t1 - q.t0) >= 0.4)) return;   // つなぎ（線の無い所）が部屋の区画を 40cm 以上通る時も、壁の続きではない（小便器の仕切り板の先が、通路の向こうの洗面台まで壁になっていた・2026-12-27）。 部屋の区画の中を通る帯（机と机の間、棚の線の続きなど）は、この部屋の壁ではない
     near.push(q); if (q.a != null) { wall.add(q.a); wall.add(q.b); } });
   near.forEach(q => overBand(q, i => { if (!g[i]) g[i] = 3; })); cols.forEach(P => { if (hitBB(bbOf(P), win)) fill([P], 3); });
   wall.forEach(k => line(segs[k], 3)); doors.forEach(s => { if (hitBB(segBB(s), win)) line(s, 3); }); segs.forEach((s, k) => { if (!wall.has(k) && hitBB(segBB(s), win)) line(s, 4); });
@@ -188,10 +188,17 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   const recess = (q, v, far) => q.a / (v.n * cs / 2) <= O.thin && far >= 0.25 * v.n;   // 細くて、向こう側が別の所＝壁の厚みの中（扉・窓の所）
   const enough = (q, v, k) => (q.a > O.midA ? k >= 0.5 * v.n : k >= O.minS * v.n || k * cs >= O.minL) && v.x <= O.maxX * v.n;
   parts.forEach(o => { const i = id(o[0], o[1]), q = i >= 0 ? A[lab[i]] : null; if (!q || q.out || inS[q.id] || q.a > o[2] * 1.5 + 0.3) return; const v = look(q); if (!recess(q, v, v.o + v.x)) inS[q.id] = 1; });
-  for (let it = 0, ch = true; it < 8 && ch; it++) { ch = false;
-    for (const q of A) { if (!q || inS[q.id] || inO[q.id] || big(q)) continue; const v = look(q);
-      if (v.o > v.s) { if (!recess(q, v, v.s + v.x) && enough(q, v, v.o)) { inO[q.id] = 1; ch = true; } continue; }
-      if (v.s && !recess(q, v, v.o + v.x) && enough(q, v, v.s)) { inS[q.id] = 1; ch = true; } } }
+  /* 細長い所（幅 11cm まで・長さ 60cm〜2.5m。便所の仕切り板の中など。長い物は窓ぎわの線なので見ない）は、向こう側がまだ決まっていない間は決めない。
+   * 先に部屋に入れると、板の向こうの所（隣の洗面台の下など）まで、この部屋の床になる（2026-12-27）。ほかが決まった後に残っていれば、今まで通り決める（机のふちの2本線など） */
+  const strip = (q, v) => q.a / (v.n * cs / 2) <= 0.11 && v.n * cs / 2 >= 0.6 && v.n * cs / 2 <= 2.5 && v.e >= 0.25 * v.n;
+  /* 細長い所の向こうの、まだ決まっていない所のうち、p の側にはっきり多く（1.5倍）接する分（向こうが別の所かを見る） */
+  const beyond = (q, v, p, r) => strip(q, v) ? q.k.nb.reduce((n, [j, c]) => { if (inS[j] || inO[j]) return n; const u = look(A[j]); return u[p] > u[r] * 1.5 ? n + c : n; }, 0) : 0;
+  /* 順番：0＝どちらの所かはっきりしている所（多い側が1.5倍以上） → 1＝細長い所も → 2＝残り */
+  const tie = v => v.s && v.o && Math.max(v.s, v.o) < 1.5 * Math.min(v.s, v.o);
+  for (const step of [0, 1, 2]) for (let it = 0, ch = true; it < 8 && ch; it++) { ch = false;
+    for (const q of A) { if (!q || inS[q.id] || inO[q.id] || big(q)) continue; const v = look(q); if ((step < 1 && strip(q, v)) || (step < 2 && tie(v))) continue;
+      if (v.o > v.s) { if (!recess(q, v, v.s + v.x + beyond(q, v, 's', 'o')) && enough(q, v, v.o)) { inO[q.id] = 1; ch = true; } continue; }
+      if (v.s && !recess(q, v, v.o + v.x + beyond(q, v, 'o', 's')) && enough(q, v, v.s)) { inS[q.id] = 1; ch = true; } } }
   const F = new Uint8Array(N); let base = 0; for (let i = 0; i < N; i++) if (g[i] === 1) { F[i] = 1; base++; } else if (lab[i] && inS[lab[i]]) F[i] = 1;
   /* 家具と家具の間のすき間（両側とも、部屋に足した家具の下）は、壁ではなく床 */
   near.forEach(q => { if (q.a == null) return; const k = Math.max(3, Math.ceil((q.t1 - q.t0) / 0.05)), d = cs * 2.5; let n1 = 0, n2 = 0;

@@ -102,7 +102,7 @@ export function traceCells(on, W, H, x0, y0, cs, rings = false, bb = null) {
 const ctrOf = P => { let x = 0, y = 0; P.forEach(q => { x += q[0]; y += q[1]; }); return { cx: Math.round(x / P.length * 1000) / 1000, cy: Math.round(y / P.length * 1000) / 1000 }; };
 const nextNo = (...L) => Math.max(0, ...L.flat().map(f => +(f && f.no) || 0)) + 1;
 
-export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null, dims = [] }) {
+export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null, dims = [], late = false, skip = null }) {
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
@@ -113,7 +113,7 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
   const DR = (doors || []).filter(d => d && d.c && +d.r > 0);
   const nearDoor = (x, y) => DR.some(d => Math.hypot(x - d.c[0], y - d.c[1]) <= +d.r + 0.25);
-  const bad = new Set(F.filter(f => f.hand || wrapsN(f) || /階段/.test(String(f.name || '')) || stairTx.some(t => pip(t.x, t.y, f.poly))));
+  const bad = new Set(F.filter(f => f.hand || (skip && skip.has(f.i)) || wrapsN(f) || /階段/.test(String(f.name || '')) || stairTx.some(t => pip(t.x, t.y, f.poly))));
   const pair = new Map(), pk = (a, b) => a.i < b.i ? a.i + '|' + b.i : b.i + '|' + a.i;
   const step = 0.2;
   for (const f of F) { if (bad.has(f)) continue;
@@ -133,6 +133,7 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   /* まとめる組を決める */
   const parent = new Map(F.map(f => [f, f])), find = f => { while (parent.get(f) !== f) f = parent.get(f); return f; };
   const nameOf = f => String(f.name || '').trim(), hasWc = f => toilets.some(c => pip(c[0], c[1], f.poly));
+  const fxC = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]), hasFx = f => fxC.some(c => pip(c[0], c[1], f.poly));
   const groupInfo = new Map(F.map(f => [f, { names: new Set(nameOf(f) ? [nameOf(f)] : []), wc: hasWc(f) }]));
   const groups0 = r => F.filter(f => find(f) === r);
   /* 組ごとに、両方から見た長さの長い方を使う（大きい区画の形は穴を持たないので、中に浮いた切れ端は切れ端の側からしか見えない） */
@@ -166,17 +167,20 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   };
   for (const e of cand) {
     /* only：この番号の区画が入る組だけを見る（後から足した区画をまとめ直す時） */
-    if (only && !only.has(e.a.i) && !only.has(e.b.i)) continue;
+    const isNew = !only || only.has(e.a.i) || only.has(e.b.i);
+    if (!isNew && !late) continue;
     const r = Math.round(e.op * 10) / 10, rr = e.sh ? Math.round(e.op / e.sh * 100) : 0;
     /* 広い所の中に浮いた小さい切れ端（3㎡ 以下）は、まわりの6割以上が線の無い境目ならまとめる */
     const sm = e.a.area <= e.b.area ? e.a : e.b, smPeri = +sm.peri || sm.poly.reduce((t, q, k, P) => t + Math.hypot(q[0] - P[(k + 1) % P.length][0], q[1] - P[(k + 1) % P.length][1]), 0);
     const island = sm.area <= 3 && smPeri > 0 && e.op >= smPeri * 0.6;
     /* 足した区画と、5㎡ 以下の切れ端（崩れて境目がうまく測れない）の組は、線の無い境目 1m 以上・境目の3割以上でまとめる */
-    const loose = only && e.op >= 1.0 && e.op >= e.sh * 0.3 && [e.a, e.b].some(f => !only.has(f.i) && f.area <= 5);
+    const loose = only && isNew && e.op >= 1.0 && e.op >= e.sh * 0.3 && [e.a, e.b].some(f => !only.has(f.i) && f.area <= 5);
     /* 境目が、部屋の中を通る寸法線だけの所（80cm 以上・境目の6割以上が線の無い所で、その6割以上が寸法線の上。2026-12-27） */
     const byDim = e.dm >= 0.8 && e.op >= e.sh * 0.6 && e.dm >= e.op * 0.6;
     const flat = !island && !loose && (byDim || noNeck(e));
     if (!island && !loose && !flat && (e.op < minOpen || e.op < e.sh * minShare || e.cont < minRun)) { if (why && e.op >= 0.5) why.push({ a: e.a.i, b: e.b.i, r: 'short ' + r + 'm ' + rr + '%' }); continue; }
+    /* late：区画の横のすき間を足し終わった後のまとめ直し。前にすき間があって境目を測れなかった組（扉の枠の所で切れた廊下など）だけを、くびれの無い境目の決まりでまとめる。どちらかに器具がある組（便所どうし）は触らない（2026-12-27） */
+    if (!isNew && (!flat || hasFx(e.a) || hasFx(e.b))) continue;
     if (only || flat ? doorAcross(e.a, e.b) : doorBetween(e.a, e.b)) { if (why) why.push({ a: e.a.i, b: e.b.i, r: 'door' }); continue; }
     const A = find(e.a), B = find(e.b); if (A === B) continue;
     const ga = groupInfo.get(A), gb = groupInfo.get(B);

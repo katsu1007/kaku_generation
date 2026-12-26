@@ -7,10 +7,17 @@
  * 名前・器具・ドア・部屋名の文字のある区画、200㎡ を超える区画、手で囲んだ区画は外にしない。
  * 壁を1本線で描く図面（2本線が3割未満）ではしない。
  * 返す物：外と見た区画の i の配列 */
+import { isRoomName } from './reader2/text.js';
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const cross = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b); return d1 * d2 <= 0 && d3 * d4 <= 0 && !(d1 === 0 && d2 === 0); };
 
 const perOf = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); return s || 1e9; };
+
+const STORE = /^(CL|WIC|SIC|PS|EPS|DS|MB|UB|収納|物入|押入|納戸|パントリー|クロ[ーｰ]?ゼット|キッチン|LDK|DK|浴槽|シャワー|テラス席|バルコニー)$/i;   // 収納・PS などの短い名前（細長い収納が外の帯に見えることがある・2026-12-26）
+const ROOMTX = /室|所|庫|ホール|廊下|便所|トイレ|WC|洗面|湯沸|給湯|倉|ロッカ|更衣|事務|会議|応接|休憩|ロビー|玄関|風除|階段/;
+const FIRM = /株式会社|有限会社|建築士|事業本部|登録|設計/;   // 表題欄の会社名（「一級建築士事務所」は部屋の名前ではない）
+const isStore = t => STORE.test(String(t.t || '').normalize('NFKC').replace(/\s+/g, '')), nameText = (texts, P) => (texts || []).some(t => t && (isStore(t) || (isRoomName(t.t) && !FIRM.test(String(t.t)))) && pip(t.x, t.y, P));
+const roomText = (texts, P) => (texts || []).some(t => t && (ROOMTX.test(String(t.t || '')) || isStore(t)) && pip(t.x, t.y, P));
 
 export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [], doors = [], regions = [], sheets = [], why = null } = {}) {
   const F = faces.filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
@@ -22,7 +29,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const a0 = f => (f.edgeFill && Number.isFinite(f.edgeFill.a0) ? f.edgeFill.a0 : f.area);
   const wrap = new Set(F.filter(f => a0(f) > 300 && F.filter(h => h !== f && h.area >= 10 && inBox(bb.get(h), bb.get(f))).length >= 3));
   const out = new Set();
-  if (!wrap.size) return hullOutside(F, bb, fixtures, doors, regions, sheets, why);
+  if (!wrap.size) return hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts);
   /* 線の索引（1m のマス・線が通るマスだけ） */
   const g = new Map(), add = (x, y, k) => { const key = x * 100003 + y; let a = g.get(key); if (!a) g.set(key, a = []); if (a[a.length - 1] !== k) a.push(k); };
   segs.forEach((q, k) => { if (!q) return; const L = Math.hypot(q[2] - q[0], q[3] - q[1]), n = Math.max(1, Math.ceil(L / 0.1));
@@ -40,8 +47,6 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
   const fx = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const DR = (doors || []).filter(d => d && d.c);
-  const STORE = /^(CL|WIC|SIC|PS|EPS|DS|MB|UB|収納|物入|押入|納戸|パントリー|クロ[ーｰ]?ゼット|キッチン|LDK|DK|浴槽|シャワー|テラス席|バルコニー)$/i;   // 収納・PS などの短い名前（細長い収納が外の帯に見えることがある・2026-12-26）
-  const ROOMTX = /室|所|庫|ホール|廊下|便所|トイレ|WC|洗面|湯沸|給湯|倉|ロッカ|更衣|事務|会議|応接|休憩|ロビー|玄関|風除|階段/;
   /* 区画の索引（2m のマス） */
   const fg = new Map();
   F.forEach(f => { if (wrap.has(f)) return; const b = bb.get(f); for (let x = Math.floor(b[0] / 2); x <= Math.floor(b[2] / 2); x++) for (let y = Math.floor(b[1] / 2); y <= Math.floor(b[3] / 2); y++) { const k = x * 100003 + y; let a = fg.get(k); if (!a) fg.set(k, a = []); a.push(f); } });
@@ -60,7 +65,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
     if (wrap.has(f) || f.area > 200 || f.hand) continue;
     if (String(f.name || '').trim()) continue;
     if (fx.some(c => pip(c[0], c[1], f.poly)) || DR.some(d => pip(d.c[0], d.c[1], f.poly))) continue;
-    if ((texts || []).some(t => t && (ROOMTX.test(String(t.t || '')) || STORE.test(String(t.t || '').normalize('NFKC').replace(/\s+/g, ''))) && pip(t.x, t.y, f.poly))) continue;
+    if (roomText(texts, f.poly)) continue;
     cand.push(f);
     const P = f.poly; let tot = 0, thin = 0;
     for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
@@ -115,7 +120,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
  * 器具・ドアの入っている区画を「建物の中の印」にして、互いに 1m 以内でつながる印の区画ごとに、その点を全部囲む凸の形（建物の外形のめやす）を作る。
  * 器具もドアも入っていない区画で、細い（幅 1.2m 以下）か小さい（2㎡ 以下）物のうち、中の点の7割以上がどの外形にも入らず、2割5分以上が図（シート）の中の外形を全部囲む四角からはみ出す物を外とする（表・表題欄の中の器具は印にしない。名前のある区画は幅 0.5m 以下の見出しの帯だけ）。
  * 印の区画が3つ未満の図面ではしない */
-function hullOutside(F, bb, fixtures, doors, regions, sheets, why) {
+function hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts = []) {
   const inR = (x, y) => (regions || []).some(r => r && r.box && (r.type === 'table' || r.type === 'title') && x >= r.box[0] && x <= r.box[2] && y >= r.box[1] && y <= r.box[3]);
   const pts = [];
   (fixtures || []).forEach(x => { if (x && x.b && x.t !== 'other') { const c = [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]; if (!inR(c[0], c[1])) pts.push(c); } });
@@ -146,7 +151,7 @@ function hullOutside(F, bb, fixtures, doors, regions, sheets, why) {
     /* 外の帯は細い（おおよその幅 1.2m 以下）か小さい（2㎡ 以下）。名前のある区画は細い帯（見出しの帯・幅 0.5m 以下）だけ */
     const w = 2 * f.area / perOf(f.poly);
     if (w > 1.2 && f.area > 2) continue;
-    if (String(f.name || '').trim() && w > 0.5) continue;
+    if (w > 0.5 && (String(f.name || '').trim() || nameText(texts, f.poly))) continue;   // 名前の候補に入らない字（CL＝クローゼット・英語の部屋名など）も見る（家の端の収納が「建物の外」になっていた・2026-12-27）
     const b = bb.get(f), st = Math.max(0.05, Math.sqrt((b[2] - b[0]) * (b[3] - b[1]) / 400));
     let n = 0, o = 0, beyond = 0;
     for (let x = b[0] + st / 2; x < b[2]; x += st) for (let y = b[1] + st / 2; y < b[3]; y += st) { if (!pip(x, y, f.poly)) continue; n++; if (!inH(x, y)) o++;

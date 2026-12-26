@@ -111,3 +111,11 @@ test('境目が部屋の中の寸法線だけの所はまとめる（机には�
   assert.equal(mergeOpen({ faces, segs: [...B, seg] }).merged.length, 0);
   assert.equal(mergeOpen({ faces, segs: B, dims: [seg] }).merged.length, 1);
 });
+
+test('late：後からのまとめ直しは、くびれの無い境目で、どちらにも器具が無い組だけ。skip の区画は触らない', () => {
+  const faces = [{ i: 0, area: 7.9, poly: sq(0, 0, 3.98, 2) }, { i: 1, area: 7.9, poly: sq(4.02, 0, 8, 2) }], B = box(-0.05, -0.05, 8.05, 2.05), only = new Set([99]);
+  assert.equal(mergeOpen({ faces, segs: B, only }).merged.length, 0, '今まで通り（only に無い組は見ない）');
+  assert.equal(mergeOpen({ faces, segs: B, only, late: true }).merged.length, 1, '割れた廊下');
+  assert.equal(mergeOpen({ faces, segs: B, only, late: true, fixtures: [{ t: 'counter', b: [1, 0, 1.6, 0.5] }] }).merged.length, 0, '器具がある組');
+  assert.equal(mergeOpen({ faces, segs: B, only, late: true, skip: new Set([1]) }).merged.length, 0, '対象外の区画');
+});

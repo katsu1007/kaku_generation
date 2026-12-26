@@ -13,6 +13,7 @@ import { groupRoles, ROLE } from './reader2/lines.js';
 import { furnitureLines, lockerLines, reviewLines } from './lineroles.js';
 import { modelFor, normalizeText, joinTexts, cleanRoomName } from './reader2/text.js';
 import { cutExcluded, isExcl } from './exclzone.js';
+import { mergeShards, mergeInFixture } from './shards.js';
 import { SYS, MANY, sysOptions, rebuild, PIPE_LOSS } from './piping.js';
 import { markReviewGaps, mergeSplitFaces, splitMerged, absorbBoxes, fillGaps, promoteSupp, inPt as faceInPt } from './facemerge.js';
 import { mergeOpen, doorSectors, doorRooms, fillPockets } from './openmerge.js';
@@ -28,6 +29,7 @@ import { absorbIslands } from './islands.js';
 import { wallFill } from './wallfill.js';
 import { closeRooms } from './roomclose.js';
 import { splitByNames, rezoneCut } from './namesplit.js';
+import { cutThroughWalls } from './wallcut.js';
 import { edgeFill } from './edgefill.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
@@ -422,7 +424,7 @@ function oldReadRow(d) {
 /* 部屋を探す前に整えた線（js/reader2/autolines.js）。何をしたかを1行で知らせる */
 function autoLinesRow(d) {
   const a = d && d.autoLines; if (!a) return '';
-  const t = [a.frame ? '図面の枠' : '', a.grid ? `通り芯 ${a.grid} 本（番号の丸も）` : ''].filter(Boolean).join('と');
+  const t = [a.frame ? '図面の枠' : '', a.grid ? `通り芯 ${a.grid} 本（番号の丸も）` : '', a.marks ? '照明・コンセント・注記の記号' : ''].filter(Boolean).join('と');
   const w = (a.walls || []).length ? `「${a.walls.map(esc).join('」「')}」の2本線を外壁として使いました。` : '';
   return `<div class="small muted dwg-fs-hide" style="margin-top:8px">部屋を探す前に、${t ? `${t}の線を外しました。` : ''}${w}外した線は「線を外す」で薄く見られます。</div>`;
 }
@@ -2636,6 +2638,12 @@ function stepRooms(ctx) {
           const AI = absorbIslands({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, fixtures: allFixtures || [] });
           if (AI.merged.length) { reZone(AI.merged); p.drawing.plan = { ...p.drawing.plan, faces: AI.faces, split: { ...(p.drawing.plan.split || {}), ...AI.split } }; p.drawing.open = AI.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('机の島の区画をまとめられませんでした', e2); } }
+        /* 扉の枠・引込み戸の所を通って、壁の向こうの別の部屋までつながった区画（「洗面 14.5㎡」＝洗面＋洋室）を、壁の帯の所で名前ごとに分ける（js/wallcut.js・2026-12-27）。元は plan.cut に覚える */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          const WC = cutThroughWalls({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, segs: p.drawing.plan.segs || [], furn: p.drawing.furn || [], fixtures: allFixtures || [], texts: (p.drawing.src2 || {}).texts || res.texts || [], off: p.drawing.faceOff || {} });
+          if (Object.keys(WC.cut).length) { p.drawing.plan = { ...p.drawing.plan, faces: WC.faces, cut: { ...(p.drawing.plan.cut || {}), ...WC.cut } }; p.drawing.open = WC.open; res.plan = p.drawing.plan;
+            if ((p.drawing.zones || []).length) p.drawing.zones = rezoneCut(p.drawing.zones, WC.cut, WC.faces, () => uid('z')); }
+        } catch (e2) { console.warn('壁の向こうの部屋を分けられませんでした', e2); } }
         /* 部屋名が2つ以上ある区画（「玄関ホール・廊下」など）を、扉の無い開口で、開口の両側に続く壁の線の続きで区切る（js/namesplit.js・2026-12-17）。元は plan.cut に覚える */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
           const NS = splitByNames({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, segs: p.drawing.plan.segs || [], texts: (p.drawing.src2 || {}).texts || res.texts || [], off: p.drawing.faceOff || {} });
@@ -2657,6 +2665,20 @@ function stepRooms(ctx) {
           const EF = edgeFill({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], open: p.drawing.open || {}, fixtures: allFixtures || [] });
           if (EF.merged.length) { reZone(EF.merged); p.drawing.plan = { ...p.drawing.plan, faces: EF.faces, split: { ...(p.drawing.plan.split || {}), ...EF.split } }; p.drawing.open = EF.open; res.plan = p.drawing.plan; }
         } catch (e2) { console.warn('窓ぎわの小さい所を部屋に足せませんでした', e2); } }
+        /* 線1本だけで部屋から切れている小さい所（和室の畳・窓ぎわの机の横など）を部屋の床に戻し（js/shards.js）、すき間を足し終わった後の区画をもう一度まとめる
+         * （机の列と寸法線で2つに割れた事務所・扉の枠の所で切れた廊下。js/openmerge.js の late・2026-12-27）。対象外の所（PS・階段など）は触らない。元は split に覚える */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try {
+          /* 器具の中だけにある区画（浴槽の内側など）は、まわりの部屋に入れる */
+          const IF = mergeInFixture({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, fixtures: allFixtures || [], off: p.drawing.faceOff || {} });
+          if (IF.merged.length) { reZone(IF.merged); p.drawing.plan = { ...p.drawing.plan, faces: IF.faces, split: { ...(p.drawing.plan.split || {}), ...IF.split } }; p.drawing.open = IF.open; res.plan = p.drawing.plan; }
+          const D = p.drawing, tx = (D.src2 || {}).texts || res.texts || [], off = D.faceOff || {}, ALL = D.plan.segs || [];
+          const mk = { ...((D.analysis && D.analysis.marks) || {}), ...outOfScope({ faces: D.plan.faces, texts: tx, fixtures: allFixtures || [], segs: ALL, off, open: D.open || {}, doors: res.doorList || [] }) };
+          const SH = mergeShards({ faces: D.plan.faces, open: D.open || {}, segs: ALL, fixtures: allFixtures || [], doors: res.doorList || [], texts: tx, off, marks: mk });
+          if (SH.merged.length) { reZone(SH.merged); p.drawing.plan = { ...D.plan, faces: SH.faces, split: { ...(D.plan.split || {}), ...SH.split } }; p.drawing.open = SH.open; res.plan = p.drawing.plan; }
+          const PF = p.drawing.plan.faces, isOut = f => !!(off[f.i] || (mk[f.i] && mk[f.i].s === 'out')), di = new Set(innerDimSegs(ALL, tx, PF));
+          const LM = mergeOpen({ faces: PF, skip: new Set(PF.filter(isOut).map(f => f.i)), open: p.drawing.open || {}, segs: di.size ? ALL.filter((q, k) => !di.has(k)) : ALL, dims: ALL.filter((q, k) => di.has(k)), doors: res.doorList || [], fixtures: allFixtures || [], texts: tx, only: new Set(SH.merged.map(m => m.i)), late: true });
+          if (LM.merged.length) { reZone(LM.merged); p.drawing.plan = { ...p.drawing.plan, faces: LM.faces, split: { ...(p.drawing.plan.split || {}), ...LM.split } }; p.drawing.open = LM.open; res.plan = p.drawing.plan; }
+        } catch (e2) { console.warn('線で切れた小さい所を部屋に戻せませんでした', e2); } }
         /* 「工事対象外」と書いてある囲い（ビニルカーテンの囲いなど）を、部屋から切り分ける（js/exclzone.js。KAKU で決めた決まり・2026-12-27）。切り分けられなかった所は exclMiss に覚えて、画面で知らせる */
         delete p.drawing.exclMiss;
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try {

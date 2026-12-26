@@ -15,4 +15,11 @@ assert.ok(!out.includes(9), '足し込みで越えた部屋を図枠と見ない
 // 足し込みでない 310㎡ は今まで通り図枠と見る（小さい区画が外になる）
 const L2 = { ...L, edgeFill: undefined };
 assert.ok(outsideFaces({ faces: [L2, ...rooms, tiny], segs }).includes(9), '今まで通り');
+/* 家の端の収納（幅 0.9m）：「CL」の字がある所は、建物の外形からはみ出していても外にしない。字が無ければ今まで通り外（2026-12-27） */
+{
+  const R = (i, x0, y0, x1, y1) => ({ i, name: '', area: (x1 - x0) * (y1 - y0), peri: 0, poly: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }), F2 = [R(0, 0, 0, 3, 3), R(1, 3.1, 0, 6, 3), R(2, 0, 3.1, 6, 6), R(3, 6.1, 0, 7, 3)];
+  const fixtures = [{ t: 'toilet', b: [1, 1, 1.4, 1.7] }, { t: 'sink', b: [4, 1, 4.5, 1.4] }, { t: 'bath', b: [1, 4, 2.6, 4.8] }];
+  assert.deepEqual(outsideFaces({ faces: F2, fixtures }), [3], '字が無い細い帯は外');
+  assert.deepEqual(outsideFaces({ faces: F2, fixtures, texts: [{ t: 'ＣＬ', x: 6.5, y: 1.5 }] }), [], '収納の字がある');
+}
 console.log('outside ok');

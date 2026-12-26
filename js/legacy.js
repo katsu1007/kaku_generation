@@ -7,6 +7,7 @@ import { stitchTexts } from './textstitch.js';
 import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
 import { autoLines } from './reader2/autolines.js';
 import { rebuildBooths } from './boothlines.js';
+import { unitFactor, entPoints, scaleEnts } from './unitfit.js';
 
 /* 区画の線で囲んだ器具（便所のブースなど）を、囲みの線を外して見分け直す（裏で動かす読み取りの中だけで包む。前のKAKUのファイルは変えない） */
 function wrapBuild(W) {
@@ -15,6 +16,16 @@ function wrapBuild(W) {
     W.__kxBuild = (ents, P, fac, roles) => { const first = W.__kxBuild0(ents, P, fac, roles); try { return rebuildBooths(ents, P && P.faces, first, e => W.__kxBuild0(e, P, fac, roles)); } catch (e) { console.warn('器具の見分け直しに失敗', e); return first; } };
     W.eval('KF_build=window.__kxBuild');
   } catch (e) { console.warn('器具の見分け直しを用意できませんでした', e); }
+}
+
+/* 図面に書いてある単位が実際と違う時、器具・扉の線の大きさを区画の線に合わせる（js/unitfit.js。裏で動かす読み取りの中だけで包む） */
+function wrapUnits(W) {
+  try {
+    W.__kxUnits0 = W.eval('KE_scaleUnits');
+    W.__kxUnits = R => { const f = W.__kxUnits0(R); try { const P = W.eval('typeof KAKU_plan!=="undefined"&&KAKU_plan'); if (!P || !P.segs || !P.segs.length || !R || !R.ents) return f;
+      const rot = W.KF_angle ? W.KF_angle(P) : 0, k = unitFactor(P.segs, entPoints(R.ents), rot ? q => W.KF_L(q, rot) : null); if (k === 1) return f; scaleEnts(R.ents, k); return f * k; } catch (e) { console.warn('単位を合わせられませんでした', e); return f; } };
+    W.eval('KE_scaleUnits=window.__kxUnits');
+  } catch (e) { console.warn('単位を合わせる用意ができませんでした', e); }
 }
 
 let readerPromise = null;
@@ -32,7 +43,7 @@ export function getReader() {
         const W = f.contentWindow;
         const ef = W && W.document && W.document.getElementById('engineFrame');
         /* 部品が最後まで開いてから使う（遅い端末では、途中で始めると後ろの方の部品がまだ無い） */
-        if (ef && ef.contentWindow && ef.contentWindow.KakuEngine && typeof W.runDrawingImport === 'function' && W.document.readyState !== 'loading' && W.eval('typeof KF_build') === 'function') { clearInterval(t); wrapBuild(W); resolve(W); return; }
+        if (ef && ef.contentWindow && ef.contentWindow.KakuEngine && typeof W.runDrawingImport === 'function' && W.document.readyState !== 'loading' && W.eval('typeof KF_build') === 'function') { clearInterval(t); wrapBuild(W); wrapUnits(W); resolve(W); return; }
       } catch (e) { clearInterval(t); readerPromise = null; reject(new Error('器具の読み取りの部品を開けませんでした：' + e.message)); return; }
       if (++n > 300) { clearInterval(t); readerPromise = null; reject(new Error('器具の読み取りの部品が起動しませんでした')); }
     }, 100);
@@ -78,9 +89,9 @@ export async function readWithFixtures(file, opt = {}) {
     if (opt.autoLines !== false) { try {
       const E = W.document.getElementById('engineFrame').contentWindow;
       const raw = JSON.parse(E.eval(`(()=>{const M=rgM(),ix=new Map(RG.groups.map((g,i)=>[g.key,i])),q=v=>Math.round(v*1000)/1000;
-        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]})})})()`));
+        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),texts:(RG.texts||[]).slice(0,4000).map(t=>({t:String(t.t||''),x:q(t.x*M),y:q(t.y*M)})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]})})})()`));
       const a = autoLines(raw), K = new Set((LO && LO.keys) || []), on = a.on.filter(gi => !K.has(raw.groups[gi].key));
-      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, walls: on.map(gi => raw.groups[gi].layer) } };
+      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, marks: a.marks, walls: on.map(gi => raw.groups[gi].layer) } };
     } catch (e) { console.warn('線を整えられませんでした', e); AUTO = null; } }
     if (AUTO || (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length))) { try {
       await step(LO ? '外した線を除いて、区画を探し直しています' : '図面の枠・通り芯を除いて、区画を探しています');

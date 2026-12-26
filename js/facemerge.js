@@ -1,4 +1,5 @@
 import { overlapArea } from './polygonize.js';
+import { isRoomName } from './reader2/text.js';
 /* 家具で割れた区画をまとめる（かつ「家具を図面から一旦外して、壁の線でどこまでが区画か分かるように」・2026-11-23）
  *
  * 今の読み取りは、机・椅子・棚の線も壁と見て床を細かく割る。新しい読み取り（試し）の区画探し（drawing.v2 の元）は、
@@ -138,6 +139,7 @@ export function mergeSplitFaces({ faces, open = {}, v2faces = [], v2open = {}, f
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
   const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
+  const roomTx = (texts || []).filter(t => t && isRoomName(t.t)).map(t => ({ x: t.x, y: t.y, n: String(t.t).normalize('NFKC').replace(/\s+/g, '').toUpperCase() }));
   const sorted = [...(v2faces || [])].filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0).sort((a, b) => b.area - a.area);
   for (const f2 of sorted) {
     if (polyA(f2.poly) > f2.area * 1.25) { no(f2, 'ring'); continue; }
@@ -150,6 +152,8 @@ export function mergeSplitFaces({ faces, open = {}, v2faces = [], v2open = {}, f
     if (sum < f2.area * 0.35 || sum > f2.area * 1.05) { no(f2, 'sum ' + Math.round(sum / f2.area * 100)); continue; }
     const names = new Set(mem.map(f => String(f.name || '').trim()).filter(Boolean));
     if (names.size >= 2) { no(f2, 'names ' + [...names].join('/')); continue; }
+    /* 区画の名前に入っていない部屋名の字（BEDROOM 1 など）も見る。別々の区画（3㎡ 以上。机の上の「工事課」などは数えない）に違う部屋名の字がある時はまとめない（2026-12-27） */
+    { const tn = mem.filter(f => f.area >= 3).map(f => new Set(roomTx.filter(t => pip(t.x, t.y, f.poly)).map(t => t.n))).filter(s => s.size); if (tn.length >= 2 && tn.some((s, k) => tn.some((q, h) => h > k && ![...s].some(n => q.has(n))))) { no(f2, 'room text'); continue; } }
     if (mem.filter(f => toilets.some(c => pip(c[0], c[1], f.poly))).length >= 2) { no(f2, 'booth'); continue; }
     if ((doors || []).some(d => innerDoor(d, f2.poly, mem, segs))) { no(f2, 'door'); continue; }
     /* 階段：区画の名前・中の文字が「階段・上り・下り・UP・DN」、または踏み面の列が試しの区画の中にあって区画の4割未満（広い所に飲み込まれる）の時はまとめない */
@@ -251,6 +255,14 @@ export function absorbBoxes({ faces, open = {}, fixtures = [], doors = [], segs 
   return { faces: (faces || []).filter(f => !taken.has(f)).concat(out), open: op, merged, split };
 }
 
+/* 形のすぐ外（d m）が、1つの区画でどれだけ囲まれているか（まわりの長さに対する割合。5cm ごとに見る） */
+function hugged(P, faces, d = 0.06) {
+  const by = new Map(); let n = 0;
+  P.forEach((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(L / 0.05)); if (L < 1e-6) return;
+    const nx = -(b[1] - a[1]) / L * d, ny = (b[0] - a[0]) / L * d;
+    for (let j = 0; j < k; j++) { const t = (j + 0.5) / k, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, s = pip(x + nx, y + ny, P) ? -1 : 1, f = faces.find(q => pip(x + nx * s, y + ny * s, q.poly)); n += L / k; if (f) by.set(f, (by.get(f) || 0) + L / k); } });
+  return n ? Math.max(0, ...by.values()) / n : 0;
+}
 /* 今の区画が無い所を、試しの区画で補う（三井屋の便所など、今の読み取りで区画にならなかった所）。
  * 今の区画は変えない。試しの区画のうち、中の点のほとんどが今のどの区画（ほかの区画をいくつも囲む図枠の内側は除く）にも入らない物だけ足す。
  * 輪の形（形の広さが区画の広さよりずっと大きい）・ほかの試しの区画をいくつも囲む物・小さすぎる物は足さない */
@@ -291,7 +303,11 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
     }
     /* ブース（上の booth）は、まわりが区画で埋まっていても部屋として補う
        （日本モウルドの1階プランの左の便所のブース2つが、どの区画にも入らずタップで選べなかった・かつ・2026-12-01） */
-    if (!booth && rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
+    /* 中に部屋の名前の字がある所も、まわりが埋まっていても部屋として補う（「スタッフ室」が、机と流しで切れて丸ごと抜けていた・2026-12-27）。
+       ただし、すぐ外（6cm）が1つの区画でぐるっと囲まれている所（まわりの8割超。寝室の中の「BED1」と書いたベッドなど）は、壁が無い＝家具なので補わない */
+    const named = (texts || []).some(t => t && isRoomName(t.t) && pip(t.x, t.y, f2.poly));
+    if (named && !booth && hugged(f2.poly, cur) > 0.8) { no(f2, 'furniture'); continue; }
+    if (!booth && !named && rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
     /* エレベーター・パイプスペース・階段の文字がある所は補わない */
     if ((texts || []).some(t => t && NOFILL_TX.test(String(t.t || '').normalize('NFKC').trim()) && pip(t.x, t.y, f2.poly))) { no(f2, 'evps'); continue; }
     const i = next++;
