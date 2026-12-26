@@ -8,6 +8,7 @@
  * ほかの区画をいくつも囲む区画（図枠の内側）・ドアで仕切られた区画どうし・手で囲んだ区画・200㎡ を超える区画、まとめて 500㎡ 超。
  * 元の区画は split に覚えるので「細かい区画に分ける」で戻せる */
 import { polyUnion } from './openmerge.js';
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const STAIR = /階段|上り|下り|^UP$|^DN$/i;
@@ -22,7 +23,7 @@ export function mergeByFurniture({ faces, open = {}, segs = [], clusters = [], f
   const cOf = f => { const b = bb.get(f); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
   const wraps = g => { let k = 0; for (const f of F) { if (f === g || f.area >= g.area) continue; const c = cOf(f); if (pip(c[0], c[1], g.poly) && ++k >= 2) return true; } return false; };
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
-  const bad = new Set(F.filter(f => f.hand || f.area > maxOne || /階段/.test(String(f.name || '')) || stairTx.some(t => pip(t.x, t.y, f.poly)) || wraps(f)));
+  const bad = new Set(F.filter(f => f.hand || f.area > maxOne || /階段/.test(String(f.name || '')) || stairTx.some(t => (f.area <= 25 || /階段/.test(String(t.t))) && pip(t.x, t.y, f.poly)) || wraps(f)));   // 広い部屋の「UP」は、部屋から階段へ上がる矢印
   const big = new Set(F.filter(f => f.area > maxOne || wraps(f)));
   const wetB = (fixtures || []).filter(x => x && x.b && WET.has(x.t)).map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]);
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
@@ -93,7 +94,7 @@ export function mergeByFurniture({ faces, open = {}, segs = [], clusters = [], f
   const groups = new Map(); F.forEach(f => { const r = find(f); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(f); });
   /* 家具の下の床（どの家具の四角にも入る同じマスは1回だけ） */
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   for (const mem of groups.values()) { if (mem.length < 2) continue;
     const memS = new Set(mem), cellSet = new Map();
     linkSets.forEach(L => { if (![...L.faces].every(f => memS.has(f))) return; L.cells.forEach(([x, y]) => cellSet.set(Math.round(x / cs) + ':' + Math.round(y / cs), [x, y])); });

@@ -6,13 +6,14 @@
  * ここでは、家具と確かめられた線だけを床の境界から外し、部屋の区画から床をたどる。
  *   家具と確かめられた線：
  *     ・机と椅子の組（tableseat.js の tableSeats が、天板のまわりに椅子があると見た物）の線。線がぎっしりなだけの小さいかたまりは入れない
+ *     ・机にくっついていない椅子（同じ形が6つ以上か、机と組になった椅子と同じ形。sameChairs）
  *     ・同じ形の物（椅子など）が 3 つ以上一列に並ぶ列が 2 本、向かい合って並ぶ間（机の島）に、すっぽり入る線
  *   外さない物（境界のまま）：壁・扉・開口・ほかの区画・壁に付いた箱（片側が壁の線から 20cm 以内の四角い台・箱＝カウンター・自販機）
  *     壁に付いた箱の下は床かどうか図面から決められないので、足さずに「確認の候補」として広さを返すだけ
  *   たどった床が図の端に出た（扉などで建物の外につながった）時は、何もしない
  * たどった床が同じになる区画は 1 つにまとめ（元は split に覚える）、輪郭・広さ・周りを全部その床から出す（f.floor の印。囲まれた所は足さない）。
  * レイヤー名・案件名・区画の番号・座標では決めない。 */
-import { tableSeats } from './tableseat.js';
+import { tableSeats, sameChairs, chairUnits } from './tableseat.js';
 import { detectFurniture } from './furndetect.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
@@ -138,7 +139,7 @@ export function keepEdgeRuns(runs, loops, tol = 0.3) {
     const k = r.ty + Math.round(mx * 5) + ',' + Math.round(my * 5); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs = 0.03, clusters = null } = {}) {
+export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs = 0.03, clusters = null, dims = [] } = {}) {
   const res = { faces, open, split: {}, merged: [], groups: [] };
   /* 速くするため：外の四角の外の点は、多角形の中に入らない（pip と同じ答え）。四角は多角形ごとに覚える（この呼び出しの間だけ） */
   const bbM = new Map();
@@ -149,13 +150,13 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
   const CL = clusters || detectFurniture(segs, fixtures || [], []);
   const box = x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])];
   const hard = (fixtures || []).filter(x => x && x.b && /^(toilet|urinal|slop)$/.test(x.t)).map(box);
-  const isl = seatIslands(CL, hard, wet), wb = wallBoxes(CL, segs);
+  const isl = seatIslands(CL.concat(chairUnits(CL)), hard, wet), wb = wallBoxes(CL, segs);
   const furn = new Uint8Array(segs.length);
   const inB = (s, b, e = 0.03) => Math.min(s[0], s[2]) >= b[0] - e && Math.max(s[0], s[2]) <= b[2] + e && Math.min(s[1], s[3]) >= b[1] - e && Math.max(s[1], s[3]) <= b[3] + e;
   /* 家具と確かめられた形：机と椅子の組（天板のまわりに椅子がある）。線がぎっしりなだけの小さいかたまり（器具の記号・点検口・棚など）は入れない
    * （家具と確認できた線だけを床の境界から外す。便所の洗面台・点検口のまわりを家具と見て区画が変わることがあった） */
   let TS = []; try { TS = tableSeats(CL, wet); } catch (e) { TS = []; }
-  const sure = CL.filter((x, j) => TS[j] && x && x.b).map(box);
+  const pair = CL.filter((x, j) => TS[j] && x && x.b), sure = pair.concat(sameChairs(CL.filter(x => x && x.b && !wet.some(w => w[0] < Math.max(x.b[0], x.b[2]) && w[2] > Math.min(x.b[0], x.b[2]) && w[1] < Math.max(x.b[1], x.b[3]) && w[3] > Math.min(x.b[1], x.b[3]))), pair)).map(box);   // 同じ形の椅子（机にくっついていない物・隣とつながった物）も
   segs.forEach((s, i) => { if (sure.some(b => inB(s, b))) furn[i] = 1; });
   /* 島の中の線。ただし、島の外へのびる長い線（1.5m 以上・壁）に端が 3cm 以内で付く線（壁の小口・袖壁）は家具にしない */
   const longOut = segs.filter(s => Math.hypot(s[2] - s[0], s[3] - s[1]) >= 1.5);
@@ -171,7 +172,9 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
   const fsegs = segs.filter((s, i) => furn[i]);
   const dSeg = (x, y, t) => { const dx = t[2] - t[0], dy = t[3] - t[1], l2 = dx * dx + dy * dy; let u = l2 ? ((x - t[0]) * dx + (y - t[1]) * dy) / l2 : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - t[0] - u * dx, y - t[1] - u * dy); };
   const nearFurn = p => fsegs.some(t => Math.min(t[0], t[2]) - 0.06 <= p[0] && Math.max(t[0], t[2]) + 0.06 >= p[0] && Math.min(t[1], t[3]) - 0.06 <= p[1] && Math.max(t[1], t[3]) + 0.06 >= p[1] && dSeg(p[0], p[1], t) <= 0.06);
-  const runs = []; Object.entries(open || {}).forEach(([k, rs]) => (rs || []).forEach(r => { if (!r || !r.a || !r.b) return; const close = r.ty !== 'g' || !(nearFurn(r.a) || nearFurn(r.b)); runs.push({ k: +k, r, close }); }));
+  /* dims：segs から抜いた、部屋の中を通る寸法線（js/dimline.js の innerDimSegs）。その上の開口・前の輪郭は床の境界にしない（0530 の事務所が寸法線で割れた・2026-12-27） */
+  const onDim = (x, y) => (dims || []).some(t => Math.min(t[0], t[2]) - 0.15 <= x && Math.max(t[0], t[2]) + 0.15 >= x && Math.min(t[1], t[3]) - 0.15 <= y && Math.max(t[1], t[3]) + 0.15 >= y && dSeg(x, y, t) <= 0.15);
+  const runs = []; Object.entries(open || {}).forEach(([k, rs]) => (rs || []).forEach(r => { if (!r || !r.a || !r.b) return; const close = r.ty !== 'g' || !(nearFurn(r.a) || nearFurn(r.b) || onDim((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2)); runs.push({ k: +k, r, close }); }));
   const shut = runs.filter(o => o.close).map(o => [o.r.a[0], o.r.a[1], o.r.b[0], o.r.b[1]]);
   /* ほかの区画をかこむ区画（図枠の内側・建物の外）：中にほかの区画の中の点が2つ以上入る物。境界にもたどる元にもしない */
   const mid = f => { const P = f.poly; let x = 0, y = 0; P.forEach(p => { x += p[0]; y += p[1]; }); x /= P.length; y /= P.length; if (pip(x, y, P)) return [x, y]; return [f.cx, f.cy]; };
@@ -225,7 +228,7 @@ export function floorFill({ faces = [], segs = [], fixtures = [], open = {}, cs 
       const inIsl = (x, y) => isl.some(o => x >= o.b[0] && x <= o.b[2] && y >= o.b[1] && y <= o.b[3]);
       B.fs.forEach(f => { const P = f.poly; for (let k = 0; k < P.length; k++) { const a = P[k], b = P[(k + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / (cs * 0.4)));
         for (let j = 0; j <= n; j++) { const px = a[0] + (b[0] - a[0]) * j / n, py = a[1] + (b[1] - a[1]) * j / n, x = X(px), y = Y(py); if (x < 0 || y < 0 || x >= W || y >= H) continue; const c2 = y * W + x;
-          if (fd[c2] >= 0 || inIsl(px, py) || g[c2]) continue; g[c2] = 3; } } }); }
+          if (fd[c2] >= 0 || inIsl(px, py) || g[c2] || onDim(px, py)) continue; g[c2] = 3; } } }); }
     /* つながった床のかたまり（線・ほかの区画は越えない） */
     const lab = new Int32Array(W * H).fill(-1); const comps = [];
     const seedOf = f => { const s = new Map(); const b = bbOf(f.poly); for (let y = Math.max(0, Y(b[1])); y <= Math.min(H - 1, Y(b[3])); y++) for (let x = Math.max(0, X(b[0])); x <= Math.min(W - 1, X(b[2])); x++) { const k = y * W + x; if (g[k] === 0 && pip(ox + (x + 0.5) * cs, oy + (y + 0.5) * cs, f.poly)) s.set(k, 1); } return [...s.keys()]; };

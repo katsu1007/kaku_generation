@@ -9,6 +9,9 @@
  * レイヤー名・案件名・区画の番号・座標・部屋名の種類では決めない（文字は「どの名前がどこにあるか」だけに使う）。
  * 返す物：{ faces, open, cut: { 元の区画の番号: { face, open, into: [分けた区画の番号] } } } */
 
+import { classify } from './reader2/text.js';
+import { liveOpen } from './openkeys.js';
+
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
 const pArea = P => Math.abs(sArea(P));
@@ -27,11 +30,23 @@ function simplify(P) {
   return Q;
 }
 
-/* 区画の中の、部屋名ごとの文字の位置 */
+/* 区画の中の、部屋名ごとの文字の位置。
+ * 読み取りの部品が並べた名前（「玄関ホール・廊下」）のほかに、部品が部屋名と見ない文字（「ラウンジ」「待合」など）も、
+ * 区画の中にあれば部屋名として見る（廊下とラウンジが1つの 48㎡ になっていた・2026-12-26）。
+ * 家具・注意書き・長い文は使わない。切るのは今まで通り、壁の線が開口の両側に続いている所だけ */
+const MORE_RE = /ラウンジ|待合|サロン|アルコーブ|ライブラリ|ギャラリー|ロビー|エントランス|売場|打合|商談|コーナー$/;
+/* 読み取りの部品が部屋名と見る文字（js/kaku-engine.html の ROOM_RE と同じ物）。この文字は部品が区画の名前に入れているので、ここでは足さない
+ * （名前に無い時は、人が名前を付け直した・まとめる時に外した、など理由がある） */
+const KNOWN_RE = /(厨房|調理場|洗い場|洗場|客席|客室|食堂|ホール|カウンター|パントリー|食品庫|冷蔵室|冷凍室|冷蔵庫|冷凍庫|プレハブ|仕込|下処理|ストック|バックヤード|ゴミ置|ごみ置|機械室|電気室|ロッカー|休憩|更衣|更衣室|休憩室|事務室|控室|通路|LDK|L・?D・?K|DK|LD|リビング|ダイニング|キッチン|台所|洋室|和室|寝室|主寝室|子供室|子ども室|書斎|納戸|WIC|W\.?I\.?C|ウォークイン|ｸﾛｰｾﾞｯﾄ|クローゼット|玄関|ホール|廊下|トイレ|便所|WC|洗面|脱衣|浴室|ユニットバス|居間|応接|事務所|店舗|倉庫|物入|押入|納戸|和洋室|個室|^K$)/i;
+const NOT_RE = /受付|カウンター|テーブル|デスク|ソファ|ベンチ|キャビネット|ワゴン|チェア|机|椅子|スツール|棚|箱|ブース|※|工事|撤去|新設|既存|扉|ドア|サッシ|手すり/;
+const isRoomText = t => { const n = norm(t); return n.length >= 2 && n.length <= 12 && !KNOWN_RE.test(n) && !NOT_RE.test(n) && !/[0-9]{3,}/.test(n) && (MORE_RE.test(n) || classify(n) === 'room'); };
 function namePoints(f, texts) {
   const parts = [...new Set(String(f.name || '').split('・').map(s => s.trim()).filter(Boolean))];
+  const inside = (texts || []).filter(t => t && f.poly && pip(+t.x, +t.y, f.poly));
+  const has = n => parts.some(p => norm(p).includes(n) || n.includes(norm(p)));
+  inside.forEach(t => { const n = norm(t.t); if (isRoomText(t.t) && !has(n)) parts.push(n); });
   if (parts.length < 2) return null;
-  const at = parts.map(nm => { const n = norm(nm); return { nm, pts: (texts || []).filter(t => t && n && norm(t.t).includes(n) && pip(+t.x, +t.y, f.poly)).map(t => [+t.x, +t.y]) }; }).filter(o => o.pts.length);
+  const at = parts.map(nm => { const n = norm(nm); return { nm, pts: inside.filter(t => n && norm(t.t).includes(n)).map(t => [+t.x, +t.y]) }; }).filter(o => o.pts.length);
   return at.length >= 2 ? at : null;
 }
 
@@ -94,7 +109,7 @@ function splitOne(poly, at, segs, depth) {
 export function splitByNames({ faces = [], open = {}, segs = [], texts = [], off = {} } = {}) {
   const res = { faces, open, cut: {} };
   let nextI = Math.max(-1, ...faces.map(f => +f.i || 0)) + 1, nextNo = Math.max(0, ...faces.map(f => +f.no || 0)) + 1;
-  const add = [], drop = new Set(), op = { ...(open || {}) };
+  const add = [], drop = new Set(), op = liveOpen(faces, open);
   for (const f of faces) {
     if (!f || !f.poly || f.poly.length < 4 || off[f.i] || f.roomClose) continue;
     const at = namePoints(f, texts); if (!at) continue;
@@ -120,10 +135,16 @@ export function splitByNames({ faces = [], open = {}, segs = [], texts = [], off
   return res;
 }
 
-/* ゾーン（部屋の候補の範囲・名前）に入っていた元の区画を、分けた区画に付け替える。ゾーンの名前と同じ名前の区画だけ。どれも合わなければ全部 */
-export function rezoneCut(zones = [], cut = {}, faces = []) {
-  const byI = new Map(faces.map(f => [f.i, f]));
-  return (zones || []).map(z => { const fs = z.faces || []; if (!fs.some(i => cut[i])) return z;
+/* ゾーン（部屋の候補の範囲・名前）に入っていた元の区画を、分けた区画に付け替える。ゾーンの名前と同じ名前の区画だけ。どれも合わなければ全部。
+ * 名前のある区画がどのゾーンにも入らなくなった時（「廊下」のゾーンから分けた「ラウンジ」など）は、その区画のゾーンを足す（足りないと、部屋の候補に出てこない。2026-12-26） */
+export function rezoneCut(zones = [], cut = {}, faces = [], newId = null) {
+  const byI = new Map(faces.map(f => [f.i, f])), had = new Set((zones || []).flatMap(z => z.faces || []));
+  const out = (zones || []).map(z => { const fs = z.faces || []; if (!fs.some(i => cut[i])) return z;
     const zn = norm(z.name);
     return { ...z, faces: [...new Set(fs.flatMap(i => { if (!cut[i]) return [i]; const into = cut[i].into, hit = into.filter(j => zn && String((byI.get(j) || {}).name || '').split('・').some(s => norm(s) === zn)); return hit.length ? hit : into; }))] }; });
+  const now = new Set(out.flatMap(z => z.faces || []));
+  Object.keys(cut).forEach(k => { const c = cut[k]; if (!had.has(+k) && !had.has(k)) return;
+    c.into.forEach(j => { const f = byI.get(j); if (!f || !f.name || now.has(j)) return;
+      out.push({ id: newId ? newId() : 'zcut' + j, fixed: false, name: String(f.name), faces: [j], area: Math.round(f.area * 10) / 10, x: f.cx, y: f.cy }); }); });
+  return out;
 }

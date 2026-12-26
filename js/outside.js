@@ -7,10 +7,17 @@
  * 名前・器具・ドア・部屋名の文字のある区画、200㎡ を超える区画、手で囲んだ区画は外にしない。
  * 壁を1本線で描く図面（2本線が3割未満）ではしない。
  * 返す物：外と見た区画の i の配列 */
+import { isRoomName } from './reader2/text.js';
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const cross = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b); return d1 * d2 <= 0 && d3 * d4 <= 0 && !(d1 === 0 && d2 === 0); };
 
 const perOf = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); return s || 1e9; };
+
+const STORE = /^(CL|WIC|SIC|PS|EPS|DS|MB|UB|収納|物入|押入|納戸|パントリー|クロ[ーｰ]?ゼット|キッチン|LDK|DK|浴槽|シャワー|テラス席|バルコニー)$/i;   // 収納・PS などの短い名前（細長い収納が外の帯に見えることがある・2026-12-26）
+const ROOMTX = /室|所|庫|ホール|廊下|便所|トイレ|WC|洗面|湯沸|給湯|倉|ロッカ|更衣|事務|会議|応接|休憩|ロビー|玄関|風除|階段/;
+const FIRM = /株式会社|有限会社|建築士|事業本部|登録|設計/;   // 表題欄の会社名（「一級建築士事務所」は部屋の名前ではない）
+const isStore = t => STORE.test(String(t.t || '').normalize('NFKC').replace(/\s+/g, '')), nameText = (texts, P) => (texts || []).some(t => t && (isStore(t) || (isRoomName(t.t) && !FIRM.test(String(t.t)))) && pip(t.x, t.y, P));
+const roomText = (texts, P) => (texts || []).some(t => t && (ROOMTX.test(String(t.t || '')) || isStore(t)) && pip(t.x, t.y, P));
 
 export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [], doors = [], regions = [], sheets = [], why = null } = {}) {
   const F = faces.filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
@@ -22,7 +29,13 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const a0 = f => (f.edgeFill && Number.isFinite(f.edgeFill.a0) ? f.edgeFill.a0 : f.area);
   const wrap = new Set(F.filter(f => a0(f) > 300 && F.filter(h => h !== f && h.area >= 10 && inBox(bb.get(h), bb.get(f))).length >= 3));
   const out = new Set();
-  if (!wrap.size) return hullOutside(F, bb, fixtures, doors, regions, sheets, why);
+  /* 図面の余白：線の広がりの辺の3つ以上にぴったり沿い（6cm 以内）、広がりの6割以上の広さで、5㎡ 以上の部屋のまわりを3方以上囲んでいる区画（小さい事務所の図：閉じていない廊下の字が余白の中にあり、余白が「廊下」270㎡ になっていた・2026-12-27）。名前があっても外 */
+  if (segs.length) { let e = [1e9, 1e9, -1e9, -1e9]; for (const q of segs) if (q) e = [Math.min(e[0], q[0], q[2]), Math.min(e[1], q[1], q[3]), Math.max(e[2], q[0], q[2]), Math.max(e[3], q[1], q[3])];
+    for (const f of F) { const b = bb.get(f); if (f.hand || f.area < 0.6 * (e[2] - e[0]) * (e[3] - e[1]) || [0, 1, 2, 3].filter(k => Math.abs(b[k] - e[k]) <= 0.06).length < 3) continue;
+      /* 部屋（5㎡ 以上）の四角の、上下左右 1.5m 以内の3方以上にこの区画がある＝部屋のまわりをぐるっと囲んでいる */
+      const round = h => { const c = bb.get(h), mx = (c[0] + c[2]) / 2, my = (c[1] + c[3]) / 2; return [[c[0], my, -1, 0], [c[2], my, 1, 0], [mx, c[1], 0, -1], [mx, c[3], 0, 1]].filter(([x, y, dx, dy]) => [0.2, 0.4, 0.7, 1, 1.5].some(o => pip(x + dx * o, y + dy * o, f.poly))).length >= 3; };
+      if (F.some(h => h !== f && h.area >= 5 && h.area < f.area / 2 && round(h))) { out.add(f); if (why) why.push({ i: f.i, area: Math.round(f.area * 100) / 100, page: 1 }); } } }
+  if (!wrap.size) return [...new Set([...[...out].map(f => f.i), ...hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts)])];
   /* 線の索引（1m のマス・線が通るマスだけ） */
   const g = new Map(), add = (x, y, k) => { const key = x * 100003 + y; let a = g.get(key); if (!a) g.set(key, a = []); if (a[a.length - 1] !== k) a.push(k); };
   segs.forEach((q, k) => { if (!q) return; const L = Math.hypot(q[2] - q[0], q[3] - q[1]), n = Math.max(1, Math.ceil(L / 0.1));
@@ -36,11 +49,10 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
     const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L, mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2;
     let hit = false; for (const d of [0.08, 0.12, 0.18, 0.25, 0.35]) { for (const sg of [1, -1]) { if (crossN([mx, my], [mx - uy * d * sg, my + ux * d * sg]) >= 1) { hit = true; break; } } if (hit) break; }
     if (hit) pl += L; }
-  if (!tl || pl < tl * 0.3) return [];
+  if (!tl || pl < tl * 0.3) return [...out].map(f => f.i);
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
   const fx = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const DR = (doors || []).filter(d => d && d.c);
-  const ROOMTX = /室|所|庫|ホール|廊下|便所|トイレ|WC|洗面|湯沸|給湯|倉|ロッカ|更衣|事務|会議|応接|休憩|ロビー|玄関|風除|階段/;
   /* 区画の索引（2m のマス） */
   const fg = new Map();
   F.forEach(f => { if (wrap.has(f)) return; const b = bb.get(f); for (let x = Math.floor(b[0] / 2); x <= Math.floor(b[2] / 2); x++) for (let y = Math.floor(b[1] / 2); y <= Math.floor(b[3] / 2); y++) { const k = x * 100003 + y; let a = fg.get(k); if (!a) fg.set(k, a = []); a.push(f); } });
@@ -59,7 +71,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
     if (wrap.has(f) || f.area > 200 || f.hand) continue;
     if (String(f.name || '').trim()) continue;
     if (fx.some(c => pip(c[0], c[1], f.poly)) || DR.some(d => pip(d.c[0], d.c[1], f.poly))) continue;
-    if ((texts || []).some(t => t && ROOMTX.test(String(t.t || '')) && pip(t.x, t.y, f.poly))) continue;
+    if (roomText(texts, f.poly)) continue;
     cand.push(f);
     const P = f.poly; let tot = 0, thin = 0;
     for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
@@ -114,7 +126,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
  * 器具・ドアの入っている区画を「建物の中の印」にして、互いに 1m 以内でつながる印の区画ごとに、その点を全部囲む凸の形（建物の外形のめやす）を作る。
  * 器具もドアも入っていない区画で、細い（幅 1.2m 以下）か小さい（2㎡ 以下）物のうち、中の点の7割以上がどの外形にも入らず、2割5分以上が図（シート）の中の外形を全部囲む四角からはみ出す物を外とする（表・表題欄の中の器具は印にしない。名前のある区画は幅 0.5m 以下の見出しの帯だけ）。
  * 印の区画が3つ未満の図面ではしない */
-function hullOutside(F, bb, fixtures, doors, regions, sheets, why) {
+function hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts = []) {
   const inR = (x, y) => (regions || []).some(r => r && r.box && (r.type === 'table' || r.type === 'title') && x >= r.box[0] && x <= r.box[2] && y >= r.box[1] && y <= r.box[3]);
   const pts = [];
   (fixtures || []).forEach(x => { if (x && x.b && x.t !== 'other') { const c = [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]; if (!inR(c[0], c[1])) pts.push(c); } });
@@ -145,7 +157,7 @@ function hullOutside(F, bb, fixtures, doors, regions, sheets, why) {
     /* 外の帯は細い（おおよその幅 1.2m 以下）か小さい（2㎡ 以下）。名前のある区画は細い帯（見出しの帯・幅 0.5m 以下）だけ */
     const w = 2 * f.area / perOf(f.poly);
     if (w > 1.2 && f.area > 2) continue;
-    if (String(f.name || '').trim() && w > 0.5) continue;
+    if (w > 0.5 && (String(f.name || '').trim() || nameText(texts, f.poly))) continue;   // 名前の候補に入らない字（CL＝クローゼット・英語の部屋名など）も見る（家の端の収納が「建物の外」になっていた・2026-12-27）
     const b = bb.get(f), st = Math.max(0.05, Math.sqrt((b[2] - b[0]) * (b[3] - b[1]) / 400));
     let n = 0, o = 0, beyond = 0;
     for (let x = b[0] + st / 2; x < b[2]; x += st) for (let y = b[1] + st / 2; y < b[3]; y += st) { if (!pip(x, y, f.poly)) continue; n++; if (!inH(x, y)) o++;
@@ -198,4 +210,27 @@ export function dimFaces({ faces = [], segs = [], texts = [] } = {}) {
     if (hit) out.push(f.i);
   }
   return out;
+}
+
+/* 部屋の無い所に取り残された小さい区画（4㎡ 以下・名前なし・器具なし・扉なし）の番号（2026-12-27）。どちらかに当たる物：
+ *   ・ひとりぼっち：まわり（35cm 先まで）に、ほかの部屋の区画がほとんど無い（1割2分まで）。バルコニーの寸法線の間・外壁と寸法線の間・EV の中の三角
+ *   ・ふたが線1本：まわりの4割以上が、線1本だけ（5〜45cm 外に平行な線が無い）で、その外 1m に何も無い。建物の外壁は2本線で描くので、線1本で外に面した所は部屋ではない（外の柱・寸法線の帯・戸袋の囲い）
+ * 壁を線1本で描く図面（4㎡ 以上の部屋の3割以上が、まわりの3割5分以上で線1本だけで外に面している）では、後の方は使わない。人が「元に戻す」で戻せる */
+export function loneFaces({ faces = [], segs = [], fixtures = [], open = {}, off = {} } = {}) {
+  const A0 = (faces || []).filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0 && !(off && off[f.i])).map(f => { const b = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }); return { f, b, P: f.poly }; });
+  const at = (c, x, y) => { if (x < c.b[0] || x > c.b[2] || y < c.b[1] || y > c.b[3]) return false; let r = false; const P = c.P; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
+  /* 図枠の内側・建物の外まわりの大きい区画（ほかの区画を8つ以上囲む）は、部屋と数えない */
+  const F = A0.filter(c => c.f.area < 60 || A0.filter(g => g !== c && g.f.area < c.f.area && g.f.area >= 0.5 && at(c, g.P[0][0], g.P[0][1]) && at(c, g.P[2][0], g.P[2][1])).length < 8); if (F.length < 3) return [];
+  const fx = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]), cand = c => c.f.area <= 4 && !c.f.hand && !String(c.f.name || '').trim() && !(open[c.f.i] || []).some(r => r && r.ty === 'd') && !fx.some(p => at(c, p[0], p[1]));
+  const C = new Set(F.filter(cand)); if (!C.size) return [];
+  const G = new Map(); (segs || []).forEach(s => { if (!s) return; const l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < 0.2) return; const n = Math.ceil(l / 0.5); let last; for (let t = 0; t <= n; t++) { const k = Math.floor(s[0] + (s[2] - s[0]) * t / n) * 100003 + Math.floor(s[1] + (s[3] - s[1]) * t / n); if (k === last) continue; last = k; let a = G.get(k); if (!a) G.set(k, a = new Set()); a.add(s); } });
+  const near = (x, y) => { const r = new Set(); for (let i = Math.floor(x - 0.5); i <= Math.floor(x + 0.5); i++) for (let j = Math.floor(y - 0.5); j <= Math.floor(y + 0.5); j++) (G.get(i * 100003 + j) || []).forEach(s => r.add(s)); return r; };
+  /* 辺を 10cm おきに見る：[まわりの長さ, 部屋に面した長さ, 線1本で外に面した長さ] */
+  const look = c => { let n = 0, room = 0, bare = 0; const R = [c.b[0] - 1.1, c.b[1] - 1.1, c.b[2] + 1.1, c.b[3] + 1.1], N = F.filter(g => g !== c && g.b[0] < R[2] && g.b[2] > R[0] && g.b[1] < R[3] && g.b[3] > R[1]);
+    c.P.forEach((a, i) => { const b = c.P[(i + 1) % c.P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.02) return; n += L; const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; let wx = -uy, wy = ux; if (at(c, (a[0] + b[0]) / 2 + wx * 0.01, (a[1] + b[1]) / 2 + wy * 0.01)) { wx = -wx; wy = -wy; } const q = Math.max(1, Math.round(L / 0.1));
+      for (let t = 0; t < q; t++) { const x = a[0] + ux * L * (t + 0.5) / q, y = a[1] + uy * L * (t + 0.5) / q; let d = 9; for (let o = 0.05; o <= 1.001 && d > 8; o += 0.05) if (N.some(g => (o <= 0.35 + 1e-6 && !C.has(g) || o > 0.05) && at(g, x + wx * o, y + wy * o) && (!C.has(g) || o > 0.35))) d = o; if (d <= 0.35 + 1e-6) room += L / q; if (d < 8 || L < 0.3) continue;
+        let wall = false; for (const s of near(x, y)) { const l = Math.hypot(s[2] - s[0], s[3] - s[1]), vx = (s[2] - s[0]) / l, vy = (s[3] - s[1]) / l; if (Math.abs(vx * ux + vy * uy) < 0.98) continue; const p = (x - s[0]) * vx + (y - s[1]) * vy; if (p < 0 || p > l) continue; const o = (s[0] + vx * p - x) * wx + (s[1] + vy * p - y) * wy; if (o > 0.05 && o < 0.45) { wall = true; break; } } if (!wall) bare += L / q; } });
+    return [n, room, bare]; };
+  const big = F.filter(c => !C.has(c) && c.f.area >= 4), thin = big.filter(c => { const [n, , b] = look(c); return b >= n * 0.35; }).length, one = big.length < 2 || thin >= big.length * 0.3;
+  return [...C].filter(c => { const [n, r, b] = look(c); return r <= n * 0.12 || (!one && b >= n * 0.4); }).map(c => c.f.i);
 }

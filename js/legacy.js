@@ -7,6 +7,7 @@ import { stitchTexts } from './textstitch.js';
 import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
 import { autoLines } from './reader2/autolines.js';
 import { rebuildBooths } from './boothlines.js';
+import { unitFactor, entPoints, scaleEnts } from './unitfit.js';
 
 /* 区画の線で囲んだ器具（便所のブースなど）を、囲みの線を外して見分け直す（裏で動かす読み取りの中だけで包む。前のKAKUのファイルは変えない） */
 function wrapBuild(W) {
@@ -15,6 +16,16 @@ function wrapBuild(W) {
     W.__kxBuild = (ents, P, fac, roles) => { const first = W.__kxBuild0(ents, P, fac, roles); try { return rebuildBooths(ents, P && P.faces, first, e => W.__kxBuild0(e, P, fac, roles)); } catch (e) { console.warn('器具の見分け直しに失敗', e); return first; } };
     W.eval('KF_build=window.__kxBuild');
   } catch (e) { console.warn('器具の見分け直しを用意できませんでした', e); }
+}
+
+/* 図面に書いてある単位が実際と違う時、器具・扉の線の大きさを区画の線に合わせる（js/unitfit.js。裏で動かす読み取りの中だけで包む） */
+function wrapUnits(W) {
+  try {
+    W.__kxUnits0 = W.eval('KE_scaleUnits');
+    W.__kxUnits = R => { const f = W.__kxUnits0(R); try { const P = W.eval('typeof KAKU_plan!=="undefined"&&KAKU_plan'); if (!P || !P.segs || !P.segs.length || !R || !R.ents) return f;
+      const rot = W.KF_angle ? W.KF_angle(P) : 0, k = unitFactor(P.segs, entPoints(R.ents), rot ? q => W.KF_L(q, rot) : null); if (k === 1) return f; scaleEnts(R.ents, k); return f * k; } catch (e) { console.warn('単位を合わせられませんでした', e); return f; } };
+    W.eval('KE_scaleUnits=window.__kxUnits');
+  } catch (e) { console.warn('単位を合わせる用意ができませんでした', e); }
 }
 
 let readerPromise = null;
@@ -32,7 +43,7 @@ export function getReader() {
         const W = f.contentWindow;
         const ef = W && W.document && W.document.getElementById('engineFrame');
         /* 部品が最後まで開いてから使う（遅い端末では、途中で始めると後ろの方の部品がまだ無い） */
-        if (ef && ef.contentWindow && ef.contentWindow.KakuEngine && typeof W.runDrawingImport === 'function' && W.document.readyState !== 'loading' && W.eval('typeof KF_build') === 'function') { clearInterval(t); wrapBuild(W); resolve(W); return; }
+        if (ef && ef.contentWindow && ef.contentWindow.KakuEngine && typeof W.runDrawingImport === 'function' && W.document.readyState !== 'loading' && W.eval('typeof KF_build') === 'function') { clearInterval(t); wrapBuild(W); wrapUnits(W); resolve(W); return; }
       } catch (e) { clearInterval(t); readerPromise = null; reject(new Error('器具の読み取りの部品を開けませんでした：' + e.message)); return; }
       if (++n > 300) { clearInterval(t); readerPromise = null; reject(new Error('器具の読み取りの部品が起動しませんでした')); }
     }, 100);
@@ -78,9 +89,9 @@ export async function readWithFixtures(file, opt = {}) {
     if (opt.autoLines !== false) { try {
       const E = W.document.getElementById('engineFrame').contentWindow;
       const raw = JSON.parse(E.eval(`(()=>{const M=rgM(),ix=new Map(RG.groups.map((g,i)=>[g.key,i])),q=v=>Math.round(v*1000)/1000;
-        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]})})})()`));
+        return JSON.stringify({groups:RG.groups.map(g=>({layer:g.layer,key:g.key,on:!!g.on})),texts:(RG.texts||[]).slice(0,4000).map(t=>({t:String(t.t||''),x:q(t.x*M),y:q(t.y*M)})),segs:RG.segs.map(s=>{const i=ix.get(gkey(s));return [q(s[1]*M),q(s[2]*M),q(s[3]*M),q(s[4]*M),i==null?-1:i]})})})()`));
       const a = autoLines(raw), K = new Set((LO && LO.keys) || []), on = a.on.filter(gi => !K.has(raw.groups[gi].key));
-      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, walls: on.map(gi => raw.groups[gi].layer) } };
+      if (a.off.length || on.length) AUTO = { off: a.off, on: on.map(gi => raw.groups[gi].key), info: { frame: a.frame, grid: a.grid, rings: a.rings, marks: a.marks, walls: on.map(gi => raw.groups[gi].layer) } };
     } catch (e) { console.warn('線を整えられませんでした', e); AUTO = null; } }
     if (AUTO || (LO && ((LO.keys || []).length || (LO.segs || []).length || (LO.use || []).length))) { try {
       await step(LO ? '外した線を除いて、区画を探し直しています' : '図面の枠・通り芯を除いて、区画を探しています');
@@ -94,12 +105,12 @@ export async function readWithFixtures(file, opt = {}) {
     await step('器具・ドア・開口を調べています');
     const R = G(`(()=>{const P=KAKU_plan,F=KAKU_fix,q=v=>Math.round(v*1000)/1000;
       const plan={segs:P.segs.map(s=>s.map(q)),dsegs:(P.dsegs||[]).map(s=>s.map(q)),gsegs:(P.gsegs||[]).map(s=>s.map(q)),
-        faces:P.faces.map(f=>({i:f.i,name:f.name||'',area:f.area,peri:f.peri,ch:f.ch||0,poly:f.poly.map(p=>[q(p[0]),q(p[1])])})),titles:(P.titles||[]).slice(0,40),unitEst:P.unitEst||null,defCH:+P.defCH||0};
+        faces:P.faces.map(f=>({i:f.i,name:f.name||'',area:f.area,peri:f.peri,ch:f.ch||0,poly:f.poly.map(p=>[q(p[0]),q(p[1])]),...(f.ps&&f.ps.length?{ps:f.ps}:{})})),titles:(P.titles||[]).slice(0,40),unitEst:P.unitEst||null,defCH:+P.defCH||0};
       let fixtures=[],open={};
       if(F&&F.fx){fixtures=F.fx.map(x=>{let o=null;try{o=KF_OUT[x.t]?KF_outPt(x):null}catch(e){}return{t:x.t,b:KF_gbox(x.b).map(q),back:KF_gback(x.back)||'',out:o?o.map(q):null}});
         const O=(typeof KX_openScan==='function'&&KX_openScan())||{};
         Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))})}
-      return JSON.stringify({plan,fixtures,open,doors:F&&F.doors?F.doors.length:0,doorList:(F&&F.doors||[]).filter(d=>d&&d.c).map(d=>({c:d.c.map(q),m:(d.m||d.c).map(q),r:+d.r||0.8})),fixG:F&&F.g||'',fixGd:F&&F.gd||''})})()`);
+      return JSON.stringify({plan,fixtures,open,doors:F&&F.doors?F.doors.length:0,doorList:(F&&F.doors||[]).filter(d=>d&&d.c).map(d=>({c:KF_G(d.c).map(q),m:KF_G(d.m||d.c).map(q),r:+d.r||0.8})),fixG:F&&F.g||'',fixGd:F&&F.gd||''})})()`);
     const out = JSON.parse(R);
     if (AUTO) out.autoLines = AUTO.info;
     /* 画面に出す線：読み取りの部品は線が9,000本を超えると「何本かおきに1本」に間引いて渡してくる（壁が途切れて見える・タップできない）。
@@ -193,8 +204,8 @@ export async function readWithFixtures(file, opt = {}) {
           const s=st[e.ly||'']||(st[e.ly||'']={t:0,l:0,n:0});
           for(let k=1;k<m.length;k++){const d=Math.hypot(m[k][0]-m[k-1][0],m[k][1]-m[k-1][1]);s.t+=d;if(d>=1.2&&!cv){s.l+=d;s.n++}}
           /* ドア円弧のペア化（js/doorpair.js）の材料：読み取りのドア検出（半径0.45〜1.25）より
-           * 広い範囲の円弧を、中心・半径・端点（m）で集める。使うのはペア化だけで、救済には影響しない */
-          if(e.k==='arc'){const rr=e.r*fac,sww=Math.abs(e.sweep||0);if(rr>=.30&&rr<=1.45&&sww>=65&&sww<=115&&!KF_SKIP.test(e.ly||'')&&e.c&&m.length>=2)doorArcs.push({c:[q3(e.c[0]*fac),q3(e.c[1]*fac)],r:q3(rr),a:[q3(m[0][0]),q3(m[0][1])],b:[q3(m[m.length-1][0]),q3(m[m.length-1][1])]})}
+           * 広い範囲の円弧を、中心・半径・端点（m。傾いた図面では元の向きに戻す）で集める。使うのはペア化だけで、救済には影響しない */
+          if(e.k==='arc'){const rr=e.r*fac,sww=Math.abs(e.sweep||0);if(rr>=.30&&rr<=1.45&&sww>=65&&sww<=115&&!KF_SKIP.test(e.ly||'')&&e.c&&m.length>=2)doorArcs.push({c:KF_G([e.c[0]*fac,e.c[1]*fac],rot).map(q3),r:q3(rr),a:KF_G(m[0],rot).map(q3),b:KF_G(m[m.length-1],rot).map(q3)})}
           L.push(e)});
         window.__kxDoorArcs=JSON.stringify(doorArcs);
         const FURN=/家具|什器|備品|データ|デスク|FURN|DATA/i;
@@ -338,14 +349,15 @@ export const FIX_WORDS = { toilet: ['便器', 'トイレ'], urinal: ['小便器'
  * 部屋の中の境目（となりの区画も同じ部屋）は数えない。ドアは幅×高さ（2.0m、天井が低い時は天井高−5cm）、扉の無い開口は幅×天井高 */
 /* 扉の無い開口（ty 'g'）は 0.6m 以上だけを開口とする（kaku_generation・2026-11-24。前のKAKUの開口探しは 30cm から拾うので、
  * 机・椅子の間・ドアの枠の横の壁の中・窓まわりのすき間まで開口になって、壁の㎡が少なく出ていた。読み込む時の open にも同じ決まり） */
-export function roomOpenRuns(faceIds, plan, open) {
+/* edge：渡すと、部屋のふちに無い開口（床の中に入った物）を外す */
+export function roomOpenRuns(faceIds, plan, open, edge = null) {
   const pip = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const out = [];
   faceIds.forEach(i => (open[i] || []).forEach(run => {
     if (run.ty === 'g' && run.len < 0.6) return;   /* 0.6m 未満の扉の無い開口は人が通れない＝机・椅子の間・壁の中・窓まわりのすき間（前に読み込んだ図面の分もここで外す） */
     const mx = (run.a[0] + run.b[0]) / 2, my = (run.a[1] + run.b[1]) / 2;
     const inner = [0.1, 0.2, 0.35].some(o => { const x = mx + run.n[0] * o, y = my + run.n[1] * o; return faceIds.some(j => { if (j === i) return false; const f = plan.faces.find(z => z.i === j); return f && pip(x, y, f.poly); }); });
-    if (!inner) out.push({ ty: run.ty, len: run.len });
+    if (!inner && (!edge || edge(run))) out.push({ ty: run.ty, len: run.len });
   }));
   return out;
 }

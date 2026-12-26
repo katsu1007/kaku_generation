@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stitchTexts, normalizeStitchText } from '../js/textstitch.js';
+import { joinTexts } from '../js/reader2/text.js';
 
 /* 1文字ずつ等間隔に並べる（実図面の描かれ方） */
 const row = (s, x0 = 0, y = 0, pitch = 0.35) => [...s].map((c, i) => ({ t: c, x: x0 + i * pitch, y }));
@@ -108,4 +109,13 @@ test('正規化：全角の英数字は半角に、\\U+XXXX は元の字に戻�
   assert.equal(normalizeStitchText('\\U+4F1A'), '会');
   const r = stitchTexts(row('会議室Ａ', 0, 0));
   assert.equal(stitched(r)[0].t, '会議室A');
+});
+
+test('2文字の言葉が縦に並んだ物（「WC」の下の「洗面」・仕上げの「天井」「巾木」）は、別々の札のまま。1文字ずつの縦書きは今まで通りつなぐ', () => {
+  const T = a => stitchTexts(a).texts.map(t => t.t), J = a => joinTexts(a).texts.map(t => t.t).sort();
+  const wc = [{ t: 'WC', x: 1.8, y: 5.45 }, { t: '洗面', x: 1.8, y: 4.35 }], fin = ['天井', '巾木', '鉄扉'].map((t, k) => ({ t, x: 3, y: 5 - k * 0.6 }));
+  assert.deepEqual(T(wc), ['WC', '洗面']); assert.deepEqual(J(wc), ['WC', '洗面']);
+  assert.deepEqual(T(fin), ['天井', '巾木', '鉄扉']); assert.equal(J(fin).length, 3);
+  assert.deepEqual(T([{ t: '便所', x: 0, y: 0 }, { t: '洗面', x: 0.9, y: 0 }]), ['便所', '洗面'], '横に並んだ部屋の名前どうし');
+  assert.deepEqual(T([...'更衣室'].map((t, k) => ({ t, x: 0, y: 5 - k * 0.5 }))), ['更衣室']);
 });

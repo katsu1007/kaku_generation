@@ -679,3 +679,12 @@ button { border-radius: 0; }
   .brand { padding: 0 4px 12px; text-align: center; } .brand b { font-size: 15px; letter-spacing: .02em; } .nav { padding: 11px 4px; }
   .top .word { display: none; } .hm { grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; } .nextbar { bottom: 0; }
 }
+/* スマホ：確認の行とシンボルの判定の行は、字が1文字ずつ縦に潰れないように、ボタンを下の段に送り、行の中の字も折り返す（2026-12-27） */
+@media (max-width: 700px) {
+  .row > .btn[data-rv-act="zoom"] { flex: 1 1 100% !important; min-width: 0; white-space: normal; height: auto; }
+  .btn[data-rv-act="zoom"] > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  #dwgSym .btn[data-sym] { flex-wrap: wrap; row-gap: 2px; padding-top: 8px; padding-bottom: 8px; }
+}
+/* 幅の狭い端末（iPhone SE など）：上の帯のボタンが画面の外へ出ないように、すき間を詰める（2026-12-27） */
+@media (max-width: 385px) { .top { gap: 4px; padding-left: 12px; padding-right: 12px; } }
+@media (max-width: 335px) { .top .word { display: none; } }

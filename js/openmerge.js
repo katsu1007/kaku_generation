@@ -7,8 +7,13 @@
  * 広い所の中に浮いた 3㎡ 以下の切れ端は、まわりの6割以上が線の無い境目ならまとめる。
  * まとめない：線の無い境目が 2m 未満・境目の半分未満（浮いた切れ端は除く）、ドアの円弧のそば、違う部屋名、どちらにも便器（ブース）、
  * 階段（名前・文字）、広すぎる所（1つ 200㎡ 超・まとめて 500㎡ 超）、ほかの区画をいくつも囲む区画（図枠の内側）、手で囲んだ区画。
+ * くびれの無い境目（2026-12-26）：線の無い境目が 2m 未満でも、境目のほぼ全部（8割以上）に線が無く、境目の両側で部屋の幅が
+ * 境目の長さとほぼ同じ（25cm・50cm 入った所で ±15%）なら、出入口ではなく、廊下などの途中を見えない線が横切っただけなのでまとめる
+ * （斜めの図面で、向かい合わない扉の枠どうしが結ばれて、廊下が2つに割れていた）。出入口は、どちらかの側で必ず幅が広がる。
+ * 境目そのものが扉の所・名前が違う・両方に便器・階段は、ほかと同じくまとめない。
  * まとめた形は、区画をマスに塗って間のすき間（30cm まで）を埋め、外まわりをなぞって作る。広さは区画の合計。
  * 元の区画は split に覚えるので「細かい区画に分ける」で戻せる */
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const polyA = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(s) / 2; };
@@ -98,18 +103,23 @@ export function traceCells(on, W, H, x0, y0, cs, rings = false, bb = null) {
 const ctrOf = P => { let x = 0, y = 0; P.forEach(q => { x += q[0]; y += q[1]; }); return { cx: Math.round(x / P.length * 1000) / 1000, cy: Math.round(y / P.length * 1000) / 1000 }; };
 const nextNo = (...L) => Math.max(0, ...L.flat().map(f => +(f && f.no) || 0)) + 1;
 
-export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null }) {
+export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null, dims = [], late = false, skip = null }) {
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
   const inP = f => { const b = bb.get(f); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
   const wrapsN = g => { let k = 0; const b = bb.get(g); for (const f of F) { if (f === g || f.area >= g.area) continue; const q = f.poly[0]; if (q[0] < b[0] || q[0] > b[2] || q[1] < b[1] || q[1] > b[3]) continue; const c = inP(f); if (pip(c[0], c[1], g.poly) && ++k >= 2) return true; } return false; };
-  const crosses = segIndex(segs);
+  const crosses = segIndex(segs), onDim = dims.length ? segIndex(dims) : null;   // dims：segs から抜いた、部屋の中を通る寸法線（js/dimline.js の innerDimSegs）
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
   const DR = (doors || []).filter(d => d && d.c && +d.r > 0);
-  const nearDoor = (x, y) => DR.some(d => Math.hypot(x - d.c[0], y - d.c[1]) <= +d.r + 0.25);
-  const bad = new Set(F.filter(f => f.hand || wrapsN(f) || /階段/.test(String(f.name || '')) || stairTx.some(t => pip(t.x, t.y, f.poly))));
+  /* 扉のそば：閉じた時の扉の線（吊り元から弧の両端へ）から 30cm 以内か、開く範囲（4分の1の円＋25cm）の中。扉の近くでも、その外の床はふつうに見る
+     （両開きの扉の真ん中から部屋の中へのびる境目が、丸ごと「扉のそば」になっていた・2026-12-27）。弧の真ん中（m）が分からない扉は、今まで通り吊り元から幅＋25cm */
+  const DV = DR.map(d => { if (!d.m) return null; const a = Math.atan2(d.m[1] - d.c[1], d.m[0] - d.c[0]); return [a - Math.PI / 4, a + Math.PI / 4].map(t => [Math.cos(t), Math.sin(t)]); });
+  const nearDoor = (x, y) => DR.some((d, i) => { const px = x - d.c[0], py = y - d.c[1], r = +d.r, h = Math.hypot(px, py); if (h > r + 0.31) return false; const V = DV[i]; if (!V) return h <= r + 0.25;
+    if (h <= r + 0.25 && V[0][0] * py - V[0][1] * px >= 0 && V[1][0] * py - V[1][1] * px <= 0) return true;
+    return V.some(([ux, uy]) => { const t = Math.max(0, Math.min(r, px * ux + py * uy)); return Math.hypot(px - t * ux, py - t * uy) <= 0.3; }); });
+  const bad = new Set(F.filter(f => f.hand || (skip && skip.has(f.i)) || wrapsN(f) || /階段/.test(String(f.name || '')) || stairTx.some(t => (f.area <= 25 || /階段/.test(String(t.t))) && pip(t.x, t.y, f.poly))));   // 25㎡ を超える部屋の「UP」は、部屋から階段へ上がる矢印（部屋そのものは階段ではない）
   const pair = new Map(), pk = (a, b) => a.i < b.i ? a.i + '|' + b.i : b.i + '|' + a.i;
   const step = 0.2;
   for (const f of F) { if (bad.has(f)) continue;
@@ -120,19 +130,20 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
       for (let s = 0; s < k; s++) { const t = (s + 0.5) / k, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
         let hitE = null, hitOpen = false; const w = L / k;
         for (const o of [0.06, 0.12, 0.2, 0.3]) { const qx = x + nx * o, qy = y + ny * o, g = faceAt(qx, qy, f); if (!g) continue; if (bad.has(g)) break;
-          const key = pk(f, g); let e = pair.get(key); if (!e) pair.set(key, e = { a: f.i < g.i ? f : g, b: f.i < g.i ? g : f, s: [0, 0], o: [0, 0], run: [0, 0], best: [0, 0] });
+          const key = pk(f, g); let e = pair.get(key); if (!e) pair.set(key, e = { a: f.i < g.i ? f : g, b: f.i < g.i ? g : f, s: [0, 0], o: [0, 0], d: [0, 0], run: [0, 0], best: [0, 0] });
           const side = f === e.a ? 0 : 1; e.s[side] += w; hitE = e;
-          if (!crosses([x - nx * 0.02, y - ny * 0.02], [qx + nx * 0.02, qy + ny * 0.02]) && !nearDoor(x, y)) { e.o[side] += w; hitOpen = true; } break; }
+          if (!crosses([x - nx * 0.02, y - ny * 0.02], [qx + nx * 0.02, qy + ny * 0.02])) { (e.pts || (e.pts = [])).push([x, y, w, side]); if (!nearDoor(x, y)) { e.o[side] += w; hitOpen = true; if (onDim && onDim([x - nx * 0.02, y - ny * 0.02], [qx + nx * 0.02, qy + ny * 0.02])) e.d[side] += w; } } break; }
         /* 線の無い境目が続く長さ（途中に線・ほかの区画が入ると切る） */
         cur.forEach(e => { const side = f === e.a ? 0 : 1; if (e === hitE && hitOpen) { e.run[side] += w; e.best[side] = Math.max(e.best[side], e.run[side]); } else e.run[side] = 0; });
         if (hitE && hitOpen) cur.add(hitE); } } }
   /* まとめる組を決める */
   const parent = new Map(F.map(f => [f, f])), find = f => { while (parent.get(f) !== f) f = parent.get(f); return f; };
   const nameOf = f => String(f.name || '').trim(), hasWc = f => toilets.some(c => pip(c[0], c[1], f.poly));
+  const fxC = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]), hasFx = f => fxC.some(c => pip(c[0], c[1], f.poly));
   const groupInfo = new Map(F.map(f => [f, { names: new Set(nameOf(f) ? [nameOf(f)] : []), wc: hasWc(f) }]));
   const groups0 = r => F.filter(f => find(f) === r);
   /* 組ごとに、両方から見た長さの長い方を使う（大きい区画の形は穴を持たないので、中に浮いた切れ端は切れ端の側からしか見えない） */
-  const cand = [...pair.values()].map(e => ({ ...e, sh: Math.max(...e.s), op: Math.max(...e.o), cont: Math.max(...e.best) })).sort((p, q) => q.op - p.op);
+  const cand = [...pair.values()].map(e => ({ ...e, o2: [0, 1].map(k => (e.pts || []).reduce((t, q) => t + (q[3] === k ? q[2] : 0), 0)), sh: Math.max(...e.s), op: Math.max(...e.o), dm: Math.max(...e.d), cont: Math.max(...e.best) })).sort((p, q) => q.op - p.op);
   /* 2つの区画の間にドア（開口の一覧の扉）がある時は、部屋と部屋の出入口なのでまとめない */
   const edgeDist = (x, y, P) => { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], LL = dx * dx + dy * dy; let t = LL ? ((x - a[0]) * dx + (y - a[1]) * dy) / LL : 0; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } return m; };
   const doorBetween = (f, g) => [[f, g], [g, f]].some(([p, q]) => (open[String(p.i)] || []).some(r => r && r.ty === 'd' && Array.isArray(r.a) && Array.isArray(r.b) && edgeDist((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, q.poly) <= 0.35));
@@ -144,17 +155,39 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
     const s1 = [mx + nx * 0.3, my + ny * 0.3], s2 = [mx - nx * 0.3, my - ny * 0.3];
     return (pip(s1[0], s1[1], f.poly) && pip(s2[0], s2[1], g.poly)) || (pip(s1[0], s1[1], g.poly) && pip(s2[0], s2[1], f.poly));
   }));
+  /* 形 P を、点 (x, y) を通る向き (ux, uy) の線で切った時の、その点を含む所の長さ。点が形の外なら 0 */
+  const widthAt = (P, x, y, ux, uy) => { const ts = [];
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], da = (a[0] - x) * uy - (a[1] - y) * ux, db = (b[0] - x) * uy - (b[1] - y) * ux; if ((da > 0) === (db > 0)) continue;
+      const t = da / (da - db), px = a[0] + (b[0] - a[0]) * t - x, py = a[1] + (b[1] - a[1]) * t - y; ts.push(px * ux + py * uy); }
+    ts.sort((p, q) => p - q); for (let k = 0; k + 1 < ts.length; k += 2) if (ts[k] <= 0 && ts[k + 1] >= 0) return ts[k + 1] - ts[k]; return 0; };
+  /* くびれの無い境目か（上の説明） */
+  const noNeck = e => {
+    const side = e.o2[0] >= e.o2[1] ? 0 : 1, Q = (e.pts || []).filter(q => q[3] === side); if (Q.length < 3) return false;
+    let p0 = null, p1 = null, dm = 0; Q.forEach((p, i) => Q.forEach((q, j) => { if (j <= i) return; const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > dm) { dm = d; p0 = p; p1 = q; } }));
+    if (!p0) return false; const ux = (p1[0] - p0[0]) / dm, uy = (p1[1] - p0[1]) / dm, L = dm + (p0[2] + p1[2]) / 2;
+    /* 境目はまっすぐな1本（ガタガタ・折れた境目は見ない） */
+    if (L < 0.6 || L > 3 || e.o2[side] < e.s[side] * 0.8 || Q.some(q => Math.abs((q[0] - p0[0]) * uy - (q[1] - p0[1]) * ux) > 0.12) || e.o2[side] > L * 1.15) return false;
+    const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, nx = -uy, ny = ux, fits = v => v >= L * 0.85 && v <= L * 1.15 + 0.04;
+    const sg = pip(mx + nx * 0.2, my + ny * 0.2, e.a.poly) ? 1 : -1;
+    return [[e.a, sg], [e.b, -sg]].every(([f, g]) => fits(widthAt(f.poly, mx + nx * g * 0.25, my + ny * g * 0.25, ux, uy)) && fits(widthAt(f.poly, mx + nx * g * 0.5, my + ny * g * 0.5, ux, uy)));
+  };
   for (const e of cand) {
     /* only：この番号の区画が入る組だけを見る（後から足した区画をまとめ直す時） */
-    if (only && !only.has(e.a.i) && !only.has(e.b.i)) continue;
+    const isNew = !only || only.has(e.a.i) || only.has(e.b.i);
+    if (!isNew && !late) continue;
     const r = Math.round(e.op * 10) / 10, rr = e.sh ? Math.round(e.op / e.sh * 100) : 0;
     /* 広い所の中に浮いた小さい切れ端（3㎡ 以下）は、まわりの6割以上が線の無い境目ならまとめる */
     const sm = e.a.area <= e.b.area ? e.a : e.b, smPeri = +sm.peri || sm.poly.reduce((t, q, k, P) => t + Math.hypot(q[0] - P[(k + 1) % P.length][0], q[1] - P[(k + 1) % P.length][1]), 0);
     const island = sm.area <= 3 && smPeri > 0 && e.op >= smPeri * 0.6;
     /* 足した区画と、5㎡ 以下の切れ端（崩れて境目がうまく測れない）の組は、線の無い境目 1m 以上・境目の3割以上でまとめる */
-    const loose = only && e.op >= 1.0 && e.op >= e.sh * 0.3 && [e.a, e.b].some(f => !only.has(f.i) && f.area <= 5);
-    if (!island && !loose && (e.op < minOpen || e.op < e.sh * minShare || e.cont < minRun)) { if (why && e.op >= 0.5) why.push({ a: e.a.i, b: e.b.i, r: 'short ' + r + 'm ' + rr + '%' }); continue; }
-    if (only ? doorAcross(e.a, e.b) : doorBetween(e.a, e.b)) { if (why) why.push({ a: e.a.i, b: e.b.i, r: 'door' }); continue; }
+    const loose = only && isNew && e.op >= 1.0 && e.op >= e.sh * 0.3 && [e.a, e.b].some(f => !only.has(f.i) && f.area <= 5);
+    /* 境目が、部屋の中を通る寸法線だけの所（80cm 以上・境目の6割以上が線の無い所で、その6割以上が寸法線の上。2026-12-27） */
+    const byDim = e.dm >= 0.8 && e.op >= e.sh * 0.6 && e.dm >= e.op * 0.6;
+    const flat = !island && !loose && (byDim || noNeck(e));
+    if (!island && !loose && !flat && (e.op < minOpen || e.op < e.sh * minShare || e.cont < minRun)) { if (why && e.op >= 0.5) why.push({ a: e.a.i, b: e.b.i, r: 'short ' + r + 'm ' + rr + '%' }); continue; }
+    /* late：区画の横のすき間を足し終わった後のまとめ直し。前にすき間があって境目を測れなかった組（扉の枠の所で切れた廊下など）だけを、くびれの無い境目の決まりでまとめる。どちらかに器具がある組（便所どうし）は触らない（2026-12-27） */
+    if (!isNew && (!flat || hasFx(e.a) || hasFx(e.b))) continue;
+    if (only || flat ? doorAcross(e.a, e.b) : doorBetween(e.a, e.b)) { if (why) why.push({ a: e.a.i, b: e.b.i, r: 'door' }); continue; }
     const A = find(e.a), B = find(e.b); if (A === B) continue;
     const ga = groupInfo.get(A), gb = groupInfo.get(B);
     const names = new Set([...ga.names, ...gb.names]);
@@ -173,7 +206,7 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
     return g.poly.every((p, k, P) => { const q = P[(k + 1) % P.length]; return Math.abs(q[0] - p[0]) < 0.02 || Math.abs(q[1] - p[1]) < 0.02; }); };
   const linesInside = g => { const b = bb.get(g); let n = 0; for (const q of segs || []) { if (!q) continue; const mx = (q[0] + q[2]) / 2, my = (q[1] + q[3]) / 2; if (mx < b[0] || mx > b[2] || my < b[1] || my > b[3]) continue; if (pip(mx, my, g.poly) && pip(q[0], q[1], g.poly) && pip(q[2], q[3], g.poly) && ++n >= 2) return true; } return false; };
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   for (const mem of groups.values()) { if (mem.length < 2) continue;
     const poly = polyUnion(mem.map(f => f.poly)); if (!poly || poly.length < 3) continue;
     /* まとめた形の中に浮いた小さい切れ端（机・椅子の間。1.5㎡ 以下・名前も便器も無い・中に線が無い・柱のような四角でない）も入れる */

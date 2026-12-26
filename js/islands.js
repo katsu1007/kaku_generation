@@ -11,6 +11,7 @@
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const polyArea = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(s / 2); };
 import { polyUnion } from './openmerge.js';
+import { liveOpen } from './openkeys.js';
 const ctr = f => Number.isFinite(f.cx) ? [f.cx, f.cy] : [f.poly.reduce((t, q) => t + q[0], 0) / f.poly.length, f.poly.reduce((t, q) => t + q[1], 0) / f.poly.length];
 
 export function absorbIslands({ faces = [], open = {}, fixtures = [], maxCell = 4, why = null } = {}) {
@@ -19,7 +20,7 @@ export function absorbIslands({ faces = [], open = {}, fixtures = [], maxCell = 
   const hasDoor = f => (open[String(f.i)] || []).some(r => r && r.ty === 'd');
   const bbOf = f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return a; };
   const bb = new Map(F.map(f => [f, bbOf(f)]));
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   let next = Math.max(0, ...F.map(f => f.i)) + 1;
   for (const W of [...F].sort((a, b) => b.area - a.area)) {
     if (taken.has(W) || W.hand || W.area < 20 || W.area > 600) continue;

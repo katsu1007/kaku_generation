@@ -66,7 +66,10 @@ test('形を線に沿わせる：斜めの壁・補足区画・手で囲んだ�
   const tri = [[0.05, 0.03], [3.93, 0.03], [2, 2.9]];
   const f = [{ i: 0, area: 5.6, poly: [...tri, [0.04, 0.02]] }, { i: 1, area: 12, supp: true, poly: sq(0.03, 0.03, 3.97, 2.97) }, { i: 2, area: 12, hand: true, poly: sq(0.03, 0.03, 3.97, 2.97) }];
   const r = snapFaces(f, [...segs, ...box(0, 0, 4, 3)]);
-  assert.equal(r.n, 0);
+  assert.deepEqual([r.faces[1].poly, r.faces[2].poly], [f[1].poly, f[2].poly], '補足区画・手で囲んだ区画');
+  /* 斜めの壁の辺は斜めのまま（四角にしない）。横の辺だけ壁の線に沿う（2026-12-27） */
+  const Q = r.faces[0].poly, ar = P => Math.abs(P.reduce((t, p, i) => { const q = P[(i + 1) % P.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; assert.equal(Q.filter((p, i) => { const q = Q[(i + 1) % Q.length]; return Math.abs(p[0] - q[0]) > 1 && Math.abs(p[1] - q[1]) > 1; }).length, 2);
+  assert.ok(Math.abs(ar(Q) - 6) < 0.35, String(ar(Q))); assert.ok(Q.some(p => p[1] === 0));
 });
 
 test('形を線に沿わせる：建具の枠のすき間（幅 4cm 以上・深さ 30cm 以上）は残す', () => {
@@ -104,4 +107,35 @@ test('短い開口がいくつも並ぶ境目（続いた所が 1.2m 未満）�
 
 test('polyUnion：角だけで接する形は1つにしない', () => {
   assert.equal(polyUnion([sq(0, 0, 2, 2), sq(2.5, 2.5, 4, 4)], 0.1), null);
+});
+
+test('境目が部屋の中の寸法線だけの所はまとめる（机にはさまれて、線の無い所が境目の一部でも）。寸法線でなければまとめない', () => {
+  const faces = [{ i: 0, area: 7.2, poly: sq(0, 0, 3.98, 1.8) }, { i: 1, area: 7.2, poly: sq(4.02, 0, 8, 1.8) }], seg = [4, 0, 4, 1.8], B = box(-0.05, -0.05, 8.05, 1.85);
+  assert.equal(mergeOpen({ faces, segs: [...B, seg] }).merged.length, 0);
+  assert.equal(mergeOpen({ faces, segs: B, dims: [seg] }).merged.length, 1);
+});
+
+test('late：後からのまとめ直しは、くびれの無い境目で、どちらにも器具が無い組だけ。skip の区画は触らない', () => {
+  const faces = [{ i: 0, area: 7.9, poly: sq(0, 0, 3.98, 2) }, { i: 1, area: 7.9, poly: sq(4.02, 0, 8, 2) }], B = box(-0.05, -0.05, 8.05, 2.05), only = new Set([99]);
+  assert.equal(mergeOpen({ faces, segs: B, only }).merged.length, 0, '今まで通り（only に無い組は見ない）');
+  assert.equal(mergeOpen({ faces, segs: B, only, late: true }).merged.length, 1, '割れた廊下');
+  assert.equal(mergeOpen({ faces, segs: B, only, late: true, fixtures: [{ t: 'counter', b: [1, 0, 1.6, 0.5] }] }).merged.length, 0, '器具がある組');
+  assert.equal(mergeOpen({ faces, segs: B, only, late: true, skip: new Set([1]) }).merged.length, 0, '対象外の区画');
+});
+test('扉のそば：閉じた扉の線と開く範囲だけを外す。両開きの扉の真ん中から部屋の中へのびる境目は、ふつうに見る', () => {
+  const r = 0.8, d = (x, s) => ({ c: [x, 0], m: [x + s * r * Math.SQRT1_2, -r * Math.SQRT1_2], r }), two = [d(3.2, 1), d(4.8, -1)], A = f0(0, [[0, 0], [4, 0], [4, 2.6], [0, 2.6]]), B = f0(1, [[4, 0], [8, 0], [8, 4], [4, 4]]);   // B の方が高いので「くびれの無い境目」ではない
+  assert.equal(mergeOpen({ faces: [A, B], doors: two }).merged.length, 1);
+  assert.equal(mergeOpen({ faces: [A, B], doors: [{ c: [4, 0], r: 2.6 }] }).merged.length, 0, '弧の真ん中が分からない扉は、今まで通り吊り元のまわりを外す');
+});
+test('25㎡ を超える部屋の「UP」は、部屋から階段へ上がる矢印。小さい区画の「UP」は階段なのでまとめない', () => {
+  const T = [{ t: 'UP', x: 1, y: 1 }], S = (w) => [f0(0, [[0, 0], [w, 0], [w, 4], [0, 4]]), f0(1, [[w, 0], [w + 3, 0], [w + 3, 4], [w, 4]])];
+  assert.equal(mergeOpen({ faces: S(7), texts: T }).merged.length, 1); assert.equal(mergeOpen({ faces: S(3), texts: T }).merged.length, 0);
+  assert.equal(mergeOpen({ faces: S(7), texts: [{ t: '階段', x: 1, y: 1 }] }).merged.length, 0);
+});
+function f0(i, poly) { let a = 0; poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }); return { i, name: '', area: Math.abs(a) / 2, peri: 0, ch: 0, poly }; }
+test('形を線に沿わせる：小さい部屋は、マスで数えた広さに合えば直す。斜めの壁が1つあっても、ほかの落ちた角は直す', () => {
+  const segs = box(0, 0, 0.9, 1.7), P = [[0.04, 0.04], [0.86, 0.04], [0.7, 1.66], [0.04, 1.66]];   // 右の辺が 16cm 斜めに切れたブース
+  assert.equal(snapFaces([{ i: 0, area: 1.53, poly: P }], segs).n, 1, 'マスで数えた広さ 1.53㎡ と合う'); assert.equal(snapFaces([{ i: 0, area: 1.2, poly: P }], segs).n, 0, '合わなければ元のまま');
+  const wall = [[0, 0, 6, 0], [6, 0, 6, 2], [6, 2, 4, 4], [4, 4, 0, 4], [0, 4, 0, 0]], R = [[0.03, 0.5], [0.4, 0.03], [5.97, 0.03], [5.97, 2], [4, 3.97], [0.03, 3.97]], Q = snapPoly(R, lineIndex(wall, 0));
+  assert.ok(Q.some(p => p[0] === 0 && p[1] === 0), '落ちた角は戻る ' + JSON.stringify(Q)); assert.ok(Q.some((p, i) => { const q = Q[(i + 1) % Q.length]; return Math.abs(p[0] - q[0]) > 1.5 && Math.abs(p[1] - q[1]) > 1.5; }), '斜めの壁は残る');
 });

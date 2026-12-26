@@ -102,15 +102,40 @@ export function deskQty(x, texts = []) {
   return sum >= x.long * 0.85 && sum <= x.long * 1.15 ? ws.length : 1;
 }
 
+/* 同じ形の椅子：曲線でできた椅子の大きさ（33〜80cm）の同じ形が、6つ以上あるか、もう椅子と分かった物（known）と同じ形なら、机にくっついていなくても椅子と見る。
+ * 隣の椅子と線でつながった2〜4脚のかたまり（線の数が椅子の2〜4倍・奥行は椅子と同じ）も入れる
+ * （ある待合室の図。椅子が 26 脚あるのに、どれも机とつながって見えず、床がばらばらのままだった・2026-12-27）。known に無い物だけ返す */
+const chairShapes = (clusters, K) => { const G = [];
+  (clusters || []).forEach(x => { if (!x || !x.b || x.door || x.sparse || x.sub || !(x.arcShare >= 0.8) || !(x.short >= 330 && x.long <= 800)) return;
+    const g = G.find(q => Math.abs(q[0].short - x.short) <= 15 && Math.abs(q[0].long - x.long) <= 15 && Math.abs(q[0].n - x.n) <= Math.max(2, x.n * 0.05)); if (g) g.push(x); else G.push([x]); });
+  return G.filter(g => g.length >= 6 || g.some(x => K.has(x))); };
+/* 椅子 c が k 脚つながったかたまりか（1＝線が少し付いた1脚） */
+const chairsIn = (x, c) => { if (!x || !x.b || x.door || x.sparse || x.sub || !(x.arcShare >= 0.6)) return 0; const k = Math.round(x.n / c.n);
+  return k < 1 || k > 4 || Math.abs(x.n - k * c.n) > k * c.n * 0.05 || x.short < c.short - 15 || x.short > c.long * 1.25 || x.long < c.long * k * 0.8 || x.long > c.long * k * 2 ? 0 : k; };
+export function sameChairs(clusters, known = []) {
+  const K = new Set(known), out = [], O = new Set(), put = x => { if (!K.has(x) && !O.has(x)) { O.add(x); out.push(x); } };
+  chairShapes(clusters, K).forEach(g => { g.forEach(put); (clusters || []).forEach(x => { if (chairsIn(x, g[0])) put(x); }); });
+  return out;
+}
+/* つながった椅子を1脚ずつに分けた、仮の椅子（並びを見る時だけ使う。js/floorfill.js の机の島） */
+export function chairUnits(clusters) {
+  const out = [];
+  chairShapes(clusters, new Set()).forEach(g => { const c = g[0], w = c.short / 1000; (clusters || []).forEach(x => { const k = g.includes(x) ? 0 : chairsIn(x, c); if (!k) return;
+    const ax = x.b[2] - x.b[0] >= x.b[3] - x.b[1] ? 0 : 1, lo = x.b[ax] + w / 2, hi = x.b[ax + 2] - w / 2;
+    for (let i = 0; i < k; i++) { const m = k > 1 ? lo + (hi - lo) * i / (k - 1) : (x.b[ax] + x.b[ax + 2]) / 2, b = x.b.slice(); b[ax] = m - w / 2; b[ax + 2] = m + w / 2; out.push({ ...x, b, short: c.short, long: c.long, n: c.n }); } }); });
+  return out;
+}
+
 /* 区画をまとめる時に使う家具（js/furnmerge.js）：天板と座面の組（机・椅子・人の座った椅子）、1人がけの椅子、
  * 辞書（classify に classifyCluster を渡す）で椅子・ソファと確定した物、外まわりに線が乗る机（分け直したかたまりでない物）。
  * 窓枠・ドアまわり・壁の切れ端のかたまりは入れない（建物の外とつながるため） */
 export function roomFurniture(clusters, classify = null) {
   const C = (clusters || []).map(x => (x && x.b && !x.door && !x.sparse) ? x : null);
   const roles = tableSeats(C, []);
-  return C.filter((x, j) => { if (!x) return false; if (roles[j] || isArmchair(x)) return true;
+  const out = C.filter((x, j) => { if (!x) return false; if (roles[j] || isArmchair(x)) return true;
     if (!classify || x.sub || x.split) return false; let v = null; try { v = classify(x); } catch (e) { return false; }
     return !!v && v.verdict === 'hit' && (v.category === '椅子' || v.category === 'ソファ' || (v.category === '机・デスク' && (x.rim || 0) >= 0.7)); });
+  return out.concat(sameChairs(C, out));
 }
 
 /* 名前の無い広い区画に、机が4台以上・椅子が4脚以上あれば「事務所」と見る（かつ「事務所にしといて」・2026-12-06。日本モウルドの2階の大部屋）。

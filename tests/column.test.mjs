@@ -48,6 +48,7 @@ t('ルール10：となりの器具の中の曲線は数えない', () => {
 });
 t('ルール10：線の形で決めた器具（how）には掛けない', () => assert.notEqual((correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8], edited: true, howLock: true, how: 'bowls' }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
 t('ルール10：便器には掛けない', () => assert.notEqual((correctFixtureTypes([{ t: 'toilet', b: [0, 0, .8, .8] }], { colSegs: [...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
+t('ルール10：中に排水と水栓の丸が組である台は、両側に曲線があっても机と見ない（壁の向こうの器具の曲線）', () => assert.notEqual((correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8] }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2), ...arcs(.4, .4, .02), ...arcs(.4, .65, .02)] })[0] || {}).rule, 'table'));
 t('曲線のかけらの数え方', () => { const sc = sideCurves([0, 0, .8, .8], arcs(.4, -.3, .2)); assert.ok(sc[0] >= 10); assert.deepEqual(sc.slice(1), [0, 0, 0]); });
 t('ルール10：壁側だけ直した机（howLock・how なし）にも掛ける', () => assert.equal((correctFixtureTypes([{ t: 'counter', b: [0, 0, .8, .8], edited: true, howLock: true }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));
 t('ルール10：キッチンには掛けない', () => assert.notEqual((correctFixtureTypes([{ t: 'kitchen', b: [0, 0, .8, .8] }], { colSegs: [...sq(0, 0, .8), ...arcs(.4, -.3, .2), ...arcs(.4, 1.1, .2)] })[0] || {}).rule, 'table'));

@@ -213,14 +213,19 @@ export function roomHoles(faces, others = [], segs = [], fixtures = [], opt = {}
     for (let L = 1; L < sizes.length; L++) { const P = fd(L); if (ok[L] && !(tot[P] > 0 && flo[P] / tot[P] >= 0.3)) ok[L] = false; } }
   /* 器具（便器・洗面台など）の中心が入る穴は数えない（器具の下は今まで通り床にしない。現場トイレの数字を変えないため） */
   fixtures.forEach(x => { if (!x || !x.b || x.t === 'other') return; const c = Math.floor(((x.b[0] + x.b[2]) / 2 - x0) / cs), r = Math.floor(((x.b[1] + x.b[3]) / 2 - y0) / cs); if (c < 0 || r < 0 || c >= W || r >= H) return; const L = lab[r * W + c]; if (L > 0 && !fixKeep.has(L)) ok[L] = false; });
-  const runs = []; let n = 0, nWet = 0;
-  for (let r = 0; r < H; r++) { let s0 = -1; for (let c = 0; c <= W; c++) { const hole = c < W && lab[r * W + c] > 0 && ok[lab[r * W + c]]; if (hole) { n++; if (wetAdd.has(lab[r * W + c])) nWet++; if (s0 < 0) s0 = c; } else if (s0 >= 0) { runs.push([+(x0 + s0 * cs).toFixed(3), +(x0 + c * cs).toFixed(3), +(y0 + r * cs).toFixed(3)]); s0 = -1; } } }
-  /* 水まわりで足した所（細い帯・器具の所）は、区画の広さに既に入っている分を引く（2026-12-21）。
+  const runs = []; let n = 0;
+  for (let r = 0; r < H; r++) { let s0 = -1; for (let c = 0; c <= W; c++) { const hole = c < W && lab[r * W + c] > 0 && ok[lab[r * W + c]]; if (hole) { n++; if (s0 < 0) s0 = c; } else if (s0 >= 0) { runs.push([+(x0 + s0 * cs).toFixed(3), +(x0 + c * cs).toFixed(3), +(y0 + r * cs).toFixed(3)]); s0 = -1; } } }
+  /* 足した所は、区画の広さに既に入っている分を引く（2026-12-21）。
    * 区画の広さ（area）には、形（poly）の外にある器具の中の小さい囲みなどが足してあることがあり、そのまま足すと同じ所を二重に数える
-   * （平屋住宅のトイレ：形 3.28㎡・広さ 3.48㎡ に便器の所を足して 4.15㎡ になっていた。部屋の外の四角は 3.78㎡）。引くのは水まわりで足した分まで。
+   * （平屋住宅のトイレ：形 3.28㎡・広さ 3.48㎡ に便器の所を足して 4.15㎡ になっていた。部屋の外の四角は 3.78㎡）。
+   * 水まわりでない部屋も同じ（2026-12-26。ホールの舞台・階段の踏み板・倉庫の棚の所を二重に数えて、30.8㎡ のホールが 36㎡ になっていた）。引くのは足した分まで。
    * 壁ぎわのすき間がある区画は、すき間の方で、すき間の広さまで引いてある（js/wallgap.js の gapAddArea）ので、ここでは残りだけ引く */
   let extra = 0;
-  if (nWet) { const dbl = F.reduce((t, f) => { let a = 0; const P = f.poly; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return t + Math.max(0, (+f.area || 0) - Math.abs(a) / 2 - (gapI.get(f.i) || 0)); }, 0);
-    extra = Math.min(nWet * cs * cs, dbl); }
+  if (n) { let dbl = F.reduce((t, f) => { let a = 0; const P = f.poly; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return t + Math.max(0, (+f.area || 0) - Math.abs(a) / 2 - (gapI.get(f.i) || 0)); }, 0);
+    /* 広さに入っているかけら（opt.parts：[x, y, 広さ]。部品が一緒に数えた棚・器具など）のうち、足した所の外・形の外にある物は、同じ所ではないので引かない
+     * （事務所：壁ぎわの棚・複合機は広さに入っていて、足したのは机の下。引きすぎて 10.35㎡ が 8.81㎡ になっていた。正しいのは 10.2㎡。2026-12-26） */
+    (opt.parts || []).forEach(o => { const c = Math.floor((o[0] - x0) / cs), r = Math.floor((o[1] - y0) / cs), L = c >= 0 && r >= 0 && c < W && r < H ? lab[r * W + c] : 0;
+      if (!(L > 0 && ok[L]) && !F.some(f => pipH(o[0], o[1], f.poly))) dbl -= +o[2] || 0; });
+    extra = Math.min(n * cs * cs, Math.max(0, dbl)); }
   return { area: Math.max(0, Math.round((n * cs * cs - extra) * 100) / 100), cs: +cs.toFixed(4), runs };
 }
