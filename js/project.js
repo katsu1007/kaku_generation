@@ -21,6 +21,7 @@ import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
 import { tableFaces } from './outband.js';
 import { dimOutFaces, innerDimSegs } from './dimline.js';
+import { fixOpenings, windowsToRooms } from './openfix.js';
 import { absorbIslands } from './islands.js';
 import { wallFill } from './wallfill.js';
 import { closeRooms } from './roomclose.js';
@@ -981,12 +982,15 @@ function hangCheckRowsHtml(d) {
 }
 /* 確認リストの図面の行：開口の候補（js/openings.js が証拠不足で引かずに残した物。
  * タップで場所へ飛ぶだけ。v2 の区画に差し替えている間は、面の番号が合わないので出さない） */
+const winAt = {};   // 窓の候補を1か所ずつ見る時の順番（画面だけの状態。保存しない）
 const OPEN_KIND = { window: '窓', door: 'ドア', gap: '開口', overlay: '開口' };
 function openCandRowsHtml(d) {
   if (!d || d.reader === 'v2') return '';
-  const cs = d.openCand || [];
-  if (!cs.length) return '';
-  return cs.map((c, k) => `<button class="btn sm" data-opencand="${k}" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>開口の候補</span><b style="color:var(--bad)">${esc(OPEN_KIND[c.kind] || '開口')}？ 幅 ${c.len}m</b><span class="muted" style="flex:1">${esc(c.why || '')}。壁の面積からは引いていません</span></button>`).join('');
+  const cs = d.openCand || [], W = (d.winCand || []).filter(w => !w.wide), G = (d.winCand || []).filter(w => w.wide), sum = L => Math.round(L.reduce((s, w) => s + w.len, 0) * 10) / 10;
+  if (!cs.length && !W.length && !G.length) return '';
+  const row = (k, L, t, sub, btn = '') => `<div class="row" style="gap:6px;align-items:flex-start;margin-top:6px"><button class="btn sm" data-wincand="${k}" style="justify-content:flex-start;gap:8px;min-height:40px;flex:1;text-align:left"><span style="flex:1"><b>${t} ${L.length} か所（幅の合計 ${sum(L)}m）</b><br><span class="muted">${sub}</span></span></button>${btn}</div>`;
+  return (W.length ? row('w', W, '外側の窓・引き戸', '壁の面積からは引いていません。押すと1か所ずつ図に出ます', '<button class="btn sm primary" data-winput style="min-height:40px">部屋の窓に入れる</button>') : '')
+    + (G.length ? row('g', G, '部屋の間の広い戸・ガラスの仕切り', '壁の面積からは引いていません。押すと1か所ずつ図に出ます') : '') + cs.map((c, k) => `<button class="btn sm" data-opencand="${k}" style="justify-content:flex-start;gap:8px;min-height:40px;width:100%;text-align:left;margin-top:6px"><span>開口の候補</span><b style="color:var(--bad)">${esc(OPEN_KIND[c.kind] || '開口')}？ 幅 ${c.len}m</b><span class="muted" style="flex:1">${esc(c.why || '')}。壁の面積からは引いていません</span></button>`).join('');
 }
 
 /* 確認リストの図面の行：電気の拾い（js/eleccount.js が電気の図の中で数えた物。
@@ -2790,6 +2794,13 @@ function stepRooms(ctx) {
             if (Object.keys(G).length) d.floorGaps = G; } catch (e2) { console.warn('箱の下の床を拾えませんでした', e2); } }
         /* 壁に沿った「扉の無い開口」を外す（区画の形が壁から少し離れていて、壁があるのに開口と見ていた所。js/gapwall.js）。新しく読んだ図面だけ */
         if (cad && p.drawing.open) { try { const W2 = dropWallGaps(p.drawing.open, p.drawing.plan.segs || []); if (W2.n) { p.drawing.open = W2.open; p.drawing.openWall = { n: W2.n, len: W2.len }; } } catch (e2) { console.warn('壁に沿った開口を見直せませんでした', e2); } }
+        /* 引き戸・引違い戸・窓と、間違いの「扉の無い開口」の見直し（壁の2本線の切れ目を、両端の小口から直に探す。js/openfix.js・2026-12-26） */
+        if (cad && p.drawing.open) { try { const d = p.drawing, off = { ...(d.faceOff || {}) }; Object.entries((d.analysis || {}).marks || {}).forEach(([k, m]) => { if (m && m.s === 'out') off[k] = true; });
+            const X = fixOpenings({ open: d.open, segs: d.plan.segs || [], faces: d.plan.faces || [], off }); d.open = X.open; if (X.windows.length) d.winCand = X.windows;
+            if (X.drop) d.openWall = { n: ((d.openWall || {}).n || 0) + X.drop, len: Math.round((((d.openWall || {}).len || 0) + X.dropLen) * 100) / 100 };
+            /* 開口の候補のうち、窓と分かった所・扉として引いた所は、候補の一覧から外す */
+            if (d.openCand) { const J = X.windows.concat(X.found), hit = c => J.some(w => Math.hypot((w.a[0] + w.b[0]) / 2 - c.cx, (w.a[1] + w.b[1]) / 2 - c.cy) <= Math.max(0.35, w.len * 0.35)); d.openCand = d.openCand.filter(c => !hit(c)); if (!d.openCand.length) delete d.openCand; }
+          } catch (e2) { console.warn('開口を見直せませんでした', e2); } }
         if (cad && unitF) p.drawing.unitForce = unitF;
         sel.clear(); touch(p); draw();
         toast(`区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました`);
@@ -3004,6 +3015,19 @@ function stepRooms(ctx) {
       if (view && tg) { window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo(tg); }
       const done = () => { const dimBox = body.querySelector('#dwgDim'); if (dimBox) dimBox.innerHTML = dimSummary(p.drawing); const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel); const rvBox = body.querySelector('#dwgReview'); if (rvBox) rvBox.innerHTML = reviewBlock(p); paintSel(); };
       setTimeout(() => openScaleEditor(p, done), view && tg ? 350 : 0);
+      return; }
+    const wcb = e.target.closest('[data-wincand]');
+    if (wcb) { const L = ((p.drawing && p.drawing.winCand) || []).filter(w => !!w.wide === (wcb.dataset.wincand === 'g')), n = winAt[wcb.dataset.wincand] = ((winAt[wcb.dataset.wincand] ?? -1) + 1) % (L.length || 1), c = L[n];
+      if (c && view) { const x = (c.a[0] + c.b[0]) / 2, y = (c.a[1] + c.b[1]) / 2, r = Math.max(1.5, c.len * 0.8); window.scrollTo({ top: 0, behavior: 'smooth' }); jumpTo([x - r, y - r, x + r, y + r]); toast(`${n + 1} か所目（全部で ${L.length} か所）：幅 ${Math.round(c.len * 1000)}mm`); }
+      return; }
+    if (e.target.closest('[data-winput]')) {
+      if (!p.rooms.some(r => r.src === 'plan')) { toast('先に、図面の区画を部屋にしてください', { bad: true }); return; }
+      const m = modal({ title: '窓を部屋に入れる', body: `<p class="small" style="margin:0 0 10px">図面で見つけた窓を、面している部屋の「窓を寸法で入れる」に入れます。その分だけ壁の面積が減ります。</p>
+        <label class="f">窓の高さ（mm）<span class="hint">平面図には高さが載っていません。現場に合わせて直してください</span><input class="in num" id="wcH" type="number" inputmode="numeric" min="100" max="6000" step="10" value="1100"></label>
+        <p class="small muted" style="margin:10px 0 0">入れた後で、②部屋の「窓を寸法で入れる」で1つずつ直せます。外への引き戸も入ることがあります。</p>`,
+        foot: '<button class="btn" data-close>やめる</button><button class="btn primary" data-ok>入れる</button>' });
+      m.el.querySelector('[data-ok]').onclick = () => { const h = +m.el.querySelector('#wcH').value; if (!(h >= 100 && h <= 6000)) { toast('高さを 100〜6000mm で入れてください', { bad: true }); return; }
+        const R = windowsToRooms(p.rooms, p.drawing.winCand || [], h); m.close(); touch(p); draw(); toast(R.n ? `窓 ${R.n} か所を、${R.rooms} 部屋に入れました` : '部屋にした区画に面している窓がありません', R.n ? {} : { bad: true }); };
       return; }
     const ocb = e.target.closest('[data-opencand]');
     if (ocb) { const c = ((p.drawing && p.drawing.openCand) || [])[+ocb.dataset.opencand];
