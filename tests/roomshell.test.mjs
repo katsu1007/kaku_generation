@@ -2,7 +2,7 @@
  * 期待値は四角い部屋の寸法から手で書いた（図面の正解・読み取りの点数ではない） */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wallBands, roomShell, shellLimit, columnBoxes, ringDist } from '../js/roomshell.js';
+import { wallBands, roomShell, shellLimit, columnBoxes, ringDist, crossBoxes } from '../js/roomshell.js';
 import { roomOpenRuns } from '../js/legacy.js';
 
 const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -112,4 +112,11 @@ test('壁の面の線がまっすぐ続く窓の所（壁の厚みの中）は�
   const a = go([...base, [0, 3, 4, 3]]); near(a.area, 12, 0.06, '床'); near(a.perim, 14, 0.2, 'まわり');
   const b = go([...base, [0, 3, 1, 3], [2, 3, 4, 3]]); near(b.area, 12.3, 0.08, '面の線が切れている所は、そのまま');
   const c = go([...base, [0, 3, 4, 3]], [sq(0, 3.45, 4, 6)]); near(c.area, 12.3, 0.08, '向こうがほかの部屋なら、そのまま');
+});
+
+test('エレベーターの籠・吹抜の大きい×印の箱の中は、部品の「足した場所」に入っていても床にしない。奥行の浅い棚の×印は箱と見ない', () => {
+  const X = [[1, 3, 3, 5], [1, 5, 3, 3]]; assert.deepEqual(crossBoxes(X), [[1, 3, 3, 5]]); assert.equal(crossBoxes([[1, 3, 3, 3.6], [1, 3.6, 3, 3]]).length, 0, '棚'); assert.equal(crossBoxes([[1, 3, 3, 5]]).length, 0, '線1本');
+  /* 上の壁の 1〜3 が開いていて、その上に籠の箱（1〜3 × 3〜5）。下の三角が部屋につながっている */
+  const segs = [[0, 0, 4, 0], [0, 0, 0, 3], [4, 0, 4, 3], [0, 3, 1, 3], [3, 3, 4, 3], [1, 3, 1, 5], [3, 3, 3, 5], [1, 5, 3, 5]], go = q => roomShell({ rooms: [[sq(0, 0, 4, 3)]], segs: q, parts: [[2, 3.4, 1]] });
+  near(go([...segs, ...X]).area, 12, 0.06, '床');
 });

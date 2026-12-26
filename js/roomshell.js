@@ -126,6 +126,14 @@ function shape(F, W, H, x0, y0, cs, O) {
   return outline(tidy(S, w, h, cs, O.slot, O.spur), w, h, x0 + a * cs, y0 + b * cs, cs);
 }
 
+/* 大きい×印の箱（エレベーターの籠・吹抜・シャフト）：たて・よことも 1.3〜3.5m で、2本の対角線の両端がそろっている物。棚や収納の×印（奥行が浅い）は入れない */
+const XB = new WeakMap();
+export function crossBoxes(segs) {
+  if (XB.has(segs)) return XB.get(segs); const up = [], dn = [], out = [];
+  segs.forEach(s => { if (!s) return; const w = Math.abs(s[2] - s[0]), h = Math.abs(s[3] - s[1]); if (w < 1.3 || w > 3.5 || h < 1.3 || h > 3.5) return; ((s[2] - s[0]) * (s[3] - s[1]) > 0 ? up : dn).push([Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])]); });
+  up.forEach(a => { if (dn.some(b => a.every((v, k) => Math.abs(v - b[k]) <= 0.05)) && !out.some(b => a.every((v, k) => Math.abs(v - b[k]) <= 0.05))) out.push(a); }); XB.set(segs, out); return out;
+}
+
 /* 壁の角・壁ぎわの柱（四角い囲い）。床に足さない。
  * 壁の線に付いた L 字（2辺とも 0.35〜1.2m・長い方が 45cm 以上）で囲まれた、中に線の無い四角で、同じ大きさの物が縦か横にそろって3つ以上（3m 以上離れて）並ぶ物だけ。
  * 家具・器具の箱に重なる物は使わない（隅の流し・棚と見分ける）。戻り：四角の形 [[4つの角], …] */
@@ -244,6 +252,8 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
     for (let h = 0; h < n; h++) { const i = st[h], c = i % W, r = (i / W) | 0; if (g[i] === 2 || !c || !r || c === W - 1 || r === H - 1) bad = true; else if (g[i] === 3) w3++;
       if (c + 1 < W && !F[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; st[n++] = i + 1; } if (c && !F[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; st[n++] = i - 1; } if (r + 1 < H && !F[i + W] && !seen[i + W]) { seen[i + W] = 1; st[n++] = i + W; } if (r && !F[i - W] && !seen[i - W]) { seen[i - W] = 1; st[n++] = i - W; } }
     if (!bad && w3 <= 0.15 * n) for (let h = 0; h < n; h++) F[st[h]] = 1; } }
+  /* エレベーターの籠・吹抜の×印の箱の中は、部屋の区画に入っていない限り床にしない（扉のすき間から籠の三角が部屋の床に入っていた・2026-12-27） */
+  crossBoxes(segs).forEach(b => { for (let r = Math.max(0, Math.ceil((b[1] - y0) / cs)); r < H && y0 + r * cs <= b[3]; r++) for (let c = Math.max(0, Math.ceil((b[0] - x0) / cs)); c < W && x0 + c * cs <= b[2]; c++) { const i = r * W + c; if (g[i] !== 1) F[i] = 0; } });
   /* 部屋の区画とつながっていないかけら（EV の籠の中の三角など。間に壁・開口の線がある）は、この部屋の床ではない（2026-12-27） */
   { const seen = new Uint8Array(N), st = new Int32Array(N); for (let s = 0; s < N; s++) { if (!F[s] || seen[s]) continue; let n = 0, own = false; st[n++] = s; seen[s] = 1;
     for (let h = 0; h < n; h++) { const i = st[h], c = i % W; if (g[i] === 1) own = true; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = i + y * W + x; if (c + x < 0 || c + x >= W || j < 0 || j >= N || !F[j] || seen[j]) continue; seen[j] = 1; st[n++] = j; } }
