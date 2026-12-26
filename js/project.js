@@ -2796,7 +2796,7 @@ function stepRooms(ctx) {
         if (cad && p.drawing.open) { try { const W2 = dropWallGaps(p.drawing.open, p.drawing.plan.segs || []); if (W2.n) { p.drawing.open = W2.open; p.drawing.openWall = { n: W2.n, len: W2.len }; } } catch (e2) { console.warn('壁に沿った開口を見直せませんでした', e2); } }
         /* 引き戸・引違い戸・窓と、間違いの「扉の無い開口」の見直し（壁の2本線の切れ目を、両端の小口から直に探す。js/openfix.js・2026-12-26） */
         if (cad && p.drawing.open) { try { const d = p.drawing, off = { ...(d.faceOff || {}) }; Object.entries((d.analysis || {}).marks || {}).forEach(([k, m]) => { if (m && m.s === 'out') off[k] = true; });
-            const X = fixOpenings({ open: d.open, segs: d.plan.segs || [], faces: d.plan.faces || [], off }); d.open = X.open; if (X.windows.length) d.winCand = X.windows;
+            const X = fixOpenings({ open: d.open, segs: d.plan.segs || [], faces: d.plan.faces || [], off, doors: res.doorList || [], leaf: res.allSegs && res.allSegs.length ? res.allSegs : [...(d.plan.segs || []), ...(d.plan.dsegs || [])] }); d.open = X.open; if (X.windows.length) d.winCand = X.windows;
             if (X.drop) d.openWall = { n: ((d.openWall || {}).n || 0) + X.drop, len: Math.round((((d.openWall || {}).len || 0) + X.dropLen) * 100) / 100 };
             /* 開口の候補のうち、窓と分かった所・扉として引いた所は、候補の一覧から外す */
             if (d.openCand) { const J = X.windows.concat(X.found), hit = c => J.some(w => Math.hypot((w.a[0] + w.b[0]) / 2 - c.cx, (w.a[1] + w.b[1]) / 2 - c.cy) <= Math.max(0.35, w.len * 0.35)); d.openCand = d.openCand.filter(c => !hit(c)); if (!d.openCand.length) delete d.openCand; }

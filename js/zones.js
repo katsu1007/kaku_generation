@@ -467,5 +467,14 @@ export function nameLate({ zones = [], faces = [], texts = [], off = {}, marks =
   /* 名前の文字が、その区画の中に無く、ほかの区画の中にだけある時に外す。全部は外さない */
   const at = new Map(); for (const t of J.texts) { let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f; if (ff) { const k = nkey(t.t); if (!at.has(k)) at.set(k, new Set()); at.get(k).add(ff.i); } }
   const G = (faces || []).map(f => { const p = String((f && f.name) || '').split('・'); if (p.length < 2) return f; const keep = p.filter(n => { const h = at.get(nkey(n)); return !h || h.has(f.i); }); if (!keep.length || keep.length === p.length) return f; renamed.push(f.i); return { ...f, name: keep.join('・') }; });
-  return { zones: Z.length ? [...zones, ...Z] : zones, faces: renamed.length ? G : faces, added: add.map(f => f.i), renamed };
+  /* 3. 名前の無い 1〜12㎡ の部屋に「洗面」「脱衣」とだけ書いてある時は、それを部屋の名前にする（器具の札と見て名前にしていなかった） */
+  const wash = new Map(); for (const t of J.texts) { const s = String(t.t || '').normalize('NFKC').replace(/\s/g, ''); if (!/^(洗面|脱衣|洗面脱衣)$/.test(s)) continue; let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f;
+    /* 洗面台の箱の上に書いてある時は、箱の所だけ区画の形が欠けている：形の外枠の中で、20cm 以内にふちがある区画 */
+    if (!ff) ff = live.find(f => { const xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]); if (t.x < Math.min(...xs) || t.x > Math.max(...xs) || t.y < Math.min(...ys) || t.y > Math.max(...ys)) return false;
+      return f.poly.some((a, k) => { const b = f.poly[(k + 1) % f.poly.length], dx = b[0] - a[0], dy = b[1] - a[1], q = Math.max(0, Math.min(1, ((t.x - a[0]) * dx + (t.y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a[0] + dx * q - t.x, a[1] + dy * q - t.y) <= 0.2; }); });
+    if (ff && !ff.name && ff.area >= 1 && ff.area <= 12) wash.set(ff.i, s); }
+  const Zs = (Z.length ? [...zones, ...Z] : zones).map(z => { if (z.name) return z; const k = (z.faces || []).find(i => wash.has(i)); return k == null || (z.faces || []).some(i => (faces.find(f => f.i === i) || {}).name) ? z : { ...z, name: wash.get(k) }; });
+  const named = new Set(); Zs.forEach((z, n) => { if (z.name && !(zones[n] || {}).name && n < (zones || []).length) (z.faces || []).forEach(i => { if (wash.has(i)) named.add(i); }); });
+  const G2 = named.size ? G.map(f => (named.has(f.i) ? { ...f, name: wash.get(f.i) } : f)) : G;
+  return { zones: Z.length || named.size ? Zs : zones, faces: renamed.length || named.size ? G2 : faces, added: add.map(f => f.i), renamed: [...renamed, ...named] };
 }

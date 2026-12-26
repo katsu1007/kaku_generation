@@ -83,3 +83,12 @@ test('細長い収納（CL）は、名前があるので建物の外の帯と見
   const no = outsideFaces({ faces: [room, f], segs, texts: [] }), yes = outsideFaces({ faces: [room, f], segs, texts: [{ t: 'CL', x: 8.6, y: 6.3 }] });
   assert.ok(!yes.includes(5)); assert.ok(no.length >= yes.length);
 });
+
+test('名前の無い小さい部屋に「洗面」とだけ書いてある時は部屋の名前にする。洗面台の箱の上に書いてあっても読む。名前のある部屋・大きい部屋はそのまま', () => {
+  const P = [[0, 0], [2, 0], [2, 2], [0, 2], [0, 1.4], [0.6, 1.4], [0.6, 0.6], [0, 0.6]], f = (i, name, area, poly) => ({ i, name, area, poly, cx: 1.2, cy: 1 }), z = (name, i) => ({ id: 'z' + i, name, faces: [i] });
+  const run = (x, name, area = 3.5) => nameLate({ zones: [z(name, 1)], faces: [f(1, name, area, P)], texts: [{ t: '洗面', x, y: 1 }] });
+  assert.deepEqual([run(1.2, '').zones[0].name, run(1.2, '').faces[0].name], ['洗面', '洗面']);
+  assert.equal(run(0.5, '').zones[0].name, '洗面', '箱の上');
+  assert.equal(run(1.2, 'トイレ').zones[0].name, 'トイレ');
+  assert.equal(run(1.2, '', 30).zones[0].name, '');
+});

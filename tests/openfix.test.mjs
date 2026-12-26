@@ -1,7 +1,7 @@
 /* 開口の見直し（js/openfix.js）：壁の2本線の切れ目を両端の小口から探し、引き戸・窓・扉の無い開口を分ける */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jambOpenings, jambKind, fixOpenings, windowsToRooms } from '../js/openfix.js';
+import { jambOpenings, jambKind, fixOpenings, windowsToRooms, doorClosings } from '../js/openfix.js';
 
 /* 厚み 0.1 の横の壁（y=3.0〜3.1）。x0〜x1 が切れていて、両端に小口がある。下が部屋 1、上が部屋 2 */
 const wall = (x0, x1, y = 3, t = 0.1, L = 6) => [[0, y, x0, y], [x1, y, L, y], [0, y + t, x0, y + t], [x1, y + t, L, y + t], [x0, y, x0, y + t], [x1, y, x1, y + t]];
@@ -64,4 +64,23 @@ test('窓の候補を、面している部屋の窓に入れる。押し直す�
   assert.deepEqual(rooms[0].windows, [{ w: 900, h: 900, n: 1 }, { w: 1650, h: 1100, n: 2, fromDwg: true }]);
   windowsToRooms(rooms, cand, 1200); assert.deepEqual(rooms[0].windows.map(w => w.h), [900, 1200]);
   assert.deepEqual(windowsToRooms(rooms, cand, 0), { n: 0, rooms: 0 });
+});
+
+test('開いた板の所に付いた扉を、閉まる所へ直す。円弧の向きが数度ずれていても、もう閉まる所にある扉は動かさない', () => {
+  /* 上の部屋（0,0〜2,2）と下の部屋（0,-2〜2,-0.04）。間の仕切り（厚み4cm）の 0.6〜1.2 が入口。吊元は (1.2,0)、板は上へ開いて (1.2,0)〜(1.2,0.6) */
+  const leaf = [[1.2, 0, 1.2, 0.6], [1.24, 0, 1.24, 0.6], [0, 0, 0.6, 0], [0, -0.04, 0.6, -0.04], [1.24, 0, 2, 0], [0.6, -0.04, 0.6, 0]];
+  const faces = [{ i: 1, area: 4, poly: [[0, 0], [2, 0], [2, 2], [0, 2]] }, { i: 2, area: 3.9, poly: [[0, -2], [2, -2], [2, -0.04], [0, -0.04]] }];
+  for (const w of [0, 5]) { const g = (135 + w) * Math.PI / 180, doors = [{ c: [1.2, 0], m: [1.2 + 0.6 * Math.cos(g), 0.6 * Math.sin(g)], r: 0.6 }];
+    const q = doorClosings(doors, leaf)[0]; assert.ok(q && q.u[0] < -0.99 && Math.abs(q.u[1]) < 0.01, '閉まる向き ' + w);
+    const bad = { 1: [{ ty: 'd', len: 0.6, a: [1.22, 0], b: [1.22, 0.6], n: [-1, 0] }] }, r = fixOpenings({ open: bad, segs: leaf, faces, doors, leaf });
+    assert.equal(r.moved, 1); assert.deepEqual([1, 2].map(i => (r.open[i] || []).filter(x => x.ty === 'd').map(x => [x.len, x.a[1]].join())), [['0.6,0'], ['0.6,0']]);
+    const good = { 1: [{ ty: 'd', len: 0.6, a: [1.2, 0], b: [0.6, 0], n: [0, 1] }] }, k = fixOpenings({ open: good, segs: leaf, faces, doors, leaf }); assert.equal(k.moved || 0, 0); assert.equal(k.open[1].length, 1); }
+  /* 先に壁が続いていない方は閉まる所と決めない */
+  assert.equal(doorClosings([{ c: [1.2, 0], m: [1.2 - 0.424, 0.424], r: 0.6 }], leaf.slice(0, 2))[0], null);
+});
+
+test('壁の間に立てた薄い仕切り板（片面の線と、その4cm内側の線が端から端まで）は、戸ではなく壁', () => {
+  const S = [[0, 0, 1, 0], [0, 0.074, 1, 0.074], [1, 0, 1, 0.074], [2, 0, 3, 0], [2, 0.074, 3, 0.074], [2, 0, 2, 0.074]];
+  assert.equal(jambOpenings(S).length, 1, '何も無ければ開口');
+  assert.equal(jambOpenings([...S, [1, 0.002, 2, 0.002], [1, 0.042, 2, 0.042]]).length, 0, '仕切り板');
 });

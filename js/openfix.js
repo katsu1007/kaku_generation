@@ -66,6 +66,8 @@ export function jambOpenings(segs = [], { minW = 0.45, maxW = 6.5, minT = 0.06, 
       else if (lo < w - 0.05 && hi > 0.05 && Math.min(o1, o2) < T * 0.4 && Math.max(o1, o2) > T * 0.6 && Math.min(o1, o2) > -0.5) cross++; }
     /* 壁の面の線が両面とも続いている＝壁（枠だけの所は今までの見方に任せる）。片面だけなら、壁に付けて置いた家具・板の線のことがあるので、中に戸や窓の線がある時は開口と見る */
     const c0 = cover(face0), c1 = cover(face1); if (Math.min(c0, c1) > w * 0.25 || (Math.max(c0, c1) > w * 0.25 && cover(P.map(p => [Math.max(0, p.lo), Math.min(w, p.hi)])) < w * 0.85)) continue;
+    /* 片面の線と、その 2.5〜6cm 内側の線が、どちらも端から端まで通っている＝壁の間に立てた薄い仕切り板（ブースの板）。戸の板は面の線とは組にならない */
+    if (Math.max(c0, c1) > w * 0.95 && P.some(p => p.lo > -0.02 && p.lo < 0.02 && p.hi > w - 0.02 && p.hi < w + 0.02 && (c0 > c1 ? p.o : T - p.o) >= 0.025 && (c0 > c1 ? p.o : T - p.o) <= 0.06) && P.filter(p => p.lo < 0.05 && p.hi > w - 0.05).length === 1) continue;
     /* 折れ戸：片面の小口の端から向かいの端まで、斜めの線がジグザグにつながっている */
     const fold = !P.length && [[c.P, oP], [c.Q, oQ]].some(([A, B]) => { let p = A, last = -1, t = 0; for (let n = 0; n < 10; n++) { let nx = null;
         for (let x = ek(p[0] - tol); x <= ek(p[0] + tol) && !nx; x++) for (let y = ek(p[1] - tol); y <= ek(p[1] + tol) && !nx; y++) for (const h of EG.get(x * 4194304 + y) || []) { const k = h >> 1, s = segs[k], e = h & 1 ? 2 : 0, o = 2 - e; if (k === last || len[k] < 0.12 || len[k] > 1.2 || Math.abs(s[e] - p[0]) > tol || Math.abs(s[e + 1] - p[1]) > tol) continue;
@@ -97,15 +99,20 @@ export function jambKind(J) {
 }
 
 /* 開き戸の円弧 [{c 吊元, m 円弧の真ん中, r}] ごとに、開いた板の向きと、閉まる所（吊元から円弧のもう一方の端まで）を決める。
- * 板の線＝吊元から円弧の端まで、同じ長さの線がある方。片方だけにある時だけ決める。戻り：[{ c, r, leaf 板の向き, u 閉まる向き, e 閉まった時の先 } | null] */
+ * 板＝吊元から半径と同じ長さの線があり、その先に何も続いていない方。閉まる所＝円弧の端の先に壁・仕切りが続いている方。両方そろった時だけ決める。
+ * 戻り：[{ c, r, leaf 板の向き, u 閉まる向き, e 閉まった時の先 } | null] */
 export function doorClosings(doors = [], pool = []) {
-  const near = grid(pool), len = pool.map(s => (s ? Math.hypot(s[2] - s[0], s[3] - s[1]) : 0));
+  const near = grid(pool), len = pool.map(s => (s ? Math.hypot(s[2] - s[0], s[3] - s[1]) : 0)), Q = Math.PI / 2;
   return doors.map(q => { if (!q || !q.c || !q.m || !(q.r >= 0.35 && q.r <= 1.6)) return null; const [cx, cy] = q.c, g = Math.atan2(q.m[1] - cy, q.m[0] - cx); if (Math.hypot(q.m[0] - cx, q.m[1] - cy) < q.r * 0.8) return null;
-    const K = [...near(cx - q.r * 1.2, cy - q.r * 1.2, cx + q.r * 1.2, cy + q.r * 1.2)];
-    const U = [g - Math.PI / 4, g + Math.PI / 4].map(z => [Math.cos(z), Math.sin(z)]);
-    const hit = U.map(u => K.some(k => { if (len[k] < q.r * 0.85 || len[k] > q.r * 1.12) return false; const s = pool[k], o = [0, 2].map(e => [(s[e] - cx) * u[0] + (s[e + 1] - cy) * u[1], (s[e] - cx) * -u[1] + (s[e + 1] - cy) * u[0]]);
-      return Math.max(Math.abs(o[0][1]), Math.abs(o[1][1])) <= 0.06 && Math.abs(Math.min(o[0][0], o[1][0])) <= 0.08 && Math.abs(Math.max(o[0][0], o[1][0]) - q.r) <= 0.08; }));
-    if (hit[0] === hit[1]) return null; const u = hit[0] ? U[1] : U[0], leaf = hit[0] ? U[0] : U[1]; return { c: q.c, r: q.r, leaf, u, e: [cx + u[0] * q.r, cy + u[1] * q.r] }; });
+    const K = [...near(cx - q.r * 1.2, cy - q.r * 1.2, cx + q.r * 1.2, cy + q.r * 1.2)], full = k => len[k] >= q.r * 0.85 && len[k] <= q.r * 1.12;
+    /* 円弧の真ん中の点は数度ずれて読まれることがあるので、吊元から出る半径の長さの線に向きを合わせる */
+    let turn = 0, best = 0.15; for (const k of K) { if (!full(k)) continue; const s = pool[k], d0 = Math.hypot(s[0] - cx, s[1] - cy), d1 = Math.hypot(s[2] - cx, s[3] - cy); if (Math.min(d0, d1) > 0.08) continue; const a = d0 <= d1 ? Math.atan2(s[3] - s[1], s[2] - s[0]) : Math.atan2(s[1] - s[3], s[0] - s[2]);
+      for (const z of [g - Q / 2, g + Q / 2]) { const w = Math.atan2(Math.sin(a - z), Math.cos(a - z)); if (Math.abs(w) < Math.abs(best)) { best = w; turn = w; } } }
+    const U = [g - Q / 2 + turn, g + Q / 2 + turn].map(z => [Math.cos(z), Math.sin(z)]);
+    const on = (k, u) => { const s = pool[k], o = [0, 2].map(e => [(s[e] - cx) * u[0] + (s[e + 1] - cy) * u[1], (s[e] - cx) * -u[1] + (s[e + 1] - cy) * u[0]]); return { off: Math.max(Math.abs(o[0][1]), Math.abs(o[1][1])), lo: Math.min(o[0][0], o[1][0]), hi: Math.max(o[0][0], o[1][0]) }; };
+    const line = U.map(u => K.some(k => { if (!full(k)) return false; const o = on(k, u); return o.off <= 0.06 && Math.abs(o.lo) <= 0.08 && Math.abs(o.hi - q.r) <= 0.08; }));
+    const wall = U.map(u => K.some(k => { if (!(len[k] >= 0.03)) return false; const o = on(k, u); return o.off <= 0.12 && o.lo >= q.r - 0.08 && o.lo <= q.r + 0.08 && o.hi >= q.r + 0.03; }));
+    const n = [0, 1].find(k => line[k] && !wall[k] && wall[1 - k]); if (n == null) return null; const u = U[1 - n]; return { c: q.c, r: q.r, leaf: U[n], u, e: [cx + u[0] * q.r, cy + u[1] * q.r] }; });
 }
 
 /* 開口を見直す。戻り：{ open, add（足した引き戸などの数）, toDoor（扉の無い開口→扉）, drop（外した間違いの開口）, dropLen, windows: [{ i, len, a, b, wide }]（窓・外への引き戸の候補と、wide＝部屋の間の広い戸・ガラスの仕切り。壁からは引かない）,
