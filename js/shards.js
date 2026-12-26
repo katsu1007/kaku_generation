@@ -46,10 +46,15 @@ export function mergeShards({ faces = [], open = {}, segs = [], fixtures = [], d
   /* 図枠の内側・建物の外まわり（ほかの区画をいくつも囲む物）は、入れる先にしない */
   const wraps = c => c.f.area > 60 && F.filter(o => o !== c && !isS.has(o) && o.f.area >= 1 && o.f.area < c.f.area && inside(c, (o.b[0] + o.b[2]) / 2, (o.b[1] + o.b[3]) / 2)).length >= 3;
   const FR = new Map(), frame = q => { if (!FR.has(q)) FR.set(q, wraps(q)); return FR.get(q); };   // 図枠の内側は、最後の段（last。対象外の印が全部付いた後）では、となりの部屋とも数えない（机の形の区画が「部屋2つに接する」と見られて残っていた・2026-12-27）
+  const hit = (x0, y0, x1, y1, e) => { const d = (ax, ay, bx, by, px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax); return d(x0, y0, x1, y1, e[0], e[1]) * d(x0, y0, x1, y1, e[2], e[3]) <= 0 && d(e[0], e[1], e[2], e[3], x0, y0) * d(e[0], e[1], e[2], e[3], x1, y1) <= 0; };
   /* となり：ふちを 5cm おきに見て、線1本の向こう（3.5cm 以内）にある一番小さい区画 */
-  const link = new Map(); for (const c of S) { const P = c.f.poly, near = F.filter(o => o !== c && o.b[0] < c.b[2] + 0.1 && o.b[2] > c.b[0] - 0.1 && o.b[1] < c.b[3] + 0.1 && o.b[3] > c.b[1] - 0.1), v = new Map();
+  const link = new Map(); for (const c of S) { const P = c.f.poly, near = F.filter(o => o !== c && o.b[0] < c.b[2] + 0.2 && o.b[2] > c.b[0] - 0.2 && o.b[1] < c.b[3] + 0.2 && o.b[3] > c.b[1] - 0.2), v = new Map();
+    const SG = last ? segs.filter(q => q && Math.max(q[0], q[2]) > c.b[0] - 0.2 && Math.min(q[0], q[2]) < c.b[2] + 0.2 && Math.max(q[1], q[3]) > c.b[1] - 0.2 && Math.min(q[1], q[3]) < c.b[3] + 0.2) : [];
     P.forEach((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) return; const n = Math.max(1, Math.round(L / 0.05)), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
-      for (let k = 0; k < n; k++) { const x = a[0] + ux * L * (k + 0.5) / n, y = a[1] + uy * L * (k + 0.5) / n, o = pip(x - uy * 0.01, y + ux * 0.01, P) ? -1 : 1; let g = null; for (const q of near) if ((!g || q.f.area < g.f.area) && inside(q, x - uy * o * tol, y + ux * o * tol)) g = q; if (g) v.set(g, (v.get(g) || 0) + L / n); } });
+      for (let k = 0; k < n; k++) { const x = a[0] + ux * L * (k + 0.5) / n, y = a[1] + uy * L * (k + 0.5) / n, o = pip(x - uy * 0.01, y + ux * 0.01, P) ? -1 : 1; let g = null; for (const q of near) if ((!g || q.f.area < g.f.area) && inside(q, x - uy * o * tol, y + ux * o * tol)) g = q; if (last && g && frame(g)) g = null; if (g) v.set(g, (v.get(g) || 0) + L / n);
+        /* 最後の段：間に線が1本も無くて、形のすき間が 15cm までなら、線1本の向こうと同じにつながっていると見る（イスとテーブルの間でくびれて切れた窓ぎわ。自動車学校の受付） */
+        else if (last) for (const t of [0.07, 0.11, 0.15]) { const X = x - uy * o * t, Y = y + ux * o * t; for (const q of near) if (!frame(q) && (!g || q.f.area < g.f.area) && inside(q, X, Y)) g = q; if (!g) continue;
+          const xi = x + uy * o * 0.02, yi = y - ux * o * 0.02; if (!SG.some(e => hit(xi, yi, X, Y, e))) { v.set(g, (v.get(g) || 0) + L / n); c.gap = (c.gap || 0) + L / n; } break; } } });
     link.set(c, v); }
   /* 壁のへこみ（配管・物入れの箱など）：部屋との境の線が、切れ端の両側へ 30cm 以上、部屋の壁としてまっすぐ続いている。部屋の外なので足さない */
   const niche = (c, R) => { const P = R.f.poly; return P.some((a, i) => { const b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.2) return false; const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, n = Math.round(L / 0.05), o = pip((a[0] + b[0]) / 2 - uy * 0.01, (a[1] + b[1]) / 2 + ux * 0.01, P) ? -1 : 1; let k0 = -1, k1 = -1;
@@ -67,8 +72,8 @@ export function mergeShards({ faces = [], open = {}, segs = [], fixtures = [], d
     if (WETROOM.test(nm(R.f)) || (texts || []).some(t => t && WETROOM.test(String(t.t).normalize('NFKC')) && inside(R, t.x, t.y)) && R.f.area < 40) { no(c0, 'wet'); continue; }
     if (!(last && R.f.area >= 40) && fx.some(x => (x.t === 'toilet' || x.t === 'urinal') && inside(R, x.x, x.y))) { no(c0, 'wet fx'); continue; }   // 最後の段では、40㎡ 以上の部屋は、椅子を便器と見間違えていることがある（便所そのものではない）
     if (!plan.has(R)) plan.set(R, []); plan.get(R).push(...G); }
-  for (const [R, G] of plan) { const mem = [R.f, ...G.map(c => c.f)], sum = mem.reduce((s, f) => s + f.area, 0), geo = mem.reduce((s, f) => s + pArea(f.poly), 0), P = polyUnion(mem.map(f => f.poly), 0.06);
-    if (!P || P.length < 4 || pArea(P) > geo * 1.06 + 0.3 || pArea(P) < geo * 0.97) { no(R, 'union ' + (P ? r2(pArea(P)) : 0) + '/' + r2(geo)); continue; }
+  for (const [R, G] of plan) { const mem = [R.f, ...G.map(c => c.f)], sum = mem.reduce((s, f) => s + f.area, 0), geo = mem.reduce((s, f) => s + pArea(f.poly), 0), gap = G.reduce((s, c) => s + (c.gap || 0), 0), P = polyUnion(mem.map(f => f.poly), gap >= 0.4 ? 0.16 : 0.06);
+    if (!P || P.length < 4 || pArea(P) > geo * 1.06 + 0.3 + gap * 0.15 || pArea(P) < geo * 0.97) { no(R, 'union ' + (P ? r2(pArea(P)) : 0) + '/' + r2(geo)); continue; }
     const i = next++, keep = {}, runs = []; mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) { keep[k] = op[k]; runs.push(...op[k]); } delete op[k]; });
     const kr = keepEdgeRuns(runs, [P], 0.15); if (kr.length) op[String(i)] = kr;
     const nf = { ...R.f, i, area: r2(sum), poly: P, peri: r3(pLen(P)), merged: mem.map(f => f.i), shards: G.length }; delete nf.floor;

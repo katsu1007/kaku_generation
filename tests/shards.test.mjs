@@ -108,3 +108,10 @@ test('部屋をいくつも囲む区画（図枠の内側）が接していて�
   const F = [{ i: 0, name: '事務室', area: 11, peri: 14, poly: [[0, 0], [4, 0], [4, 3], [2, 3], [2, 2.5], [0, 2.5]] }, { i: 1, name: '', area: 1, peri: 5, poly: sq(0.01, 2.51, 1.99, 2.99) }, { i: 2, name: 'A', area: 4, peri: 8, poly: sq(5, 0, 7, 2) }, { i: 3, name: 'B', area: 4, peri: 8, poly: sq(5, 3, 7, 5) }, { i: 4, name: '', area: 200, peri: 60, poly: sq(-5, -5, 12, 9) }];
   const r = mergeShards({ faces: F, segs: [...box(0, 0, 4, 3), [0, 2.5, 2, 2.5], [2, 2.5, 2, 3]], last: true }); assert.equal(r.merged.length, 1); assert.deepEqual(r.merged[0].from, [0, 1]);
 });
+
+test('最後の段：間に線が1本も無く、形のすき間が 15cm までの切れ端は部屋に戻す。線（壁）がある時・最後の段でない時は戻さない', () => {
+  const F = () => [{ i: 0, name: '受付', area: 15, peri: 16, poly: sq(0.01, 1.1, 4.99, 3.99) }, { i: 1, name: '', area: 1.9, peri: 6, poly: sq(0.01, 0.01, 1.9, 0.99) }], S = [...box(0, 0, 5, 4), [-0.1, -0.1, 5.1, -0.1]];
+  const r = mergeShards({ faces: F(), segs: S, last: true }); assert.equal(r.merged.length, 1); assert.deepEqual(r.merged[0].from, [0, 1]); assert.equal(r.faces[0].name, '受付');
+  assert.equal(mergeShards({ faces: F(), segs: S }).merged.length, 0, '最後の段でない時');
+  assert.equal(mergeShards({ faces: F(), segs: [...S, [0, 1.0, 5, 1.0], [0, 1.08, 5, 1.08]], last: true }).merged.length, 0, '間に薄い壁の線がある時');
+});
