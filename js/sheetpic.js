@@ -87,7 +87,9 @@ export function drawPic(cv, p, big) {
       g.strokeStyle = ink; g.lineWidth = big ? 4 : 2; g.setLineDash(r.est ? [6, 5] : []); g.lineCap = 'butt'; g.strokeRect(x, y, w, h); g.setLineDash([]);
       if (!big) return;
       const fit = (t, max) => { let q = t; while (q.length > 1 && g.measureText(q).width > max) q = q.slice(0, -1); return q === t ? t : q.length > 2 ? q.slice(0, -1) + '…' : ''; };   // 1文字も入らない時は書かない
-      g.fillStyle = ink; g.font = `600 13px ${f}`; g.fillText(fit(r.name, w - 10), x + w / 2, y + h / 2 - (h > 48 ? 9 : 0));
+      g.fillStyle = ink; /* 狭い部屋は、字を少し小さくしてから省く（前は「廊下」「WC」も消えていた） */
+      for (const z of [13, 12, 11, 10]) { g.font = `600 ${z}px ${f}`; if (g.measureText(r.name).width <= w - 6) break; }
+      g.fillText(fit(r.name, w - 6), x + w / 2, y + h / 2 - (h > 48 ? 9 : 0));
       if (h > 48) { g.font = `13px ${f}`; g.fillText((r.w * r.d).toFixed(1) + '㎡', x + w / 2, y + h / 2 + 10); }
       if (r.est) return;
       g.strokeStyle = g.fillStyle = mid; g.lineWidth = 1; g.font = `12px ${f}`;

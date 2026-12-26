@@ -224,7 +224,8 @@ export function newProject(extra = {}) {
 function nextNumber() {
   const d = new Date();
   const base = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
-  const n = state.projects.filter(p => String(p.number || '').startsWith(base)).length + 1;
+  /* 今月の番号の一番大きい物の次。件数で数えると、案件を消した後に同じ番号が2つできる */
+  const n = Math.max(0, ...state.projects.map(p => { const m = String(p.number || '').match(/^(\d{6})-(\d+)$/); return m && m[1] === base ? +m[2] : 0; })) + 1;
   return `${base}-${String(n).padStart(3, '0')}`;
 }
 
