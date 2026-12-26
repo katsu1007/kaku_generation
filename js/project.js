@@ -19,6 +19,7 @@ import { mergeByFurniture } from './furnmerge.js';
 import { floorFill } from './floorfill.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
+import { tableFaces } from './outband.js';
 import { dimOutFaces, innerDimSegs } from './dimline.js';
 import { absorbIslands } from './islands.js';
 import { wallFill } from './wallfill.js';
@@ -2645,6 +2646,9 @@ function stepRooms(ctx) {
           /* 寸法線1本でふたをされた区画（外壁と寸法線の間の帯など。js/dimline.js・2026-12-15） */
           const off0 = { ...(p.drawing.faceOff || {}) }; O.concat(D0).forEach(i => { off0[i] = true; });
           const D = D0.concat(dimOutFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], off: off0 }));
+          /* 図の横に置いた表・凡例のマス（席数・収納量・仕上げの表。罫線の一部だけが区画になった物。js/outband.js・2026-12-26） */
+          D.forEach(i => { off0[i] = true; }); Object.entries((p.drawing.analysis || {}).marks || {}).forEach(([k, m]) => { if (m && m.s === 'out') off0[k] = true; });
+          D.push(...tableFaces({ faces: p.drawing.plan.faces, segs: p.drawing.plan.segs || [], texts: s2.texts || [], fixtures: p.drawing.fixtures || [], doors: s2.doors || [], off: off0 }));
           if (O.length || D.length) { const off = { ...(p.drawing.faceOff || {}) }, auto = {}; O.concat(D).forEach(i => { if (!off[i] || (p.drawing.offAuto || {})[i]) auto[i] = true; off[i] = true; }); p.drawing.faceOff = off; p.drawing.offAuto = auto; }   // offAuto：読み取りが外した所（人が外した所と分ける）
         } catch (e2) { console.warn('建物の外の区画を見分けられませんでした', e2); } }
         /* 表題欄・表のマスは、区画の形が線に沿った後（上の段）でないと四角いマスと見分けられないことがある（図枠の無い図面の表題欄・2026-12-15）。
