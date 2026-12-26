@@ -104,7 +104,7 @@ export function deskQty(x, texts = []) {
 
 /* 同じ形の椅子：曲線でできた椅子の大きさ（33〜80cm）の同じ形が、6つ以上あるか、もう椅子と分かった物（known）と同じ形なら、机にくっついていなくても椅子と見る。
  * 隣の椅子と線でつながった2〜4脚のかたまり（線の数が椅子の2〜4倍・奥行は椅子と同じ）も入れる
- * （自動車学校の待合室の A案。椅子が 26 脚あるのに、どれも机とつながって見えず、床がばらばらのままだった・2026-12-27）。known に無い物だけ返す */
+ * （ある待合室の図。椅子が 26 脚あるのに、どれも机とつながって見えず、床がばらばらのままだった・2026-12-27）。known に無い物だけ返す */
 const chairShapes = (clusters, K) => { const G = [];
   (clusters || []).forEach(x => { if (!x || !x.b || x.door || x.sparse || x.sub || !(x.arcShare >= 0.8) || !(x.short >= 330 && x.long <= 800)) return;
     const g = G.find(q => Math.abs(q[0].short - x.short) <= 15 && Math.abs(q[0].long - x.long) <= 15 && Math.abs(q[0].n - x.n) <= Math.max(2, x.n * 0.05)); if (g) g.push(x); else G.push([x]); });

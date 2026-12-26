@@ -47,3 +47,9 @@ test('all：両側の区画が同じでも、寸法線と分かった線は全�
   assert.deepEqual(innerDimSegs(segs, T, one), []); assert.deepEqual(innerDimSegs(segs, T, one, { all: true }), [8]);
   assert.deepEqual(innerDimSegs(segs, [{ t: '5,000', x: 3, y: 2.05 }], one, { all: true }), []);
 });
+test('外壁と寸法線の間の細い帯（0.4㎡ から）も外す。数字が乗っている線が寸法線で、その横の壁の線は寸法線と見ない', () => {
+  /* 壁（y=0 と -0.15）の 35cm 下に寸法線。数字は寸法線の上。両端は引き出し線で閉じている */
+  const segs = [[0, 0, 2.5, 0], [0, -0.15, 2.5, -0.15], [0, 0, 0, 4], [2.5, 0, 2.5, 4], [0, 4, 2.5, 4], [0, -0.5, 2.5, -0.5], [0, -0.15, 0, -0.6], [2.5, -0.15, 2.5, -0.6]];
+  const faces = [{ i: 1, name: '', area: 10, poly: [[0, 0], [2.5, 0], [2.5, 4], [0, 4]] }, { i: 2, name: '', area: 0.875, poly: [[0, -0.5], [2.5, -0.5], [2.5, -0.15], [0, -0.15]] }], t = [{ t: '2500', x: 1.25, y: -0.45 }];
+  assert.deepEqual(dimOutFaces({ faces, segs, texts: t }), [2]); assert.deepEqual(dimOutFaces({ faces, segs, texts: [] }), []);
+});

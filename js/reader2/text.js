@@ -66,7 +66,9 @@ const ROOM_WORD_RE = new RegExp('^(?:' + [
 /* 家具の札・注記（「受付カウンター 下部：地袋」「○○テーブル」「※廊下」など）は、部屋の名前にしない。cleanRoomName は「・」でつないだ名前から、それだけを外す（2026-12-27） */
 const FURN_LABEL_RE = /(カウンター|テーブル|デスク|ソファー?|ベンチ|ロッカー|キャビネット|ワゴン|チェア|机|椅子|スツール|サイドボード|食器棚|下駄箱|書棚|本棚)( .*|[(（].*)?$/, NOTE_LABEL_RE = /[:：※]|下部|上部|既設|再利用|撤去|新設|取替|移設/;
 export const isLabelName = t => { const n = String(t || '').normalize('NFKC').replace(/\s+/g, ' ').trim(); return FURN_LABEL_RE.test(n) || NOTE_LABEL_RE.test(n); };
-export const cleanRoomName = t => String(t || '').split('・').filter(n => n && !isLabelName(n)).join('・');
+/* 部屋の中にある物の札。「便所・トイレブース」「冷蔵庫・厨房」のように、ほかの部屋の名前とつながっている時だけ外す（「冷蔵庫」だけの区画は、食品工場などの部屋かもしれないので残す。2026-12-27） */
+const PART_NAME_RE = /^(?:(?:トイレ|便所|便器|シャワー)?ブース|(?:冷凍)?冷蔵庫|冷凍庫|製氷機|自販機|自動販売機|洗濯機|乾燥機|複合機|券売機|手洗い?器?)[0-9A-Z]?$/i;
+export const cleanRoomName = t => { const L = String(t || '').split('・').filter(n => n && !isLabelName(n)), R = L.filter(n => !PART_NAME_RE.test(n.normalize('NFKC').replace(/\s+/g, ''))); return (R.length ? R : L).join('・'); };
 export const isRoomName = t => { const n = String(t || '').normalize('NFKC').replace(/\s+/g, ''); return classify(t) === 'room' || (n.length <= 12 && ROOM_WORD_RE.test(n)); };
 
 /* 1〜2文字の文字が、同じ高さ（または同じ横位置）で等間隔に並んでいれば、1つの言葉につなぐ。

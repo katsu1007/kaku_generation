@@ -41,3 +41,11 @@ test('窓ぎわの小さいくぼみ：外の壁ぎわで、両横が壁の中�
   /* 部屋の端のベッドの頭の上（横の片方は床、もう片方は部屋の端の壁） */
   assert.deepEqual(type({ faces: [R(1, 0, 0, 4, 3), R(2, 0, 3.05, 1.4, 3.9), R(3, 1.45, 3.05, 4, 3.9)] }), {});
 });
+
+test('「吹抜」と書いてある区画は、床が無いので対象外。「上部吹抜」（床がある）・ほかの部屋の名前がある所・下の階の同じ場所には付けない', () => {
+  assert.equal(scopeKind('吹抜'), 'void'); assert.equal(scopeKind('吹き抜け'), 'void'); assert.equal(scopeKind('上部吹抜'), '');
+  const floor = dx => [R(1 + dx, dx, 0, dx + 8, 6), R(2 + dx, dx + 8, 0, dx + 12, 6), R(3 + dx, dx, 6, dx + 12, 9), R(4 + dx, dx + 12, 0, dx + 15, 9)];
+  const M = outOfScope({ faces: [...floor(0), ...floor(100)], texts: [{ t: '吹抜', x: 4, y: 3 }] });
+  assert.deepEqual(Object.keys(M), ['1']); assert.equal(M[1].type, 'void'); assert.match(M[1].why, /床が無い/);
+  assert.deepEqual(Object.keys(outOfScope({ faces: floor(0), texts: [{ t: '吹抜', x: 4, y: 3 }, { t: 'ホール', x: 5, y: 1 }] })), []);
+});

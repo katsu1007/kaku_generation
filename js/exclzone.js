@@ -6,6 +6,7 @@
  * 「※…は工事対象外」のような注意書きは使わない。切り分けられなかった字は miss で返す（画面で知らせる）
  * 切り分けた囲いの区画には excl: true を付ける（js/outscope.js が「対象外」の印にする）。残りの部屋は、元の区画の番号のまま */
 import { traceCells } from './openmerge.js';
+import { liveOpen } from './openkeys.js';
 export const isExcl = t => { const n = String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, ''); return /^(本?工事)?対象外(部分|範囲|エリア)?$|^(本?工事)(範囲|区域)外$/.test(n) || /^[^※*は]{1,12}内工事対象外$/.test(n); };
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const segD = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0; return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t); };
@@ -39,7 +40,7 @@ export function exclBoxes(segs, texts) {
 
 export function cutExcluded({ faces = [], open = {}, segs = [], texts = [], off = {} } = {}) {
   const T = (texts || []).filter(t => t && isExcl(t.t) && isFinite(t.x) && isFinite(t.y)), res = { faces, open, cuts: [], miss: [] }; if (!T.length) return res;
-  const Z = exclBoxes(segs, T); let F = (faces || []).slice(), op = { ...(open || {}) }, nextI = Math.max(-1, ...F.map(f => +f.i || 0)) + 1, nextNo = Math.max(0, ...F.map(f => +f.no || 0)) + 1;
+  const Z = exclBoxes(segs, T); let F = (faces || []).slice(), op = liveOpen(faces, open), nextI = Math.max(-1, ...F.map(f => +f.i || 0)) + 1, nextNo = Math.max(0, ...F.map(f => +f.no || 0)) + 1;
   for (const z of Z) { const [bx0, by0, bx1, by1] = z.box, bA = (bx1 - bx0) * (by1 - by0);
     for (const f of F.slice()) { if (!f || !f.poly || f.poly.length < 3 || off[f.i] || f.excl) continue;
       const P = f.poly, xs = P.map(p => p[0]), ys = P.map(p => p[1]), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys); if (X0 >= bx1 || X1 <= bx0 || Y0 >= by1 || Y1 <= by0 || polyA(P) > 400) continue;

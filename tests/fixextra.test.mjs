@@ -10,6 +10,8 @@ const taps = (y, xs, r = 0.02) => xs.flatMap(x => circle(x, y, r));
 test('四角と小さい丸を線から見つける', () => {
   assert.equal(rectsOf([...rect(0, 0, 2, 1), [0, 3, 2, 3]]).length, 1);
   const d = dotsOf([...circle(1, 1, 0.02), ...circle(3, 1, 0.3)]); assert.equal(d.length, 1); assert.ok(Math.abs(d[0].x - 1) < 0.001);
+  /* 蛇口の先が丸のすぐ脇（2mm）に触れている */
+  const spout = [[1.022, 1.0, 1.022, 1.05], [1.022, 1.05, 1.03, 1.1]]; assert.equal(dotsOf([...circle(1, 1, 0.02), ...spout]).length, 1, '蛇口に触れた排水の丸');
 });
 
 test('槽が1つで、水栓が同じ間隔で3つ以上並ぶ長い台は、手洗い流し', () => {
@@ -36,4 +38,16 @@ test('器具の名前が書いてある、器具の大きさの四角だけを�
   assert.equal(one(rect(0, 0, 3, 3.6), 'KITCHEN').length, 0);
   assert.equal(one(rect(0, 0, 0.8, 1.6), '洋室').length, 0);
   assert.equal(one(kit, 'KITCHEN', { fixtures: [{ t: 'counter', b: [0, 0, 1.8, 0.6] }] }).length, 0, '今ある器具と重なる');
+});
+
+test('角形鋼管の柱：肉厚の分だけ離れた二重の正方形で中が空の物だけ。排水のある洗面器・長方形・片側だけ厚い物は違う', async () => {
+  const { tubeColumn } = await import('../js/fixextra.js');
+  const sq = (x0, y0, x1, y1, r = 0.03) => [[x0 + r, y0, x1 - r, y0], [x1, y0 + r, x1, y1 - r], [x1 - r, y1, x0 + r, y1], [x0, y1 - r, x0, y0 + r], [x0, y0 + r, x0 + r, y0], [x1 - r, y0, x1, y0 + r], [x1, y1 - r, x1 - r, y1], [x0 + r, y1, x0, y1 - r]];
+  const col = [...sq(0, 0, 0.4, 0.4), ...sq(0.016, 0.016, 0.384, 0.384, 0.016)], b = [0, 0, 0.4, 0.4];
+  assert.equal(tubeColumn(b, col), true);
+  assert.equal(tubeColumn(b, [...col, [-1, 0.2, 2, 0.2]]), true, '通り芯が通っていても柱');
+  assert.equal(tubeColumn(b, [...col, [0.18, 0.2, 0.2, 0.22], [0.2, 0.22, 0.22, 0.2], [0.22, 0.2, 0.2, 0.18], [0.2, 0.18, 0.18, 0.2]]), false, '真ん中に排水がある');
+  assert.equal(tubeColumn(b, sq(0, 0, 0.4, 0.4)), false, '1重の四角');
+  assert.equal(tubeColumn(b, [...sq(0, 0, 0.4, 0.4), ...sq(0.016, 0.016, 0.384, 0.36, 0.016)]), false, '片側だけ厚い（水栓の台がある流し）');
+  assert.equal(tubeColumn([0, 0, 0.5, 0.4], [...sq(0, 0, 0.5, 0.4), ...sq(0.016, 0.016, 0.484, 0.384, 0.016)]), false, '長方形');
 });

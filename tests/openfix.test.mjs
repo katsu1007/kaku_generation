@@ -1,7 +1,7 @@
 /* 開口の見直し（js/openfix.js）：壁の2本線の切れ目を両端の小口から探し、引き戸・窓・扉の無い開口を分ける */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jambOpenings, jambKind, fixOpenings, windowsToRooms, doorClosings } from '../js/openfix.js';
+import { jambOpenings, jambKind, fixOpenings, windowsToRooms, doorClosings, edgeOnly } from '../js/openfix.js';
 
 /* 厚み 0.1 の横の壁（y=3.0〜3.1）。x0〜x1 が切れていて、両端に小口がある。下が部屋 1、上が部屋 2 */
 const wall = (x0, x1, y = 3, t = 0.1, L = 6) => [[0, y, x0, y], [x1, y, L, y], [0, y + t, x0, y + t], [x1, y + t, L, y + t], [x0, y, x0, y + t], [x1, y, x1, y + t]];
@@ -129,4 +129,65 @@ test('紙の余白の大きい枠（中に区画がいくつも入っている�
   const big = { ...R(9, -20, -20, 40, 40), area: 600 }, more = [0, 1, 2, 3, 4].map(k => ({ ...R(20 + k, 10 + k * 5, 10, 14 + k * 5, 15), area: 20 }));
   const S = [...wall(2, 4), [2, 3.03, 4, 3.03], [2, 3.05, 4, 3.05], [2, 3.07, 4, 3.07]];
   assert.deepEqual(fixOpenings({ open: {}, segs: S, faces: [two[0], big, ...more] }).windows.map(w => w.i), [1]);
+});
+
+test('丸いベンチの輪郭（同じ半径の円弧3つ・板の線が無い）は扉と見ない。扉の板がある円弧・2つだけの円弧は残す', async () => {
+  const { roundArcs } = await import('../js/openfix.js');
+  const c3 = [[0, 0], [0.46, 0], [0.23, 0.4]].map(c => ({ c, m: [c[0] + 0.5, c[1]], r: 0.58 })), slat = [[-1, 0.2, 1, 0.2]];
+  assert.equal(roundArcs(c3, slat).length, 3);
+  assert.equal(roundArcs(c3, [...slat, [0, 0, 0, 0.58], [0.46, 0, 0.46, 0.58], [0.23, 0.4, 0.23, 0.98]]).length, 0, '板の線がある＝扉');
+  assert.equal(roundArcs(c3.slice(0, 2), slat).length, 0);
+  const R1 = { i: 1, poly: [[-3, -3], [3, -3], [3, 3], [-3, 3]], area: 36, cx: 0, cy: 0 }, d = { ty: 'd', len: 0.5, a: [-0.3, -0.1], b: [0.2, -0.1], n: [0, -1] }, wall = { ty: 'd', len: 0.8, a: [-3, 1], b: [-3, 1.8], n: [-1, 0] };
+  assert.deepEqual(fixOpenings({ open: { 1: [d, wall] }, segs: slat, faces: [R1], doors: c3, leaf: slat }).open[1], [wall]);
+});
+
+test('部屋のふちに無い開口は外す：真ん中の扉・同じ所の2重の開口。ふちの扉・中に含む便所との境の扉は残す', async () => {
+
+  const P = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], O = { i: 1, area: 100, poly: P(0, 0, 10, 10) }, WC = { i: 2, area: 4, poly: P(4, 4, 6, 6) };
+  const edge = { ty: 'd', len: 0.8, a: [1, 0], b: [1.8, 0], n: [0, -1] }, mid = { ty: 'd', len: 0.8, a: [2, 2], b: [2.8, 2], n: [0, -1] }, core = { ty: 'd', len: 0.8, a: [4.5, 3.95], b: [5.3, 3.95], n: [0, 1] };
+  let R = edgeOnly({ open: { 1: [edge, mid, core] }, faces: [O, WC] });
+  assert.deepEqual(R.open[1], [edge, core]); assert.equal(R.inner, 1);
+  assert.deepEqual(edgeOnly({ open: { 1: [mid] }, faces: [{ ...O, hand: true }] }).open[1], [mid], '手で直した区画は触らない');
+  const wide = { ty: 'g', len: 1.4, a: [9.7, 3], b: [9.74, 4.4], n: [1, 0] }, door = { ty: 'd', len: 1, a: [10, 3.3], b: [10, 4.3], n: [1, 0] };
+  R = edgeOnly({ open: { 1: [wide, door] }, faces: [O] }); assert.deepEqual(R.open[1], [door]); assert.equal(R.twice, 1);
+  assert.deepEqual(edgeOnly({ open: { 1: [wide] }, faces: [O] }).open[1], [wide], 'すぐ外に扉が無ければ残す');
+});
+
+test('廊下をまたいで一直線に並んだ壁の端どうしは、開口と見ない（間を廊下の壁の線が横切る）', () => {
+  const v = (x, y0, y1) => [[x, y0, x, y1], [x + 0.2, y0, x + 0.2, y1]];   // 縦の壁
+  const segs = [...v(3, 0, 1.7), [3, 1.7, 3.2, 1.7], ...v(3, 5, 8), [3, 5, 3.2, 5]], cross = [[0, 3.4, 6, 3.4], [0, 3.6, 6, 3.6]];
+  const faces = [R(1, 0, 0, 3, 8), R(2, 3.2, 0, 6, 8)];
+  const g = S => Object.values(fixOpenings({ open: {}, segs: S, faces }).open).flat().filter(r => r.ty === 'g' && r.src === 'jamb').length;
+  assert.equal(g(segs), 2, '横切る線が無ければ、扉の無い開口');
+  assert.equal(g([...segs, ...cross]), 0);
+});
+
+test('扉の閉まる所：板の線が枠の厚みの分だけ吊元の先まであっても、壁の線が扉の所を通して描いてあっても分かる', () => {
+  const door = { c: [5, 0], m: [5 - 0.6 * Math.SQRT1_2, 0.6 * Math.SQRT1_2], r: 0.6 }, leaf = [5, -0.1, 5, 0.6], wall = [3, 0, 6, 0];
+  const Q = doorClosings([door], [leaf, wall, [5, 0, 4.4, 0]])[0];
+  assert.deepEqual(Q.u.map(x => Math.round(x)), [-1, 0]);
+  assert.equal(doorClosings([door], [leaf, wall, [5, -2, 5, 3]])[0], null, '板の向きにも通しの線がある時は決めない');
+});
+
+test('1枚の扉が半分ずつ2つに割れて出た所・短く出た所は、扉の幅の1つにそろえる', () => {
+  const faces = [R(1, 0, 0, 6, 3), R(2, 0, 3.1, 6, 6)], q = { c: [2, 3], m: [2 + 0.8 * Math.SQRT1_2, 3 - 0.8 * Math.SQRT1_2], r: 0.8 };
+  const segs = [[0, 3, 2, 3], [2.8, 3, 6, 3], [0, 3.1, 2, 3.1], [2.8, 3.1, 6, 3.1], [2, 3, 2, 3.1], [2.8, 3, 2.8, 3.1]], leaf = [...segs, [2, 3, 2, 2.2]];
+  const half = [{ ty: 'd', len: 0.45, a: [2, 3], b: [2.4, 2.8], n: [0.4, 0.9] }, { ty: 'd', len: 0.45, a: [2.4, 2.8], b: [2.8, 3], n: [-0.4, 0.9] }], short = { ty: 'd', len: 0.74, a: [2.03, 3.1], b: [2.77, 3.1], n: [0, -1] };
+  const X = fixOpenings({ open: { 1: half, 2: [short] }, segs, faces, doors: [q], leaf }), d = i => X.open[i].filter(r => r.ty === 'd');
+  assert.deepEqual([d(1).length, d(1)[0].len, d(2).length, d(2)[0].len], [1, 0.8, 1, 0.8]);
+});
+
+test('両引き戸：左右の板が同じ線の上で突き合わせ・真ん中に区切り・壁の面の線が無い物は、外に面していても扉。引違い窓は窓のまま', () => {
+  const W = wall(2, 4, 0, 0.15), room = [R(1, 0, 0.15, 6, 5)], leaf = (o, a, b) => [a, o, b, o];
+  const split = [...W, leaf(0.06, 2, 3), leaf(0.06, 3, 4), leaf(0.09, 2, 3), leaf(0.09, 3, 4), [3, 0.06, 3, 0.09]];
+  const X = fixOpenings({ open: {}, segs: split, faces: room });
+  assert.deepEqual((X.open[1] || []).map(r => [r.ty, r.len]), [['d', 2]]); assert.equal(X.windows.length, 0);
+  const win = [...W, leaf(0, 2, 4), leaf(0.15, 2, 4), leaf(0.06, 2, 3.02), leaf(0.09, 2.98, 4), [3, 0.06, 3, 0.09]];
+  assert.equal((fixOpenings({ open: {}, segs: win, faces: room }).open[1] || []).length, 0);
+});
+test('同じ種類の長い扉の中に入っている短い扉は、2重なので外す。種類が違う・向きが反対・はみ出す物は残す', () => {
+  const room = [{ i: 1, area: 20, poly: [[0, 0], [5, 0], [5, 4], [0, 4]] }], d = (a, b, o = {}) => ({ ty: 'd', len: Math.abs(b - a), a: [a, 0], b: [b, 0], n: [0, -1], ...o });
+  const X = edgeOnly({ faces: room, open: { 1: [d(1, 3, { pair: 'double' }), d(1, 2, { src: 'leaf' })] } }); assert.deepEqual(X.open[1].map(r => r.len), [2]); assert.equal(X.twice, 1);
+  assert.equal(edgeOnly({ faces: room, open: { 1: [d(1, 3), d(2.5, 3.5)] } }).open[1].length, 2);
+  assert.equal(edgeOnly({ faces: room, open: { 1: [d(1, 3), d(1, 2, { ty: 'g' })] } }).open[1].length, 2);
 });

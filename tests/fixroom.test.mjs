@@ -93,3 +93,30 @@ test('器具の絵の折れ線から、図面の線に無い曲線だけを取�
   const c = curvesOf(path); assert.equal(c.length, n); assert.ok(c.every(s => Math.abs(Math.hypot(s[0] - 1, s[1] - 3) - 0.2) < 0.003));
   assert.equal(curvesOf(path, c).length, 0, '図面の線にもうある物は足さない');
 });
+
+test('洗濯機・照明の大きい丸だけの箱と、開いた扉の板でできた四角は、洗面台ではない', () => {
+  const b = [0, 0, 1.2, 0.7], top = rect(...b);
+  assert.equal(shape('counter', b, [...top, ...circle(0.6, 0.35, 0.29)]).rule, 'shape-bigcircle');
+  assert.equal(shape('counter', b, [...top, ...circle(0.6, 0.35, 0.29), ...circle(0.6, 0.35, 0.2)]).rule, 'shape-bigcircle', '洗濯機の中の円');
+  assert.equal(shape('counter', b, [...top, ...circle(0.6, 0.35, 0.2)]), null, '直径 40cm の鉢');
+  /* 吊元 (0,0)・半径 0.8・右へ開いた板は (0,0)-(0,0.8)。箱の左の辺がその板 */
+  const q = [0, 0, 0.5, 0.9], leaf = [{ c: [0, 0], m: [0.8 * Math.SQRT1_2, 0.8 * Math.SQRT1_2], r: 0.8 }], go = doors => roomTypes([{ t: 'counter', b: q }], { segs: rect(...q), doors, scale: 1 })[0];
+  assert.equal(go(leaf).rule, 'shape-doorleaf'); assert.equal(go([]), null);
+});
+
+test('四辺のうち1つしか端まで線が無い箱（机といすの重なり）は、洗面台ではない。L字の台は残す', () => {
+  const b = [0, 0, 1.1, 0.7], one = [[0, 0, 1.1, 0], [0, 0.7, 0.5, 0.7], [0, 0, 0, 0.4], [1.1, 0, 1.1, 0.35]];
+  assert.equal(shape('counter', b, one).rule, 'shape-ragged');
+  assert.equal(shape('counter', b, [[0, 0, 1.1, 0], [0, 0, 0, 0.7], [0, 0.7, 0.5, 0.7], [1.1, 0, 1.1, 0.35]]), null, 'L字');
+  assert.equal(shape('counter', b, [[0, 0, 1.1, 0]]), null, '線が1本だけ（ほかの辺がまったく無い）では決めない');
+});
+
+test('同じ部屋に鉢や水栓を描いた洗面台があるのに、中が空の箱は、器具ではない', () => {
+  const faces = [{ i: 1, name: '', area: 24, poly: sq(0, 0, 6, 4) }, { i: 2, name: '', area: 24, poly: sq(10, 0, 16, 4) }], drawn = [1, 0, 2, 0.5], bare = [4, 0, 4.5, 0.5], far = [12, 0, 12.5, 0.5];
+  const segs = [...rect(...drawn), ...circle(1.5, 0.2, 0.02), ...circle(1.5, 0.4, 0.02), ...rect(...bare), ...rect(...far)];
+  const go = items => roomTypes(items, { faces, zones: [{ faces: [1], name: '便所' }, { faces: [2], name: '便所' }], segs, scale: 1 });
+  const R = go([{ t: 'counter', b: drawn }, { t: 'sink', b: bare }, { t: 'sink', b: far }]);
+  assert.equal(R[0], null); assert.equal(R[1].rule, 'room-bare'); assert.equal(R[1].confirm, true); assert.equal(R[2], null, '別の部屋（比べる物が無い）');
+  assert.equal(go([{ t: 'counter', b: drawn }, { t: 'sink', b: bare, lock: true }])[1], null, '人が決めた器具');
+  assert.equal(go([{ t: 'sink', b: bare }])[0], null, '比べる物が無い');
+});

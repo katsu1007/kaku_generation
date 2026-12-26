@@ -8,6 +8,7 @@
  * ほかの区画をいくつも囲む区画（図枠の内側）・ドアで仕切られた区画どうし・手で囲んだ区画・200㎡ を超える区画、まとめて 500㎡ 超。
  * 元の区画は split に覚えるので「細かい区画に分ける」で戻せる */
 import { polyUnion } from './openmerge.js';
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const STAIR = /階段|上り|下り|^UP$|^DN$/i;
@@ -93,7 +94,7 @@ export function mergeByFurniture({ faces, open = {}, segs = [], clusters = [], f
   const groups = new Map(); F.forEach(f => { const r = find(f); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(f); });
   /* 家具の下の床（どの家具の四角にも入る同じマスは1回だけ） */
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   for (const mem of groups.values()) { if (mem.length < 2) continue;
     const memS = new Set(mem), cellSet = new Map();
     linkSets.forEach(L => { if (![...L.faces].every(f => memS.has(f))) return; L.cells.forEach(([x, y]) => cellSet.set(Math.round(x / cs) + ':' + Math.round(y / cs), [x, y])); });

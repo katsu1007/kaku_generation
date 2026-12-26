@@ -4,25 +4,25 @@
  *   ・両端に、線をまたぐ短い線（引き出し線・矢印の斜線。線と平行でない物）が 5cm 以内を通る
  *   ・5〜40cm 横に平行な線が線の3割以上ない（壁の2本線ではない）
  * 寸法線でふたをされた区画：まわりの2割以上が寸法線の辺で、その辺の外 30cm に、ほかの区画（200㎡ 以下・外の印の無い物）が無い。
- *   広さ 1.5〜200㎡、手で囲んだ区画は見ない。
+ *   広さ 0.4〜200㎡、手で囲んだ区画は見ない。
  *   （建物の外壁と寸法線の間の帯・寸法線と詳細図の間の所。今までの dimFaces は数字が2つ以上並ぶ辺だけを見ていた） */
 import { dimNet } from './outband.js';
 const pip = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const DIM = /^\d{1,3}(,\d{3})+$|^\d{3,5}$/;
 
-export function dimSegs(segs = [], texts = []) {
+export function dimSegs(segs = [], texts = [], { close = false } = {}) {
   const T = (texts || []).map(t => { const s = String((t && t.t) || '').trim(); return { s, v: +s.replace(/,/g, '') / 1000, x: +t.x, y: +t.y }; })
     .filter(t => DIM.test(t.s) && t.v >= 0.3 && isFinite(t.x) && isFinite(t.y));
   if (!T.length) return [];
   const C = 2, G = new Map();
   for (const t of T) { const k = Math.floor(t.x / C) * 100003 + Math.floor(t.y / C); let a = G.get(k); if (!a) G.set(k, a = []); a.push(t); }
-  const cand = [];
+  const cand = [], on = new Map();
   segs.forEach((s, i) => { if (!s) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < 1) return;
     const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L, mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, r = L / 2 + 1;
     for (let gx = Math.floor((mx - r) / C); gx <= Math.floor((mx + r) / C); gx++) for (let gy = Math.floor((my - r) / C); gy <= Math.floor((my + r) / C); gy++) for (const t of G.get(gx * 100003 + gy) || []) {
       if (Math.abs(t.v - L) > Math.max(0.03, L * 0.03)) continue;
       const u = (t.x - s[0]) * ux + (t.y - s[1]) * uy, d = Math.abs((t.x - s[0]) * -uy + (t.y - s[1]) * ux);
-      if (d <= 0.6 && u >= L * 0.1 && u <= L * 0.9) { cand.push(i); return; } } });
+      if (d <= 0.6 && u >= L * 0.1 && u <= L * 0.9) { cand.push(i); if (close) on.set(i, [t, d]); return; } } });
   if (!cand.length) return [];
   /* 線の索引（両端と中点の 1m のマス） */
   const SI = new Map();
@@ -37,6 +37,8 @@ export function dimSegs(segs = [], texts = []) {
     let w = 0;
     for (const k of near((s[0] + s[2]) / 2, (s[1] + s[3]) / 2)) { if (k === i) continue; const q = segs[k];
       const d1 = (q[0] - s[0]) * -uy + (q[1] - s[1]) * ux, d2 = (q[2] - s[0]) * -uy + (q[3] - s[1]) * ux; if (Math.abs(d1 - d2) > 0.02 || Math.abs(d1) < 0.05 || Math.abs(d1) > 0.4) continue;
+      /* 数字がこの線に乗っていて（15cm 以内）、横の線からは離れている時は、横の線は測っている壁の方（2026-12-27） */
+      if (on.has(i)) { const [t, d] = on.get(i), l = Math.hypot(q[2] - q[0], q[3] - q[1]); if (d <= 0.15 && Math.abs((t.x - q[0]) * (q[3] - q[1]) - (t.y - q[1]) * (q[2] - q[0])) / (l || 1) >= d + 0.15) continue; }
       const t1 = (q[0] - s[0]) * ux + (q[1] - s[1]) * uy, t2 = (q[2] - s[0]) * ux + (q[3] - s[1]) * uy; w += Math.max(0, Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2))); }
     if (w >= L * 0.3) continue;
     out.push(i); }
@@ -47,7 +49,7 @@ export function dimSegs(segs = [], texts = []) {
 /* 寸法線は、上の物に、1本の線に数字がいくつも並ぶ物・区切りごとにばらした物（js/outband.js の dimNet）も足して見る（2026-12-26） */
 export function dimOutFaces({ off = {}, ...I } = {}) {
   /* 寸法線が2段・3段の時は、外した帯の内側にもう1本帯がある。外した所を区画の無い所と見て、増えなくなるまで繰り返す（4回まで） */
-  const all = [], o = { ...off }, ids = [...new Set([...dimSegs(I.segs, I.texts), ...dimNet(I.segs, I.texts).dims])]; if (!ids.length) return [];
+  const all = [], o = { ...off }, ids = [...new Set([...dimSegs(I.segs, I.texts, { close: true }), ...dimNet(I.segs, I.texts).dims])]; if (!ids.length) return [];
   for (let n = 0; n < 4; n++) { const L = dimOutOnce({ ...I, off: o, ids }); if (!L.length) break; L.forEach(i => { o[i] = true; all.push(i); }); }
   return all;
 }
@@ -63,7 +65,7 @@ function dimOutOnce({ faces = [], segs = [], off = {}, minShare = 0.2, ids = [] 
       for (let i = 0; i < m; i++) { const x = a[0] + ux * L * (i + 0.5) / m, y = a[1] + uy * L * (i + 0.5) / m; let hit = false; for (let gx = Math.floor(x - 0.05); gx <= Math.floor(x + 0.05) && !hit; gx++) for (let gy = Math.floor(y - 0.05); gy <= Math.floor(y + 0.05) && !hit; gy++) for (const q of BG.get(gx * 100003 + gy) || []) { const s = segs[q], l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < 0.03) continue; const vx = (s[2] - s[0]) / l, vy = (s[3] - s[1]) / l; if (Math.abs(vx * ux + vy * uy) < 0.9) continue; const d = Math.abs((x - s[0]) * -vy + (y - s[1]) * vx), u = (x - s[0]) * vx + (y - s[1]) * vy; if (d <= 0.05 && u >= -0.05 && u <= l + 0.05) { hit = true; break; } } if (!hit) n += L / m; } }
     return n; };
   const out = [];
-  for (const f of F) { if (off[f.i] || f.hand || f.area < 1.5 || f.area > 200) continue;
+  for (const f of F) { if (off[f.i] || f.hand || f.area < 0.4 || f.area > 200) continue;
     const P = f.poly, b0 = bb.get(f);
     const ds = DS.filter(s => Math.max(s[0], s[2]) >= b0[0] - 0.05 && Math.min(s[0], s[2]) <= b0[2] + 0.05 && Math.max(s[1], s[3]) >= b0[1] - 0.05 && Math.min(s[1], s[3]) <= b0[3] + 0.05);
     if (!ds.length) continue;

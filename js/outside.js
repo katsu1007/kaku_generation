@@ -211,3 +211,26 @@ export function dimFaces({ faces = [], segs = [], texts = [] } = {}) {
   }
   return out;
 }
+
+/* 部屋の無い所に取り残された小さい区画（4㎡ 以下・名前なし・器具なし・扉なし）の番号（2026-12-27）。どちらかに当たる物：
+ *   ・ひとりぼっち：まわり（35cm 先まで）に、ほかの部屋の区画がほとんど無い（1割2分まで）。バルコニーの寸法線の間・外壁と寸法線の間・EV の中の三角
+ *   ・ふたが線1本：まわりの4割以上が、線1本だけ（5〜45cm 外に平行な線が無い）で、その外 1m に何も無い。建物の外壁は2本線で描くので、線1本で外に面した所は部屋ではない（外の柱・寸法線の帯・戸袋の囲い）
+ * 壁を線1本で描く図面（4㎡ 以上の部屋の3割以上が、まわりの3割5分以上で線1本だけで外に面している）では、後の方は使わない。人が「元に戻す」で戻せる */
+export function loneFaces({ faces = [], segs = [], fixtures = [], open = {}, off = {} } = {}) {
+  const A0 = (faces || []).filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0 && !(off && off[f.i])).map(f => { const b = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }); return { f, b, P: f.poly }; });
+  const at = (c, x, y) => { if (x < c.b[0] || x > c.b[2] || y < c.b[1] || y > c.b[3]) return false; let r = false; const P = c.P; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; };
+  /* 図枠の内側・建物の外まわりの大きい区画（ほかの区画を8つ以上囲む）は、部屋と数えない */
+  const F = A0.filter(c => c.f.area < 60 || A0.filter(g => g !== c && g.f.area < c.f.area && g.f.area >= 0.5 && at(c, g.P[0][0], g.P[0][1]) && at(c, g.P[2][0], g.P[2][1])).length < 8); if (F.length < 3) return [];
+  const fx = (fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]), cand = c => c.f.area <= 4 && !c.f.hand && !String(c.f.name || '').trim() && !(open[c.f.i] || []).some(r => r && r.ty === 'd') && !fx.some(p => at(c, p[0], p[1]));
+  const C = new Set(F.filter(cand)); if (!C.size) return [];
+  const G = new Map(); (segs || []).forEach(s => { if (!s) return; const l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < 0.2) return; const n = Math.ceil(l / 0.5); let last; for (let t = 0; t <= n; t++) { const k = Math.floor(s[0] + (s[2] - s[0]) * t / n) * 100003 + Math.floor(s[1] + (s[3] - s[1]) * t / n); if (k === last) continue; last = k; let a = G.get(k); if (!a) G.set(k, a = new Set()); a.add(s); } });
+  const near = (x, y) => { const r = new Set(); for (let i = Math.floor(x - 0.5); i <= Math.floor(x + 0.5); i++) for (let j = Math.floor(y - 0.5); j <= Math.floor(y + 0.5); j++) (G.get(i * 100003 + j) || []).forEach(s => r.add(s)); return r; };
+  /* 辺を 10cm おきに見る：[まわりの長さ, 部屋に面した長さ, 線1本で外に面した長さ] */
+  const look = c => { let n = 0, room = 0, bare = 0; const R = [c.b[0] - 1.1, c.b[1] - 1.1, c.b[2] + 1.1, c.b[3] + 1.1], N = F.filter(g => g !== c && g.b[0] < R[2] && g.b[2] > R[0] && g.b[1] < R[3] && g.b[3] > R[1]);
+    c.P.forEach((a, i) => { const b = c.P[(i + 1) % c.P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.02) return; n += L; const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; let wx = -uy, wy = ux; if (at(c, (a[0] + b[0]) / 2 + wx * 0.01, (a[1] + b[1]) / 2 + wy * 0.01)) { wx = -wx; wy = -wy; } const q = Math.max(1, Math.round(L / 0.1));
+      for (let t = 0; t < q; t++) { const x = a[0] + ux * L * (t + 0.5) / q, y = a[1] + uy * L * (t + 0.5) / q; let d = 9; for (let o = 0.05; o <= 1.001 && d > 8; o += 0.05) if (N.some(g => (o <= 0.35 + 1e-6 && !C.has(g) || o > 0.05) && at(g, x + wx * o, y + wy * o) && (!C.has(g) || o > 0.35))) d = o; if (d <= 0.35 + 1e-6) room += L / q; if (d < 8 || L < 0.3) continue;
+        let wall = false; for (const s of near(x, y)) { const l = Math.hypot(s[2] - s[0], s[3] - s[1]), vx = (s[2] - s[0]) / l, vy = (s[3] - s[1]) / l; if (Math.abs(vx * ux + vy * uy) < 0.98) continue; const p = (x - s[0]) * vx + (y - s[1]) * vy; if (p < 0 || p > l) continue; const o = (s[0] + vx * p - x) * wx + (s[1] + vy * p - y) * wy; if (o > 0.05 && o < 0.45) { wall = true; break; } } if (!wall) bare += L / q; } });
+    return [n, room, bare]; };
+  const big = F.filter(c => !C.has(c) && c.f.area >= 4), thin = big.filter(c => { const [n, , b] = look(c); return b >= n * 0.35; }).length, one = big.length < 2 || thin >= big.length * 0.3;
+  return [...C].filter(c => { const [n, r, b] = look(c); return r <= n * 0.12 || (!one && b >= n * 0.4); }).map(c => c.f.i);
+}

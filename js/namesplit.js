@@ -10,6 +10,7 @@
  * 返す物：{ faces, open, cut: { 元の区画の番号: { face, open, into: [分けた区画の番号] } } } */
 
 import { classify } from './reader2/text.js';
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
@@ -108,7 +109,7 @@ function splitOne(poly, at, segs, depth) {
 export function splitByNames({ faces = [], open = {}, segs = [], texts = [], off = {} } = {}) {
   const res = { faces, open, cut: {} };
   let nextI = Math.max(-1, ...faces.map(f => +f.i || 0)) + 1, nextNo = Math.max(0, ...faces.map(f => +f.no || 0)) + 1;
-  const add = [], drop = new Set(), op = { ...(open || {}) };
+  const add = [], drop = new Set(), op = liveOpen(faces, open);
   for (const f of faces) {
     if (!f || !f.poly || f.poly.length < 4 || off[f.i] || f.roomClose) continue;
     const at = namePoints(f, texts); if (!at) continue;

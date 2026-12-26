@@ -126,7 +126,7 @@ export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], d
     const T = rooms.filter(t => pip(t.x, t.y, f.poly) && !kids.some(k => pip(t.x, t.y, k.poly))), inside = [...new Set(T.map(t => t.t))];
     const withCh = inside.length > 1 ? [...new Set(T.filter(t => chs.some(c => Math.abs(c.x - t.x) <= 1.5 && t.y - c.y > 0.05 && t.y - c.y <= 0.8)).map(t => t.t))] : [];
     if (withCh.length === 1) names[f.i] = withCh[0];
-    else if (inside.length >= 1 && inside.length <= 2) names[f.i] = inside.join('・');
+    else if (inside.length >= 1 && inside.length <= 2) names[f.i] = cleanRoomName(inside.join('・'));
   });
   /* 表題欄・表の中の「器具」は器具ではない（会社のマークを洗面台と拾っていた） */
   const boxes = A.regions.filter(r => r.type === 'title' || r.type === 'table');

@@ -5,14 +5,16 @@
  *  1. 中に「階段室」「EV」「PS」などの字があり、ほかの部屋の名前が無い区画（1つにつながった廊下などには付けない）
  *  2. 階段の進む矢印の線が通っている、名前の無い区画（踊り場）
  *  3. 1枚に並べて描いた、ほかの階の 1・2 と同じ位置・同じ大きさの、名前も器具も無い区画（ほかの区画も同じずれで3つ以上重なる時だけ）
- *  4. 窓ぎわの小さいくぼみ（据え付けの所。2026-12-27 に KAKU から写した）：1.3㎡ 未満・奥行 90cm 以下・外の壁ぎわ（部屋の反対側 3m に、区画が1つも無い）・両横は壁の中・名前も器具も扉も無い、が全部そろう物 */
+ *     （吹抜は使わない。吹抜の下の階には床がある）
+ *  4. 窓ぎわの小さいくぼみ（据え付けの所。2026-12-27 に KAKU から写した）：1.3㎡ 未満・奥行 90cm 以下・外の壁ぎわ（部屋の反対側 3m に、区画が1つも無い）・両横は壁の中・名前も器具も扉も無い、が全部そろう物
+ *  5. 「吹抜」と書いてある区画（その階には床が無い・2026-12-27。「上部吹抜」は下の階で、床があるので付けない） */
 import { classify, isRoomName } from './reader2/text.js';
 import { isExcl } from './exclzone.js';
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const nm = t => String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, '');
-const STAIR_RE = /^(屋?[内外]?(避難)?階段[室A-Z0-9１-９]*|階段・?踊り?場|踊り?場|STAIRS?|STAIRCASE)$/i, EV_RE = /^(EV|ELV|E\.V\.?|エレベーター?)$/i, PS_RE = /^(PS|EPS|P\.S\.?|PS[・/,]EPS|EPS[・/,]PS|パイプ(スペース|シャフト))$/i;
-export const scopeKind = t => { const n = nm(t); return STAIR_RE.test(n) ? 'stair' : EV_RE.test(n) ? 'ev' : PS_RE.test(n) ? 'ps' : ''; };
-const NAME = { stair: '階段', ev: 'エレベーター', ps: 'PS・EPS（配管・電気の通り道）' };
+const STAIR_RE = /^(屋?[内外]?(避難)?階段[室A-Z0-9１-９]*|階段・?踊り?場|踊り?場|STAIRS?|STAIRCASE)$/i, EV_RE = /^(EV|ELV|E\.V\.?|エレベーター?)$/i, PS_RE = /^(PS|EPS|P\.S\.?|PS[・/,]EPS|EPS[・/,]PS|パイプ(スペース|シャフト))$/i, VOID_RE = /^(吹き?抜け?|吹き?抜け?部分?|VOID|ボイド)$/i;
+export const scopeKind = t => { const n = nm(t); return STAIR_RE.test(n) ? 'stair' : EV_RE.test(n) ? 'ev' : PS_RE.test(n) ? 'ps' : VOID_RE.test(n) ? 'void' : ''; };
+const NAME = { stair: '階段', ev: 'エレベーター', ps: 'PS・EPS（配管・電気の通り道）', void: '吹抜' };
 
 const pathsOf = new WeakMap();   // 階段の線は図面ごとに1回だけ探す（区画を直すたびに探し直さない）
 export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [], off = {}, open = {}, doors = [] } = {}) {
@@ -30,7 +32,7 @@ export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [], o
   /* 図面に「工事対象外」と書いてある所：切り分けた囲い（js/exclzone.js の excl）と、その字だけがある閉じた区画 */
   P.forEach(f => { if (f.excl) put(f, 'excl', '図面に「工事対象外」と書いてある所です（㎡に入れません）'); });
   for (const t of T) { if (!isExcl(t.t)) continue; const f = P.find(q => pip(t.x, t.y, q.poly)); if (f && !M[f.i] && !nm(f.name) && f.area <= 200 && !other(f)) put(f, 'excl', '図面に「工事対象外」と書いてある所です（㎡に入れません）'); }
-  hit.forEach((k, f) => { if (M[f.i] || f.area > (k === 'ps' ? 10 : 40) || other(f)) return; put(f, k, NAME[k] + 'です（工事の対象外にしています）'); });
+  hit.forEach((k, f) => { if (M[f.i] || f.area > (k === 'ps' ? 10 : k === 'void' ? 200 : 40) || other(f)) return; put(f, k, k === 'void' ? '吹抜です。この階には床が無いので、工事の対象外にしています（壁や天井を工事する時は、タップして部屋にしてください）' : NAME[k] + 'です（工事の対象外にしています）'); });
   let S = segs && segs.length ? pathsOf.get(segs) : []; if (!S) { S = stairPaths(segs); pathsOf.set(segs, S); }
   if (S.length) P.forEach(f => {
     if (M[f.i] || nm(f.name) || other(f)) return;
@@ -41,7 +43,7 @@ export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [], o
   /* 上下の階で同じ場所 */
   const box = f => { const xs = f.poly.map(q => q[0]), ys = f.poly.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const B = P.filter(f => f.area >= 1.3).map(f => ({ f, b: box(f) })), near = (a, b, dx, dy, tol) => Math.abs(a[0] + dx - b[0]) <= tol && Math.abs(a[1] + dy - b[1]) <= tol && Math.abs(a[2] + dx - b[2]) <= tol && Math.abs(a[3] + dy - b[3]) <= tol;
-  const src = B.filter(q => M[q.f.i]), memo = new Map();
+  const src = B.filter(q => M[q.f.i] && M[q.f.i].type !== 'void'), memo = new Map();
   const same = (dx, dy) => { const key = Math.round(dx * 5) + ',' + Math.round(dy * 5); if (!memo.has(key)) memo.set(key, B.filter(a => B.some(b => b !== a && near(a.b, b.b, dx, dy, 0.25))).length); return memo.get(key); };
   if (src.length) B.forEach(q => {
     if (nm(q.f.name) || M[q.f.i] || q.f.area > 40 || other(q.f)) return;

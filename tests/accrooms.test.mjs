@@ -6,7 +6,7 @@ import { absorbBoxes } from '../js/facemerge.js';
 import { roomHoles } from '../js/drawing.js';
 import { mergeOpen } from '../js/openmerge.js';
 import { splitByNames, rezoneCut } from '../js/namesplit.js';
-import { computeZones, nameLate } from '../js/zones.js';
+import { computeZones, nameLate, moveZone } from '../js/zones.js';
 import { outsideFaces } from '../js/outside.js';
 import { isRoomName, classify } from '../js/reader2/text.js';
 
@@ -139,3 +139,12 @@ test('nameLate：名前の無い区画・家具や家電の札だけの区画は
 });
 import { zoneLabel } from '../js/zones.js';
 test('zoneLabel：天井高・仕上げの注記だけの候補は「名前なし」', () => { assert.deepEqual(['CH=3012', 'ＣＨ：2400', '壁：クロス', '会議室A', ''].map(name => zoneLabel({ name })), ['', '', '', '会議室A', '']); });
+
+test('区画をまとめた時：小さい切れ端だけを持っていた部屋の候補には、まとめた大きい区画を入れない', () => {
+  const faces = [{ i: 1, area: 12 }, { i: 2, area: 0.7 }, { i: 3, area: 110 }, { i: 4, area: 5 }], to = new Map([[2, 9], [3, 9]]), Z = [{ faces: [1, 2] }, { faces: [3] }];
+  assert.deepEqual(moveZone([1, 2], to, Z, faces), [1], '応接室'); assert.deepEqual(moveZone([3], to, Z, faces), [9], '廊下');
+  assert.deepEqual(moveZone([4, 1], new Map([[4, 9], [5, 9]]), [{ faces: [4, 1] }, { faces: [5] }], [{ i: 1, area: 70 }, { i: 4, area: 6 }, { i: 5, area: 8 }]), [1], '廊下の半分近くが、となりの部屋の候補に入っていた時');
+  assert.deepEqual(moveZone([2], to, [{ faces: [2] }, { faces: [3] }], faces), [9], '区画が無くなる時は入れる');
+  assert.deepEqual(moveZone([1, 2], to, [{ faces: [1, 2] }], faces), [1, 9], '大半を持つ候補がほかに無い時は入れる');
+  assert.deepEqual(moveZone([1, 4], new Map([[1, 9], [4, 9]]), [{ faces: [1, 4] }], faces), [9], '同じ候補の中どうし');
+});

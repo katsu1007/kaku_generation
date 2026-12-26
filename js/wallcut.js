@@ -9,6 +9,7 @@ import { wallBands } from './roomshell.js';
 import { traceCells } from './openmerge.js';
 import { jambOpenings } from './openfix.js';
 import { isRoomName } from './reader2/text.js';
+import { liveOpen } from './openkeys.js';
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const bbOf = P => P.reduce((q, p) => [Math.min(q[0], p[0]), Math.min(q[1], p[1]), Math.max(q[2], p[0]), Math.max(q[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
 const pLen = P => P.reduce((s, a, i) => { const b = P[(i + 1) % P.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0);
@@ -24,7 +25,7 @@ export function cutThroughWalls({ faces = [], open = {}, segs = [], furn = [], f
   if (!C.length) return none;
   const boxes = [...(furn || []).filter(x => x && x.b).map(x => box4(x.b)).filter(b => Math.min(b[2] - b[0], b[3] - b[1]) >= 0.3), ...(fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => box4(x.b))];
   const B = wallBands(segs, boxes).filter(q => q.a != null || q.t1 - q.t0 <= link), cs = 0.025, all = (faces || []).filter(f => f && f.poly && f.poly.length >= 3).map(f => ({ f, b: bbOf(f.poly) }));
-  let next = Math.max(-1, ...faces.map(f => +f.i || 0)) + 1, no = Math.max(0, ...faces.map(f => +f.no || 0)) + 1; let JB = null; const cut = {}, op = { ...(open || {}) }, rep = new Map(), extra = [];
+  let next = Math.max(-1, ...faces.map(f => +f.i || 0)) + 1, no = Math.max(0, ...faces.map(f => +f.no || 0)) + 1; let JB = null; const cut = {}, op = liveOpen(faces, open), rep = new Map(), extra = [];
   for (const { f, b } of C) {
     /* 図枠の内側・建物の外まわり（ほかの区画をいくつも囲む物）は分けない */
     if (f.area > 60 && all.filter(o => o.f !== f && o.f.area >= 0.5 && o.f.area < f.area && inB((o.b[0] + o.b[2]) / 2, (o.b[1] + o.b[3]) / 2, b) && pip((o.b[0] + o.b[2]) / 2, (o.b[1] + o.b[3]) / 2, f.poly)).length >= 3) continue;

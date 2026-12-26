@@ -8,6 +8,8 @@ const R = (i, x0, y0, x1, y1, name = '') => ({ i, name, area: (x1 - x0) * (y1 - 
 test('家具の札・注記は名前から外す', () => {
   assert.ok(isLabelName('受付ｶｳﾝﾀｰ 下部：地袋')); assert.ok(isLabelName('※廊下')); assert.ok(!isLabelName('受付スペース'));
   assert.equal(cleanRoomName('レジカウンター・客席'), '客席'); assert.equal(cleanRoomName('廊下・※廊下'), '廊下'); assert.equal(cleanRoomName('受付カウンター'), ''); assert.equal(cleanRoomName('洗面・脱衣室'), '洗面・脱衣室');
+  /* 部屋の中の物の札は、ほかの部屋の名前とつながっている時だけ外す */
+  assert.equal(cleanRoomName('便所・トイレブース'), '便所'); assert.equal(cleanRoomName('冷蔵庫・厨房'), '厨房'); assert.equal(cleanRoomName('冷蔵庫'), '冷蔵庫'); assert.equal(cleanRoomName('0・1歳児室'), '0・1歳児室'); assert.equal(cleanRoomName('手洗い・便所'), '便所'); assert.equal(cleanRoomName('手洗い場'), '手洗い場');
 });
 
 test('名前が家具の札だけの区画には、中に書いてある部屋の名前を出す', () => {

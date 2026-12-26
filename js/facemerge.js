@@ -1,5 +1,6 @@
 import { overlapArea } from './polygonize.js';
 import { isRoomName } from './reader2/text.js';
+import { liveOpen } from './openkeys.js';
 /* 家具で割れた区画をまとめる（かつ「家具を図面から一旦外して、壁の線でどこまでが区画か分かるように」・2026-11-23）
  *
  * 今の読み取りは、机・椅子・棚の線も壁と見て床を細かく割る。新しい読み取り（試し）の区画探し（drawing.v2 の元）は、
@@ -137,7 +138,7 @@ export function mergeSplitFaces({ faces, open = {}, v2faces = [], v2open = {}, f
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const roomTx = (texts || []).filter(t => t && isRoomName(t.t)).map(t => ({ x: t.x, y: t.y, n: String(t.t).normalize('NFKC').replace(/\s+/g, '').toUpperCase() }));
   const sorted = [...(v2faces || [])].filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0).sort((a, b) => b.area - a.area);
@@ -239,7 +240,7 @@ export function absorbBoxes({ faces, open = {}, fixtures = [], doors = [], segs 
     if (!ch) break; }
   if (!into.size) return { faces, open, merged: [], split: {} };
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   into.forEach((bx, host) => {
     const mem = [host, ...bx], i = next++, keepOpen = {};
     mem.forEach(f => { taken.add(f); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; delete op[k]; } });
@@ -263,21 +264,40 @@ function hugged(P, faces, d = 0.06) {
     for (let j = 0; j < k; j++) { const t = (j + 0.5) / k, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, s = pip(x + nx, y + ny, P) ? -1 : 1, f = faces.find(q => pip(x + nx * s, y + ny * s, q.poly)); n += L / k; if (f) by.set(f, (by.get(f) || 0) + L / k); } });
   return n ? Math.max(0, ...by.values()) / n : 0;
 }
+/* 二重に数えている区画を1つにする（2026-12-27）。区画の中に別の区画が丸ごと入っていて、外の区画の広さにも数えられている時：
+ *   ・ほとんど同じ所（中が外の9割以上）→ 名前のある方を残す（どちらも同じなら、読み取りが先に見つけた方）
+ *   ・中の区画のすぐ外がぐるっと外の区画（壁の厚みが無い＝机・敷物・台の絵）→ 中を消して、名前は外へ移す
+ *   ・中の区画に壁の厚みがある（部屋の中の部屋）→ 外の区画の広さから中の分を引く
+ * 人が囲んだ区画と 200㎡ を超える区画は触らない。戻り：{ faces, gone: [{ i（残した区画）, from: [消した区画] }] } */
+export function dropDoubles({ faces, off = {}, marks = {} }) {
+  const out = f => !!((off || {})[f.i] || ((marks || {})[f.i] && marks[f.i].s === 'out')), F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0 && f.area <= 200 && !f.hand && !out(f)).sort((a, b) => b.area - a.area), del = new Set(), chg = new Map(), gone = [];
+  const inside = (a, b) => { const c = inPt(a.poly); return pip(c[0], c[1], b.poly) && a.poly.every(p => pip(p[0] + (c[0] - p[0]) * 0.1, p[1] + (c[1] - p[1]) * 0.1, b.poly)); };
+  for (const o of F) { if (del.has(o)) continue; const inn = F.filter(f => f !== o && !del.has(f) && f.area <= o.area && inside(f, o)); if (!inn.length) continue;
+    let cur = o, area = +o.area, extra = area + inn.reduce((t, f) => t + f.area, 0) - polyA(o.poly);
+    for (const f of inn) { if (extra < Math.max(0.3, f.area * 0.5)) break;
+      if (f.area >= o.area * 0.9) { const keep = !o.name === !f.name ? (o.filled && !f.filled ? f : o) : o.name ? o : f, lose = keep === o ? f : o; del.add(lose); gone.push({ i: keep.i, from: [lose.i] }); extra -= f.area; if (keep === f) { cur = null; break; } continue; }
+      if (hugged(f.poly, [o]) > 0.8) { if (o.name && f.name && o.name !== f.name) continue; del.add(f); gone.push({ i: o.i, from: [f.i] }); extra -= f.area; if (!cur.name && f.name) { cur = { ...cur, name: f.name, ...(f.ch && !cur.ch ? { ch: f.ch } : {}) }; chg.set(o, cur); } continue; }
+      area = Math.round((area - f.area) * 100) / 100; extra -= f.area; cur = { ...cur, area }; chg.set(o, cur); } }
+  return gone.length || chg.size ? { faces: faces.filter(f => !del.has(f)).map(f => chg.get(f) || f), gone } : { faces, gone };
+}
+
 /* 今の区画が無い所を、試しの区画で補う（三井屋の便所など、今の読み取りで区画にならなかった所）。
  * 今の区画は変えない。試しの区画のうち、中の点のほとんどが今のどの区画（ほかの区画をいくつも囲む図枠の内側は除く）にも入らない物だけ足す。
  * 輪の形（形の広さが区画の広さよりずっと大きい）・ほかの試しの区画をいくつも囲む物・小さすぎる物は足さない */
 const NOFILL_TX = /^(EV|E\.V|ELV|PS|P\.S|EPS|DS)$|エレベーター|昇降機|パイプスペース|階段|吹抜/;
-export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = [], toilets = [], minArea = 0.9, minShort = 0.8, minFill = 0.65, ring = 1.5, ringMax = 0.3, skipBoxes = [], why = null }) {
+export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = [], toilets = [], slops = [], minArea = 0.9, minShort = 0.8, minFill = 0.65, ring = 1.5, ringMax = 0.3, skipBoxes = [], why = null }) {
   const no = (f2, r) => { if (why) why.push({ i: f2.i, area: Math.round(f2.area * 10) / 10, r }); };
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3);
   const wraps = (f, all) => { let n = 0, a = 0; for (const o of all) { if (o === f || !o.poly || !(o.area < f.area)) continue; const q = inPt(o.poly); if (pip(q[0], q[1], f.poly)) { n++; a += +o.area || 0; } } return n >= 4 || (n >= 2 && a >= f.area * 0.5); };
   const cur = F.filter(f => !wraps(f, F));
   const V = (v2faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const out = [], added = [], op = { ...open };
+  const out = [], added = [], op = liveOpen(faces, open);
   for (const f2 of V) {
     /* 部屋の名前の字がある所は、小さくても部屋（「WC」と書いた手洗い場 0.9㎡。洗面台の線で切れて残った所・2026-12-27） */
-    const named = (texts || []).some(t => t && isRoomName(t.t) && pip(t.x, t.y, f2.poly)), sm = named ? 0.75 : 1;
+    const named = (texts || []).some(t => t && isRoomName(t.t) && pip(t.x, t.y, f2.poly));
+    /* 扉があって、掃除流しが1つだけ入る小さい囲いは、掃除流しの小部屋（0.5㎡ から。ふつうの便所の SK のブースは 0.8㎡ ほど・2026-12-27） */
+    const slopRoom = f2.area <= 3.5 && ((v2open || {})[String(f2.i)] || []).some(r => r.ty === 'd') && (slops || []).filter(c => pip(c[0], c[1], f2.poly)).length === 1, sm = slopRoom ? 0.55 : named ? 0.75 : 1;
     if (f2.area < minArea * sm) continue;
     if (polyA(f2.poly) > f2.area * 1.25) { no(f2, 'ring'); continue; }
     if (wraps(f2, V)) { no(f2, 'wraps'); continue; }
@@ -287,7 +307,7 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
     /* 細い帯（壁の中・見出しの帯）・机の天板のような細長い物・ぎざぎざの切れ端は足さない */
     if (Math.min(x1 - x0, y1 - y0) < minShort * sm) { no(f2, 'thin'); continue; }
     /* 便器・小便器が1つだけ入る 3.5㎡ までの区画はトイレのブース。ブースの前が少し付いた L字でも足す（形の決まりを 45% までゆるめる） */
-    const booth = f2.area <= 3.5 && (toilets || []).filter(c => pip(c[0], c[1], f2.poly)).length === 1;
+    const booth = slopRoom || (f2.area <= 3.5 && (toilets || []).filter(c => pip(c[0], c[1], f2.poly)).length === 1);
     if (f2.area < (x1 - x0) * (y1 - y0) * (booth ? Math.min(minFill, 0.45) : minFill)) { no(f2, 'ragged'); continue; }
     let n = 0, hit = 0;
     for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) {
@@ -337,7 +357,7 @@ export function promoteSupp({ faces, open = {}, split: split0 = {}, polyFaces = 
   /* 番号は、今の区画と「分ける」で戻る区画（split）の両方より大きくする（同じ番号が2つできないように） */
   const all = [...(faces || []), ...Object.values(split0 || {}).flatMap(v => (v && v.faces) || [])];
   let next = Math.max(-1, ...all.map(f => +f.i || 0)) + 1, no = Math.max(0, ...all.map(f => +f.no || 0)) + 1;
-  const taken = new Set(), out = [], used = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], used = [], split = {}, op = liveOpen(faces, open);
   for (const pf of [...(polyFaces || [])].filter(f => f && f.poly && f.poly.length >= 3).sort((a, b) => b.area - a.area)) {
     if (!(pf.area >= minArea) || !(pf.peri > 0) || 2 * pf.area / pf.peri < minWidth) continue;
     const outer = polyA(pf.poly), ring = { poly: pf.poly, area: outer }, pb = bbOf(pf.poly);

@@ -546,3 +546,12 @@ export function nameNear({ faces = [], texts = [], off = {}, marks = null } = {}
     r[f.i] = { guess: h[0].h.t.t, ch: h[0].h.c.v }; }
   return r;
 }
+
+/* 区画をまとめた時の、ゾーンの区画の付け替え。fs：このゾーンの区画の番号、to：元の番号→まとめた区画の番号、zones：付け替える前の全部のゾーン、faces：まとめる前の区画。
+ * まとめた区画の広さの大半を別のゾーンが持っていて、このゾーンに入っていたのが半分より少ない時は入れない（応接室の隅の 0.7㎡ の切れ端が廊下にまとまって、廊下 110㎡ が応接室にも入っていた。kaku_generation・2026-12-27）。
+ * このゾーンの区画が無くなる時は、今まで通り入れる */
+export function moveZone(fs, to, zones = [], faces = []) {
+  const A = new Map(faces.filter(f => f).map(f => [f.i, +f.area || 0])), own = (z, n) => (z || []).reduce((s, i) => s + (to.get(i) === n ? A.get(i) || 0 : 0), 0), all = n => { let s = 0; to.forEach((v, k) => { if (v === n) s += A.get(k) || 0; }); return s; };
+  const small = new Set([...new Set(fs.filter(i => to.has(i)).map(i => to.get(i)))].filter(n => !fs.includes(n) && own(fs, n) < 0.5 * all(n) && zones.some(z => own(z.faces, n) > 0.5 * all(n))));
+  const go = i => (to.has(i) ? to.get(i) : i), out = [...new Set(fs.map(go).filter(i => !small.has(i)))]; return out.length ? out : [...new Set(fs.map(go))];
+}

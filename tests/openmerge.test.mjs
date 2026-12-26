@@ -66,7 +66,10 @@ test('形を線に沿わせる：斜めの壁・補足区画・手で囲んだ�
   const tri = [[0.05, 0.03], [3.93, 0.03], [2, 2.9]];
   const f = [{ i: 0, area: 5.6, poly: [...tri, [0.04, 0.02]] }, { i: 1, area: 12, supp: true, poly: sq(0.03, 0.03, 3.97, 2.97) }, { i: 2, area: 12, hand: true, poly: sq(0.03, 0.03, 3.97, 2.97) }];
   const r = snapFaces(f, [...segs, ...box(0, 0, 4, 3)]);
-  assert.equal(r.n, 0);
+  assert.deepEqual([r.faces[1].poly, r.faces[2].poly], [f[1].poly, f[2].poly], '補足区画・手で囲んだ区画');
+  /* 斜めの壁の辺は斜めのまま（四角にしない）。横の辺だけ壁の線に沿う（2026-12-27） */
+  const Q = r.faces[0].poly, ar = P => Math.abs(P.reduce((t, p, i) => { const q = P[(i + 1) % P.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; assert.equal(Q.filter((p, i) => { const q = Q[(i + 1) % Q.length]; return Math.abs(p[0] - q[0]) > 1 && Math.abs(p[1] - q[1]) > 1; }).length, 2);
+  assert.ok(Math.abs(ar(Q) - 6) < 0.35, String(ar(Q))); assert.ok(Q.some(p => p[1] === 0));
 });
 
 test('形を線に沿わせる：建具の枠のすき間（幅 4cm 以上・深さ 30cm 以上）は残す', () => {
@@ -130,3 +133,9 @@ test('25㎡ を超える部屋の「UP」は、部屋から階段へ上がる矢
   assert.equal(mergeOpen({ faces: S(7), texts: [{ t: '階段', x: 1, y: 1 }] }).merged.length, 0);
 });
 function f0(i, poly) { let a = 0; poly.forEach((p, k) => { const q = poly[(k + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }); return { i, name: '', area: Math.abs(a) / 2, peri: 0, ch: 0, poly }; }
+test('形を線に沿わせる：小さい部屋は、マスで数えた広さに合えば直す。斜めの壁が1つあっても、ほかの落ちた角は直す', () => {
+  const segs = box(0, 0, 0.9, 1.7), P = [[0.04, 0.04], [0.86, 0.04], [0.7, 1.66], [0.04, 1.66]];   // 右の辺が 16cm 斜めに切れたブース
+  assert.equal(snapFaces([{ i: 0, area: 1.53, poly: P }], segs).n, 1, 'マスで数えた広さ 1.53㎡ と合う'); assert.equal(snapFaces([{ i: 0, area: 1.2, poly: P }], segs).n, 0, '合わなければ元のまま');
+  const wall = [[0, 0, 6, 0], [6, 0, 6, 2], [6, 2, 4, 4], [4, 4, 0, 4], [0, 4, 0, 0]], R = [[0.03, 0.5], [0.4, 0.03], [5.97, 0.03], [5.97, 2], [4, 3.97], [0.03, 3.97]], Q = snapPoly(R, lineIndex(wall, 0));
+  assert.ok(Q.some(p => p[0] === 0 && p[1] === 0), '落ちた角は戻る ' + JSON.stringify(Q)); assert.ok(Q.some((p, i) => { const q = Q[(i + 1) % Q.length]; return Math.abs(p[0] - q[0]) > 1.5 && Math.abs(p[1] - q[1]) > 1.5; }), '斜めの壁は残る');
+});

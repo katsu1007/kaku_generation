@@ -3,6 +3,7 @@
 /* 天井の照明の記号と配線：床の区切りではないので区画探しから外す。レイヤーの名前は見ない。戻りは線の番号
  *   照明：縦横の細長い四角（幅 8〜40cm・長さ 0.5〜1.4m・3倍以上の長さ）で、真ん中に、幅の半分〜1.2倍の丸がある物
  *   記号の丸：直径 25cm までで、中に線が2本以上ある丸（コンセント・誘導灯・スイッチ）
+ *   丸×を囲む正方形（換気扇・点検口など。50cm まで）
  *   配線：照明のふちから外へ出る線。角で1本ずつつながって、別の照明・小さい丸（スイッチ。直径 25cm まで）・何も無い所で終わる時だけ（壁などの線に突き当たる物は外さない）
  * segs：[[x1, y1, x2, y2], …]（m） */
 export function lampMarks(segs) {
@@ -24,9 +25,9 @@ export function lampMarks(segs) {
   });
   if (!rings.length) return [];
   /* コンセント・誘導灯・スイッチなどの丸：直径 25cm までで、中に線が2本以上ある物 */
-  rings.forEach(o => { if (o.r > 0.125 || o.r < 0.04) return; const inn = new Set(), a0 = Math.floor((o.x - o.r) / 0.05), a1 = Math.floor((o.x + o.r) / 0.05), b0 = Math.floor((o.y - o.r) / 0.05), b1 = Math.floor((o.y + o.r) / 0.05), own = new Set(o.L.filter(k => { const q = segs[k]; return len(q) < o.r * 0.5; }));
+  rings.forEach(o => { if (o.r > 0.22 || o.r < 0.04) return; const inn = new Set(), a0 = Math.floor((o.x - o.r) / 0.05), a1 = Math.floor((o.x + o.r) / 0.05), b0 = Math.floor((o.y - o.r) / 0.05), b1 = Math.floor((o.y + o.r) / 0.05), own = new Set(o.L.filter(k => { const q = segs[k]; return len(q) < o.r * 0.5; }));
     for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) (g.get(key(a, b)) || []).forEach(q => { const s = segs[q[2]]; if (!own.has(q[2]) && len(s) >= o.r * 0.6 && [[s[0], s[1]], [s[2], s[3]]].every(p => Math.hypot(p[0] - o.x, p[1] - o.y) <= o.r + 0.004)) inn.add(q[2]); });
-    if (inn.size >= 2) { o.L.forEach(k => out.add(k)); inn.forEach(k => out.add(k)); } });
+    if (inn.size >= 2) o.x2 = true; if (inn.size >= 2 && o.r <= 0.125) { o.L.forEach(k => out.add(k)); inn.forEach(k => out.add(k)); } });
   /* 照明：丸の両わきの長い線2本と、その端をつなぐ短い線2本 */
   const lamps = [], near = (a, b) => Math.abs(a - b) <= T;
   const box = segs.map((s, i) => ({ i, x0: Math.min(s[0], s[2]), x1: Math.max(s[0], s[2]), y0: Math.min(s[1], s[3]), y1: Math.max(s[1], s[3]) })), cell = new Map();
@@ -43,6 +44,12 @@ export function lampMarks(segs) {
       }
     }
   });
+  /* 換気扇・点検口・スピーカーなど：中に×（線2本以上）のある丸を、ひと回り大きい正方形（直径の 1〜1.8倍・50cm まで。4辺だけで、ほかの線とつながらない）で囲んだ記号の、正方形の線（2026-12-27） */
+  rings.forEach(o => { if (!o.x2) return; const C = []; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) C.push(...(cell.get(key(Math.floor(o.x) + u, Math.floor(o.y) + v)) || []));
+    const side = (A, p, q) => C.filter(b => { const l = b[A[1]] - b[A[0]], e = Math.abs(b[A[2]] - q); return b[A[3]] - b[A[2]] <= 0.005 && l >= 2 * o.r && l <= Math.min(0.5, 3.6 * o.r) && Math.abs((b[A[0]] + b[A[1]]) / 2 - p) <= 0.02 && Math.abs(e - l / 2) <= 0.02; });
+    const H = side(['x0', 'x1', 'y0', 'y1'], o.x, o.y), V = side(['y0', 'y1', 'x0', 'x1'], o.y, o.x), lo = H.filter(b => b.y0 < o.y), hi = H.filter(b => b.y0 > o.y), le = V.filter(b => b.x0 < o.x), ri = V.filter(b => b.x0 > o.x);
+    for (const a of lo) { const l = a.x1 - a.x0, fit = L => L.filter(b => Math.abs(Math.max(b.x1 - b.x0, b.y1 - b.y0) - l) <= 0.01), h = fit(hi), e = fit(le), r = fit(ri); if (!h.length || !e.length || !r.length) continue;
+      const Q = [a, ...h, ...e, ...r], ids = new Set(Q.map(b => b.i)); if ([[a.x0, a.y0], [a.x1, a.y0], [a.x0, h[0].y0], [a.x1, h[0].y0]].some(p => at(p[0], p[1], -1).some(j => !ids.has(j)))) continue; ids.forEach(k => out.add(k)); } });
   if (!lamps.length) return [...out];
   /* 配線 */
   const E = 0.02, onLamp = (x, y) => lamps.some(m => x >= m.x0 - E && x <= m.x1 + E && y >= m.y0 - E && y <= m.y1 + E && !(x > m.x0 + E && x < m.x1 - E && y > m.y0 + E && y < m.y1 - E));

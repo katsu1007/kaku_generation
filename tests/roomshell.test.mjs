@@ -2,7 +2,7 @@
  * 期待値は四角い部屋の寸法から手で書いた（図面の正解・読み取りの点数ではない） */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wallBands, roomShell, columnBoxes, ringDist } from '../js/roomshell.js';
+import { wallBands, roomShell, shellLimit, columnBoxes, ringDist } from '../js/roomshell.js';
 import { roomOpenRuns } from '../js/legacy.js';
 
 const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -66,4 +66,50 @@ test('細い仕切り板の中を通って、板の向こうの所（隣の洗�
   const wl = [...box(0, 0, 2.64, 3), ...box(-0.15, -0.15, 2.79, 3.15)], segs = [...wl, [2, 0, 2, 1.2], [2.08, 0, 2.08, 1.2], [2, 1.2, 2.08, 1.2], [2.08, 1.2, 2.64, 1.2], [0, 1.2, 2, 1.2]];
   const s = roomShell({ rooms: [[sq(0, 0, 1.99, 1.19)]], others: [sq(0, 1.21, 2.64, 3)], segs, bands: wallBands(wl), boxes: [[2.08, 0, 2.64, 1.2]] });
   near(s.area, 2.4, 0.06, '床');
+});
+
+test('壁の内側まで広げた床の上限：机の島の下が抜けて前の数え方が少なすぎる時は、区画の外枠の広さで見る。外へ漏れた時は使わない', () => {
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], f = { i: 1, area: 64, cx: 4, cy: 5.5, poly: sq(0, 0, 8, 11) };
+  assert.ok(shellLimit({ old: 65, rings: [f.poly], faces: [f], all: [f] }) > 88.6);
+  const room = { i: 2, area: 24, cx: 4, cy: 3, poly: sq(1, 1, 7, 5) };   // 中にほかの部屋がある時は、その分は認めない
+  assert.ok(shellLimit({ old: 64, rings: [f.poly], faces: [f], all: [f, room] }) < 84);
+  const s = { i: 3, area: 3.6, cx: 1, cy: 1, poly: sq(0, 0, 2, 1.8) }, big = [sq(0, 0, 2, 2.7)];
+  assert.ok(shellLimit({ old: 3.6, rings: big, faces: [s], all: [s] }) < 5.33);
+  assert.ok(shellLimit({ old: 3.6, rings: big, faces: [s], all: [s], fixtures: [{ t: 'toilet', b: [0.5, 1.9, 0.9, 2.6] }] }) > 5.33);
+  assert.ok(shellLimit({ old: 3.6, rings: big, faces: [s], all: [s], fixtures: [{ t: 'toilet', b: [5.5, 1.9, 5.9, 2.6] }] }) < 5.33);
+});
+test('厚み 8cm で描いた開いた扉の板は壁ではないので、まわりの長さに数えない', () => {
+  const leaf = [[1, 0, 1, 0.8], [1.08, 0, 1.08, 0.8], [1, 0.8, 1.08, 0.8]], P = [[0, 0], [1, 0], [1, 0.8], [1.08, 0.8], [1.08, 0], [4, 0], [4, 3], [0, 3]], segs = [...walls, ...leaf], door = [{ c: [1.04, 0], r: 0.8, m: [1.6, 0.56] }];
+  const at = doors => roomShell({ rooms: [[P]], segs, bands: wallBands(segs, [], { doors }) });
+  near(at(door).perim, 14, 0.1); near(at(door).area, 12, 0.1); assert.ok(at([]).perim > 15, '扉が無い時は、袖壁かもしれないので今まで通り ' + at([]).perim);
+});
+test('天板のふちの線が先を横切る家具の2本線は床。先が厚みと同じ短い線で閉じた袖壁は床にしない', () => {
+  /* 壁から出る造り付けの机（x 2〜3・y 0〜1.6）の、縦の2本線 x 2〜2.12。天板のふち（y 1.6）は 1m */
+  const desk = [[2, 0, 2, 1.6], [2.12, 0, 2.12, 1.6], [2, 1.6, 3, 1.6], [3, 1.6, 3, 0]], poly = [[0, 0], [2, 0], [2, 1.6], [2.12, 1.6], [2.12, 0], [4, 0], [4, 3], [0, 3]];
+  const a = run(poly, desk); near(a.area, 12, 0.08, '机の下も床'); near(a.perim, 14, 0.2, 'まわり');
+  const wing = [[2, 0, 2, 1.6], [2.12, 0, 2.12, 1.6], [2, 1.6, 2.12, 1.6]], b = run(poly, wing); near(b.area, 12 - 0.12 * 1.6, 0.06, '袖壁の分は床ではない'); near(b.perim, 14 + 3.2, 0.3, '袖壁の両面');
+});
+test('天板の木目（端がばらばらの短い線が並ぶ）は壁の帯にしない。窓の線（端がそろう）は壁の帯のまま', () => {
+  const g = [[0, 1.6, 0], [0, 1.1, 0.12], [0.3, 1.6, 0.25], [0, 0.7, 0.36], [0.4, 1.4, 0.47], [0, 1.3, 0.6], [0, 1.6, 0.75]].map(([a, b, y]) => [a, 1 + y, b, 1 + y]);   // 壁に付けた 1.6m × 75cm の机
+  const k0 = walls.length, has = (S, n) => wallBands(S).some(q => q.a != null && q.a >= k0 && q.a < k0 + n && q.b >= k0 && q.b < k0 + n);
+  assert.ok(!has([...walls, ...g], g.length), '木目');
+  const w = [0, 0.1, 0.2, 0.3, 0.42].map(o => [5, 1 + o, 7.1, 1 + o]); assert.ok(has([...walls, ...w], w.length), '窓の線');
+});
+test('真ん中に線のある薄い間仕切り（7cm・両面の端がそろう）は壁。間仕切りの厚みを床に足さない', () => {
+  const segs = [...box(-0.15, -0.15, 8.22, 3.15), [0, 0, 8.07, 0], [0, 3, 8.07, 3], [0, 0, 0, 3], [8.07, 0, 8.07, 3], [4, 0, 4, 3], [4.035, 0, 4.035, 3], [4.07, 0, 4.07, 3]];
+  assert.ok(wallBands(segs).some(q => q.a != null && Math.abs(q.o1 - q.o0 - 0.07) < 0.005), '間仕切りの帯');
+  const s = roomShell({ rooms: [[sq(0, 0, 4, 3)]], others: [sq(4.07, 0, 8.07, 3)], segs, bands: wallBands(segs) }); near(s.area, 12, 0.05, '床');
+});
+test('壁の向こうに離れてできたかけら（EV の籠の中など）は、この部屋の床に数えない', () => {
+  /* 部屋の上の壁 15cm の向こうに、三角のかけら。部品の「足した場所」に入っていても、つながっていなければ外す */
+  const tri = [[1.2, 3.2, 2.8, 3.2], [2.8, 3.2, 2, 4.2], [2, 4.2, 1.2, 3.2]];
+  const s = run(sq(0, 0, 4, 3), tri, { parts: [[2, 3.5, 0.8]] }); near(s.area, 12, 0.05, '床'); near(s.perim, 14, 0.15, 'まわり');
+});
+test('壁の面の線がまっすぐ続く窓の所（壁の厚みの中）は床に入れない。向こうに部屋がある時・面の線が切れている時は切らない', () => {
+  /* 上の壁：面の線 y 3 が端から端まで続き、外の線 y 3.3。x 1〜2 が窓で、区画がそこだけ 30cm 外へ出ている */
+  const poly = [[0, 0], [4, 0], [4, 3], [2, 3], [2, 3.3], [1, 3.3], [1, 3], [0, 3]], base = [[0, 0, 4, 0], [0, 0, 0, 3], [4, 0, 4, 3], ...box(-0.15, -0.15, 4.15, 3.3).filter(s => !(s[1] === 3.3 && s[3] === 3.3)), [-0.15, 3.3, 1, 3.3], [1, 3.3, 2, 3.3], [2, 3.3, 4.15, 3.3], [1, 3, 1, 3.3], [2, 3, 2, 3.3]];
+  const go = (segs, others = []) => roomShell({ rooms: [[poly]], others, segs, bands: wallBands(segs) });
+  const a = go([...base, [0, 3, 4, 3]]); near(a.area, 12, 0.06, '床'); near(a.perim, 14, 0.2, 'まわり');
+  const b = go([...base, [0, 3, 1, 3], [2, 3, 4, 3]]); near(b.area, 12.3, 0.08, '面の線が切れている所は、そのまま');
+  const c = go([...base, [0, 3, 4, 3]], [sq(0, 3.45, 4, 6)]); near(c.area, 12.3, 0.08, '向こうがほかの部屋なら、そのまま');
 });

@@ -13,6 +13,7 @@
  * 境目そのものが扉の所・名前が違う・両方に便器・階段は、ほかと同じくまとめない。
  * まとめた形は、区画をマスに塗って間のすき間（30cm まで）を埋め、外まわりをなぞって作る。広さは区画の合計。
  * 元の区画は split に覚えるので「細かい区画に分ける」で戻せる */
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const polyA = P => { let s = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) s += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(s) / 2; };
@@ -205,7 +206,7 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
     return g.poly.every((p, k, P) => { const q = P[(k + 1) % P.length]; return Math.abs(q[0] - p[0]) < 0.02 || Math.abs(q[1] - p[1]) < 0.02; }); };
   const linesInside = g => { const b = bb.get(g); let n = 0; for (const q of segs || []) { if (!q) continue; const mx = (q[0] + q[2]) / 2, my = (q[1] + q[3]) / 2; if (mx < b[0] || mx > b[2] || my < b[1] || my > b[3]) continue; if (pip(mx, my, g.poly) && pip(q[0], q[1], g.poly) && pip(q[2], q[3], g.poly) && ++n >= 2) return true; } return false; };
   let next = Math.max(-1, ...(faces || []).map(f => +f.i || 0)) + 1;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   for (const mem of groups.values()) { if (mem.length < 2) continue;
     const poly = polyUnion(mem.map(f => f.poly)); if (!poly || poly.length < 3) continue;
     /* まとめた形の中に浮いた小さい切れ端（机・椅子の間。1.5㎡ 以下・名前も便器も無い・中に線が無い・柱のような四角でない）も入れる */

@@ -4,6 +4,7 @@
  * 足す先：台の長い辺の片側（12cm まで）の7割以上に接する部屋（2〜200㎡）。長い辺の両側に部屋がある時（部屋と部屋の間のカウンター）は、どちらの床か決められないので足さない。
  * 返す物：{ faces, open, merged: [{ i, from, add }], split }（区画の番号は新しく付ける。split に元を覚えるので「分ける」で戻せる） */
 import { polyUnion } from './openmerge.js';
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const bbOf = P => { const a = [1e9, 1e9, -1e9, -1e9]; P.forEach(p => { a[0] = Math.min(a[0], p[0]); a[1] = Math.min(a[1], p[1]); a[2] = Math.max(a[2], p[0]); a[3] = Math.max(a[3], p[1]); }); return a; };
@@ -32,7 +33,7 @@ export function counterFloor({ faces = [], v2faces = [], open = {}, texts = [], 
     const best = side.map(m => [...m].sort((a, b) => b[1] - a[1])[0] || [null, 0]), k = best[0][1] >= best[1][1] ? 0 : 1, R = best[k][0];
     if (!R || best[k][1] < n * 0.7 || R.area < 2 || R.hand || (best[1 - k][0] && best[1 - k][0] !== R && best[1 - k][1] >= n * 0.3)) continue;
     if (!plan.has(R)) plan.set(R, []); plan.get(R).push(t); }
-  const used = new Set(), res = [], merged = [], split = {}, op = { ...(open || {}) };
+  const used = new Set(), res = [], merged = [], split = {}, op = liveOpen(faces, open);
   for (const [R, T] of plan) { if (used.has(R) || T.some(t => used.has(t.f))) continue;
     const P = polyUnion([R.poly, ...T.map(t => t.f.poly)], 0.12), P0 = polyUnion([R.poly], 0.12), add = P ? pArea(P) - pArea(P0 || R.poly) : 0, cap = T.reduce((s, t) => s + (t.b[2] - t.b[0] + 0.12) * (t.b[3] - t.b[1] + 0.12), 0);
     if (!P || P.length < 4 || add <= 0 || add > cap + 0.1) continue;

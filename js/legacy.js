@@ -110,7 +110,7 @@ export async function readWithFixtures(file, opt = {}) {
       if(F&&F.fx){fixtures=F.fx.map(x=>{let o=null;try{o=KF_OUT[x.t]?KF_outPt(x):null}catch(e){}return{t:x.t,b:KF_gbox(x.b).map(q),back:KF_gback(x.back)||'',out:o?o.map(q):null}});
         const O=(typeof KX_openScan==='function'&&KX_openScan())||{};
         Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))})}
-      return JSON.stringify({plan,fixtures,open,doors:F&&F.doors?F.doors.length:0,doorList:(F&&F.doors||[]).filter(d=>d&&d.c).map(d=>({c:d.c.map(q),m:(d.m||d.c).map(q),r:+d.r||0.8})),fixG:F&&F.g||'',fixGd:F&&F.gd||''})})()`);
+      return JSON.stringify({plan,fixtures,open,doors:F&&F.doors?F.doors.length:0,doorList:(F&&F.doors||[]).filter(d=>d&&d.c).map(d=>({c:KF_G(d.c).map(q),m:KF_G(d.m||d.c).map(q),r:+d.r||0.8})),fixG:F&&F.g||'',fixGd:F&&F.gd||''})})()`);
     const out = JSON.parse(R);
     if (AUTO) out.autoLines = AUTO.info;
     /* 画面に出す線：読み取りの部品は線が9,000本を超えると「何本かおきに1本」に間引いて渡してくる（壁が途切れて見える・タップできない）。
@@ -204,8 +204,8 @@ export async function readWithFixtures(file, opt = {}) {
           const s=st[e.ly||'']||(st[e.ly||'']={t:0,l:0,n:0});
           for(let k=1;k<m.length;k++){const d=Math.hypot(m[k][0]-m[k-1][0],m[k][1]-m[k-1][1]);s.t+=d;if(d>=1.2&&!cv){s.l+=d;s.n++}}
           /* ドア円弧のペア化（js/doorpair.js）の材料：読み取りのドア検出（半径0.45〜1.25）より
-           * 広い範囲の円弧を、中心・半径・端点（m）で集める。使うのはペア化だけで、救済には影響しない */
-          if(e.k==='arc'){const rr=e.r*fac,sww=Math.abs(e.sweep||0);if(rr>=.30&&rr<=1.45&&sww>=65&&sww<=115&&!KF_SKIP.test(e.ly||'')&&e.c&&m.length>=2)doorArcs.push({c:[q3(e.c[0]*fac),q3(e.c[1]*fac)],r:q3(rr),a:[q3(m[0][0]),q3(m[0][1])],b:[q3(m[m.length-1][0]),q3(m[m.length-1][1])]})}
+           * 広い範囲の円弧を、中心・半径・端点（m。傾いた図面では元の向きに戻す）で集める。使うのはペア化だけで、救済には影響しない */
+          if(e.k==='arc'){const rr=e.r*fac,sww=Math.abs(e.sweep||0);if(rr>=.30&&rr<=1.45&&sww>=65&&sww<=115&&!KF_SKIP.test(e.ly||'')&&e.c&&m.length>=2)doorArcs.push({c:KF_G([e.c[0]*fac,e.c[1]*fac],rot).map(q3),r:q3(rr),a:KF_G(m[0],rot).map(q3),b:KF_G(m[m.length-1],rot).map(q3)})}
           L.push(e)});
         window.__kxDoorArcs=JSON.stringify(doorArcs);
         const FURN=/家具|什器|備品|データ|デスク|FURN|DATA/i;

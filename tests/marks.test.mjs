@@ -25,3 +25,13 @@ test('autoLines：照明の線も、区画を探す前に外す線に入る', ()
   const r = autoLines({ segs: [...box(0, 0, 5, 4), ...box(2, 1, 1.24, 0.22), ...ring], groups: [{ layer: '0', on: true }], texts: [] });
   assert.equal(r.marks, 28); assert.ok(![0, 1, 2, 3].some(i => r.off.includes(i)), '部屋の壁は残す');
 });
+test('換気扇などの記号（中に×のある丸を囲む正方形）は外す。×の無い丸の四角（洗面器・柱）・ずっと大きい四角・壁につながる四角は残す', () => {
+  const ring = (x, y, r) => Array.from({ length: 24 }, (_, i) => { const a = i * Math.PI / 12, b = a + Math.PI / 12; return [x + r * Math.cos(a), y + r * Math.sin(a), x + r * Math.cos(b), y + r * Math.sin(b)]; });
+  const box = (x, y, w) => [[x, y, x + w, y], [x + w, y, x + w, y + w], [x + w, y + w, x, y + w], [x, y + w, x, y]], cross = (x, y, r) => { const d = r * Math.SQRT1_2; return [[x - d, y - d, x + d, y + d], [x - d, y + d, x + d, y - d]]; };
+  const off = L => new Set(lampMarks(L)), four = (L, v) => { const r = off(L); for (let i = 0; i < 4; i++) assert.equal(r.has(i), v, '四角 ' + i); };
+  four([...box(0, 0, 0.25), ...ring(0.125, 0.125, 0.1), ...cross(0.125, 0.125, 0.1)], true);
+  four([...box(0, 0, 0.45), ...ring(0.225, 0.225, 0.18), ...cross(0.225, 0.225, 0.18)], true);
+  four([...box(0, 0, 0.25), ...ring(0.125, 0.125, 0.1)], false);
+  four([...box(0, 0, 0.9), ...ring(0.45, 0.45, 0.1), ...cross(0.45, 0.45, 0.1)], false);
+  four([...box(0, 0, 0.25), ...ring(0.125, 0.125, 0.1), ...cross(0.125, 0.125, 0.1), [0.25, 0, 3, 0]], false);
+});

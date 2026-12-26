@@ -52,8 +52,8 @@ const atBand = (q, t, o) => [q.ux * t - q.uy * o, q.uy * t + q.ux * o];
 const corners = q => [atBand(q, q.t0, q.o0), atBand(q, q.t1, q.o0), atBand(q, q.t1, q.o1), atBand(q, q.t0, q.o1)];
 const dSeg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let u = l ? ((x - a[0]) * dx + (y - a[1]) * dy) / l : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy); };
 
-/* 壁の帯。boxes＝家具・器具の箱 [x0,y0,x1,y1]。戻り：帯の一覧（a・b＝線の番号。無い物は扉・窓の所のつなぎ） */
-export function wallBands(segs, boxes = [], { small = 2, gap = 2.8 } = {}) {
+/* 壁の帯。boxes＝家具・器具の箱 [x0,y0,x1,y1]。doors＝扉の円弧 [{ c:吊元, r:幅 }]。戻り：帯の一覧（a・b＝線の番号。無い物は扉・窓の所のつなぎ） */
+export function wallBands(segs, boxes = [], { small = 2, gap = 2.8, doors = [] } = {}) {
   const BG = new Map(); boxes.forEach(b => { for (let x = Math.floor(b[0]); x <= Math.floor(b[2]); x++) for (let y = Math.floor(b[1]); y <= Math.floor(b[3]); y++) push(BG, gk(x, y), b); });
   const furn = p => { const s = segs[p.a], t = segs[p.b]; return (BG.get(gk(Math.floor((s[0] + s[2]) / 2), Math.floor((s[1] + s[3]) / 2))) || []).some(b => inBox(s, b) && inBox(t, b)); };
   const all = pairs(segs, 0.012, 0.4), nb = new Map(); all.forEach(p => { push(nb, p.a, p.b); push(nb, p.b, p.a); });
@@ -62,7 +62,18 @@ export function wallBands(segs, boxes = [], { small = 2, gap = 2.8 } = {}) {
     for (const m of nb.get(p.a) || []) { if (m === p.b) continue; const c = segs[m], o1 = (c[0] - s[0]) * -p.uy + (c[1] - s[1]) * p.ux, o2 = (c[2] - s[0]) * -p.uy + (c[3] - s[1]) * p.ux, o = (o1 + o2) / 2 * Math.sign(p.d); if (o < 0.012 || o > Math.abs(p.d) - 0.012) continue;
       const t1 = (c[0] - s[0]) * p.ux + (c[1] - s[1]) * p.uy, t2 = (c[2] - s[0]) * p.ux + (c[3] - s[1]) * p.uy, a = Math.max(p.lo, Math.min(t1, t2)), b = Math.min(p.hi, Math.max(t1, t2)); if (b - a > 0.02) cov.push([a, b]); }
     cov.sort((x, y) => x[0] - y[0]); let t = p.lo, n = 0; cov.forEach(([a, b]) => { a = Math.max(a, t); if (b > a) { n += b - a; t = b; } }); return n > 0.6 * (p.hi - p.lo); };
-  const cand = all.filter(p => Math.abs(p.d) >= 0.06 && !furn(p) && !between(p)).map(band).sort((a, b) => (b.t1 - b.t0) / (0.15 + b.o1 - b.o0) - (a.t1 - a.t0) / (0.15 + a.o1 - a.o0));
+  /* 真ん中に線のある薄い仕切り（ガラスの間仕切り・芯の線。厚み 13cm まで・長さ 2.5m 以上・両面の端がそろっている）は、間に線があっても壁（2026-12-27） */
+  const cored = p => { if (Math.abs(p.d) > 0.13 || p.hi - p.lo < 2.5) return false; const s = segs[p.a], t = segs[p.b], l1 = Math.hypot(s[2] - s[0], s[3] - s[1]), l2 = Math.hypot(t[2] - t[0], t[3] - t[1]); return Math.max(l1, l2) - (p.hi - p.lo) <= 0.05; };
+  /* 開いた扉の板（吊元から、扉の幅と同じ長さの2本線）は壁ではない（板を厚み 6cm 以上で描いた図面・2026-12-27） */
+  const leaf = p => { if (Math.abs(p.d) > 0.12) return false; const s = segs[p.a], t = segs[p.b], l1 = Math.hypot(s[2] - s[0], s[3] - s[1]), l2 = Math.hypot(t[2] - t[0], t[3] - t[1]);
+    return doors.some(q => q && q.c && q.r > 0.4 && Math.abs(l1 - q.r) <= q.r * 0.12 && Math.abs(l2 - q.r) <= q.r * 0.12 && [s, t].every(z => Math.min(Math.hypot(z[0] - q.c[0], z[1] - q.c[1]), Math.hypot(z[2] - q.c[0], z[3] - q.c[1])) <= Math.abs(p.d) + 0.02)); };
+  /* 短い線（2.2m まで）が5本以上、20cm までの間で 40cm 以上の幅に並び、端がばらばら（途中で終わる所が4か所以上）な所は、天板の木目で、壁ではない（窓・棚・踏み板の線は端がそろっている。長い線＝壁の面は、そこで区切る・2026-12-27） */
+  const grain = p => { if (p.hi - p.lo > 2.2) return false; const s = segs[p.a], L = p.hi - p.lo, long = k => Math.hypot(segs[k][2] - segs[k][0], segs[k][3] - segs[k][1]) > 2.6, O = [...(long(p.a) ? [] : [[0, p.lo, p.hi]]), ...(long(p.b) ? [] : [[p.d, p.lo, p.hi]])], X = [...(long(p.a) ? [0] : []), ...(long(p.b) ? [Math.round(p.d * 100)] : [])]; for (const k of [p.a, p.b]) for (const m of nb.get(k) || []) { if (m === p.a || m === p.b) continue; const c = segs[m], t1 = (c[0] - s[0]) * p.ux + (c[1] - s[1]) * p.uy, t2 = (c[2] - s[0]) * p.ux + (c[3] - s[1]) * p.uy, lo = Math.min(t1, t2), hi = Math.max(t1, t2), o = ((c[0] + c[2]) / 2 - s[0]) * -p.uy + ((c[1] + c[3]) / 2 - s[1]) * p.ux; if (Math.min(p.hi, hi) - Math.max(p.lo, lo) < 0.3 * L) continue; if (long(m)) X.push(Math.round(o * 100)); else O.push([o, lo, hi]); }
+    if (O.length < 7) return false; let u0 = Math.round(Math.min(0, p.d) * 100), u1 = Math.round(Math.max(0, p.d) * 100); const bar = (a, b) => X.some(x => x >= Math.min(a, b) - 1 && x <= Math.max(a, b) + 1), U = [...new Set(O.map(v => Math.round(v[0] * 100)))].sort((a, b) => a - b);
+    for (const u of [...U].reverse()) if (u < u0) { if (u0 - u > 20 || bar(u, u0)) break; u0 = u; } for (const u of U) if (u > u1) { if (u - u1 > 20 || bar(u, u1)) break; u1 = u; } if (u1 - u0 < 40) return false;
+    const In = O.filter(v => v[0] * 100 >= u0 - 0.6 && v[0] * 100 <= u1 + 0.6); if (new Set(In.map(v => Math.round(v[0] * 100))).size < 5) return false;
+    const lo = Math.min(...In.map(v => v[1])), hi = Math.max(...In.map(v => v[2])); return new Set(In.flatMap(v => [v[1], v[2]]).filter(t => t > lo + 0.03 && t < hi - 0.03).map(t => Math.round(t * 50))).size >= 4; };
+  const cand = all.filter(p => Math.abs(p.d) >= 0.06 && !furn(p) && (!between(p) || cored(p)) && !(doors.length && leaf(p)) && !grain(p)).map(band).sort((a, b) => (b.t1 - b.t0) / (0.15 + b.o1 - b.o0) - (a.t1 - a.t0) / (0.15 + a.o1 - a.o0));
   /* 1本の線は、片側だけが壁の中 */
   const side = new Map(), Q = [];
   for (const q of cand) { const E = [[q.a, Math.sign(q.ob - q.oa)], [q.b, Math.sign(q.oa - q.ob)]]; if (E.some(([k, s]) => (side.get(k) || []).some(r => r.s !== s && Math.min(r.t1, q.t1) - Math.max(r.t0, q.t0) > 0.05))) continue; Q.push(q); E.forEach(([k, s]) => push(side, k, { s, t0: q.t0, t1: q.t1 })); }
@@ -163,10 +174,21 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   const VX = R.flat(2), around = P => VX.filter(q => pip(q[0], q[1], P)).length > 0.8 * VX.length;
   R.forEach(r => fill(r, 1, true)); others.forEach(P => { if (P && P.length >= 3 && hitBB(bbOf(P), win) && !around(P)) fill([P], 2); });
   const wall = new Set(), near = [];
+  const inner = [];
   bands.forEach(q => { if (!hitBB(q.bb || bbOf(corners(q)), win)) return; const om = (q.o0 + q.o1) / 2, k = Math.max(3, Math.ceil((q.t1 - q.t0) / 0.05)); let n = 0;
     for (let a = 0; a < k; a++) { const p = atBand(q, q.t0 + (q.t1 - q.t0) * (a + 0.5) / k, om), i = id(p[0], p[1]); if (i >= 0 && g[i] === 1) n++; }
+    if (n > O.inn * k) { inner.push(q); return; }
     if (n > O.inn * k || (q.a == null && n / k * (q.t1 - q.t0) >= 0.4)) return;   // つなぎ（線の無い所）が部屋の区画を 40cm 以上通る時も、壁の続きではない（小便器の仕切り板の先が、通路の向こうの洗面台まで壁になっていた・2026-12-27）。 部屋の区画の中を通る帯（机と机の間、棚の線の続きなど）は、この部屋の壁ではない
     near.push(q); if (q.a != null) { wall.add(q.a); wall.add(q.b); } });
+  /* 部屋の区画の中を通る帯でも、壁の面の長い線（2.5m 以上）が片側にそのまま続いていて、同じ線・同じ側に壁の帯（50cm 以上）があり、向こう側 1.5m までほかの区画も無い所は、窓の所の壁の厚み（窓台）。床ではない（2026-12-27） */
+  const face = segs.map((s, k) => k).filter(k => Math.hypot(segs[k][2] - segs[k][0], segs[k][3] - segs[k][1]) >= 2.5 && hitBB(segBB(segs[k]), win)), cut = [];
+  const onLine = (q, o, k) => { const s = segs[k], t1 = s[0] * q.ux + s[1] * q.uy, t2 = s[2] * q.ux + s[3] * q.uy; return Math.abs(-q.uy * s[0] + q.ux * s[1] - o) <= 0.015 && Math.abs(-q.uy * s[2] + q.ux * s[3] - o) <= 0.015 && Math.min(t1, t2) <= q.t0 + 0.05 && Math.max(t1, t2) >= q.t1 - 0.05; };
+  inner.forEach(q => { if (q.t1 - q.t0 < 0.1) return; const om = (q.o0 + q.o1) / 2, tm = (q.t0 + q.t1) / 2;
+    for (const o of [q.o0, q.o1]) { const sd = Math.sign(om - o), K = face.filter(k => onLine(q, o, k)); if (!K.length) continue;
+      const len = near.reduce((n, r) => { if (r.a == null || Math.abs(r.ux * q.uy - r.uy * q.ux) > 0.02) return n; const p = atBand(r, (r.t0 + r.t1) / 2, (r.o0 + r.o1) / 2), v = -q.uy * p[0] + q.ux * p[1], u = q.ux * p[0] + q.uy * p[1]; return Math.sign(v - o) === sd && Math.abs(Math.abs(v - o) - (r.o1 - r.o0) / 2) <= 0.02 && K.some(k => { const s = segs[k], a = s[0] * q.ux + s[1] * q.uy, b = s[2] * q.ux + s[3] * q.uy; return u > Math.min(a, b) && u < Math.max(a, b); }) ? n + r.t1 - r.t0 : n; }, 0); if (len < 0.5) continue;
+      const out = o + sd * (q.o1 - q.o0), inn = o - sd * 0.15, at = (t, v) => { const p = atBand(q, t, v), i = id(p[0], p[1]); return i < 0 ? 0 : g[i]; }; if (at(tm, inn) !== 1) continue; let far = false; for (let u = 0.1; u <= 1.5 && !far; u += 0.05) for (const t of [tm, q.t0 + 0.05, q.t1 - 0.05]) { const v = at(t, out + sd * u); if (v === 1 || v === 2) far = true; } if (far) continue;
+      cut.push(q); break; } });
+  let cutN = 0; cut.forEach(q => { overBand(q, i => { if (g[i] === 1) { g[i] = 3; cutN++; } }); near.push(q); if (q.a != null) { wall.add(q.a); wall.add(q.b); } });
   near.forEach(q => overBand(q, i => { if (!g[i]) g[i] = 3; })); cols.forEach(P => { if (hitBB(bbOf(P), win)) fill([P], 3); });
   wall.forEach(k => line(segs[k], 3)); doors.forEach(s => { if (hitBB(segBB(s), win)) line(s, 3); }); segs.forEach((s, k) => { if (!wall.has(k) && hitBB(segBB(s), win)) line(s, 4); });
   /* 空いた所を、線で囲まれたかけらに分ける（マスは order に続けて入れて、かけらは始めと終わりだけ持つ） */
@@ -178,13 +200,13 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
     A.push({ id: L, from, to: tail, out, a: (tail - from) * cs * cs }); }
   const big = q => q.out || q.a > O.maxA, inS = new Uint8Array(A.length), inO = new Uint8Array(A.length), TH = Math.max(2, Math.round(O.line / cs));
   /* かけらのまわり：線の向こうが、部屋 s・壁 w・ほかの部屋 o・外や大きい所 x・決まっていないかけら e。相手のかけらごとの数は一度だけ数える */
-  const around1 = q => { const v = { s: 0, w: 0, o: 0, x: 0, n: 0 }, nb = new Map();
+  const around1 = (q, th = TH) => { const v = { s: 0, w: 0, o: 0, x: 0, n: 0 }, nb = new Map();
     for (let h = q.from; h < q.to; h++) { const i = order[h], c = i % W, r = (i / W) | 0; for (let k4 = 0; k4 < 4; k4++) { const dx = D4[k4][0], dy = D4[k4][1]; let cc = c + dx, rr = r + dy; if (cc < 0 || rr < 0 || cc >= W || rr >= H) { v.x++; v.n++; continue; } let j = rr * W + cc; if (lab[j] === q.id) continue;
-      let k = 0, off = false; while (g[j] === 4 && k < TH) { cc += dx; rr += dy; k++; if (cc < 0 || rr < 0 || cc >= W || rr >= H) { off = true; break; } j = rr * W + cc; }
+      let k = 0, off = false; while (g[j] === 4 && k < th) { cc += dx; rr += dy; k++; if (cc < 0 || rr < 0 || cc >= W || rr >= H) { off = true; break; } j = rr * W + cc; }
       if (!off && lab[j] === q.id) continue; v.n++; if (off) { v.x++; continue; }
       if (g[j] === 1) v.s++; else if (g[j] === 2) v.o++; else if (g[j] >= 3) v.w++; else if (big(A[lab[j]])) v.x++; else nb.set(lab[j], (nb.get(lab[j]) || 0) + 1); } }
     return { v, nb: [...nb] }; };
-  const look = q => { const K = q.k || (q.k = around1(q)), v = { ...K.v, e: 0 }; for (const [j, n] of K.nb) { if (inS[j]) v.s += n; else if (inO[j]) v.o += n; else v.e += n; } return v; };
+  const look = (q, far) => { const K = far ? q.k2 || (q.k2 = around1(q, far)) : q.k || (q.k = around1(q)), v = { ...K.v, e: 0 }; for (const [j, n] of K.nb) { if (inS[j]) v.s += n; else if (inO[j]) v.o += n; else v.e += n; } return v; };
   const recess = (q, v, far) => q.a / (v.n * cs / 2) <= O.thin && far >= 0.25 * v.n;   // 細くて、向こう側が別の所＝壁の厚みの中（扉・窓の所）
   const enough = (q, v, k) => (q.a > O.midA ? k >= 0.5 * v.n : k >= O.minS * v.n || k * cs >= O.minL) && v.x <= O.maxX * v.n;
   parts.forEach(o => { const i = id(o[0], o[1]), q = i >= 0 ? A[lab[i]] : null; if (!q || q.out || inS[q.id] || q.a > o[2] * 1.5 + 0.3) return; const v = look(q); if (!recess(q, v, v.o + v.x)) inS[q.id] = 1; });
@@ -195,15 +217,25 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   const beyond = (q, v, p, r) => strip(q, v) ? q.k.nb.reduce((n, [j, c]) => { if (inS[j] || inO[j]) return n; const u = look(A[j]); return u[p] > u[r] * 1.5 ? n + c : n; }, 0) : 0;
   /* 順番：0＝どちらの所かはっきりしている所（多い側が1.5倍以上） → 1＝細長い所も → 2＝残り */
   const tie = v => v.s && v.o && Math.max(v.s, v.o) < 1.5 * Math.min(v.s, v.o);
-  for (const step of [0, 1, 2]) for (let it = 0, ch = true; it < 8 && ch; it++) { ch = false;
+  for (const step of [0, 1, 2]) for (let it = 0, ch = true; it < 24 && ch; it++) { const put = [];
     for (const q of A) { if (!q || inS[q.id] || inO[q.id] || big(q)) continue; const v = look(q); if ((step < 1 && strip(q, v)) || (step < 2 && tie(v))) continue;
-      if (v.o > v.s) { if (!recess(q, v, v.s + v.x + beyond(q, v, 's', 'o')) && enough(q, v, v.o)) { inO[q.id] = 1; ch = true; } continue; }
-      if (v.s && !recess(q, v, v.o + v.x + beyond(q, v, 'o', 's')) && enough(q, v, v.s)) { inS[q.id] = 1; ch = true; } } }
+      if (v.o > v.s) { if (!recess(q, v, v.s + v.x + beyond(q, v, 's', 'o')) && enough(q, v, v.o)) { put.push([inO, q.id]); } continue; }
+      if (v.s && !recess(q, v, v.o + v.x + beyond(q, v, 'o', 's')) && enough(q, v, v.s)) { put.push([inS, q.id]); } } put.forEach(([M, k]) => { M[k] = 1; }); ch = put.length > 0; }   // 両側から1段ずつ同時に決める（並びの順に決めると、隣の部屋の棚の板の間まで、順ぐりにこの部屋の床になる・2026-12-27）
+  /* 最後に残ったかけらのうち、線が2本重なったふち（12cm まで）の向こうまで見ても、部屋と壁にしか囲まれていない物（壁ぎわの棚・ソファーの木目の間）は、この部屋の床。外やほかの部屋に少しでも接する物（窓枠・扉の枠の中）は入れない（2026-12-27） */
+  { const T3 = Math.round(0.125 / cs); for (let it = 0, ch = true; it < 6 && ch; it++) { ch = false;
+    for (const q of A) { if (!q || inS[q.id] || inO[q.id] || big(q) || q.a > O.midA) continue; const v = look(q, T3); if (v.o || v.x || !v.s || v.s < 0.5 * (v.s + v.w)) continue; inS[q.id] = 1; ch = true; } } }
   const F = new Uint8Array(N); let base = 0; for (let i = 0; i < N; i++) if (g[i] === 1) { F[i] = 1; base++; } else if (lab[i] && inS[lab[i]]) F[i] = 1;
   /* 家具と家具の間のすき間（両側とも、部屋に足した家具の下）は、壁ではなく床 */
   near.forEach(q => { if (q.a == null) return; const k = Math.max(3, Math.ceil((q.t1 - q.t0) / 0.05)), d = cs * 2.5; let n1 = 0, n2 = 0;
     for (let i = 0; i < k; i++) { const t = q.t0 + (q.t1 - q.t0) * (i + 0.5) / k, p = atBand(q, t, q.o0 - d), r = atBand(q, t, q.o1 + d), a = id(p[0], p[1]), b = id(r[0], r[1]); if (a >= 0 && inS[lab[a]]) n1++; if (b >= 0 && inS[lab[b]]) n2++; }
     if (n1 >= 0.7 * k && n2 >= 0.7 * k) overBand(q, i => { if (g[i] >= 3) { F[i] = 1; g[i] = 5; } }); });
+  /* 部屋の中に立つ帯（両側ともこの部屋の床）のうち、先が「帯の厚みよりずっと長い線」で終わり、その向こうも床の物は、家具の線（造り付けの机・棚の縦の線と天板のふち）。
+   * 袖壁・目隠しの壁は、先が厚みと同じ長さの線で閉じているので当たらない（2026-12-27） */
+  const freed = new Set(); for (let it = 0, ch = true; it < 4 && ch; it++) { ch = false; near.forEach(q => { if (freed.has(q)) return; const k = Math.max(3, Math.ceil((q.t1 - q.t0) / 0.05)), d = cs * 2.5, om = (q.o0 + q.o1) / 2, isF = (t, o) => { const p = atBand(q, t, o), i = id(p[0], p[1]); return i >= 0 && F[i] === 1; }; let n1 = 0, n2 = 0;
+    for (let i = 0; i < k; i++) { const t = q.t0 + (q.t1 - q.t0) * (i + 0.5) / k; if (isF(t, q.o0 - d)) n1++; if (isF(t, q.o1 + d)) n2++; } if (n1 < 0.7 * k || n2 < 0.7 * k) return;
+    const loose = [[q.t0, -1], [q.t1, 1]].some(([t, w]) => isF(t + w * 0.06, om) && (q.a == null || segs.some((s, j) => { if (wall.has(j)) return false; const l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < q.o1 - q.o0 + 0.15 || Math.abs((s[2] - s[0]) * q.ux + (s[3] - s[1]) * q.uy) > l * 0.03) return false;
+      const m = ((s[0] + s[2]) * q.ux + (s[1] + s[3]) * q.uy) / 2, a = -q.uy * s[0] + q.ux * s[1], b = -q.uy * s[2] + q.ux * s[3]; return Math.abs(m - t) <= 0.02 && Math.min(a, b) <= q.o0 + 0.01 && Math.max(a, b) >= q.o1 - 0.01 && Math.max(q.o0 - Math.min(a, b), Math.max(a, b) - q.o1) >= 0.15; })));   // つなぎ（線の無い所）は、先の帯が外れて床になっていれば、つなぐ相手がもう無い
+    if (loose) { freed.add(q); ch = true; overBand(q, i => { if (g[i] >= 3) { F[i] = 1; g[i] = 5; } }); } }); }
   /* 床と床にはさまれた線 */
   const TC = Math.max(2, Math.round(O.close / cs)), see = (i, d) => { for (let k = 1; k <= TC; k++) { const j = i + d * k; if (j < 0 || j >= N) return false; if (F[j]) return true; if (g[j] === 3 || g[j] === 2) return false; } return false; }, more = [];
   for (let i = 0; i < N; i++) if (!F[i] && g[i] !== 3 && g[i] !== 2 && !(g[i] === 0 && big(A[lab[i]])) && ((see(i, 1) && see(i, -1)) || (see(i, W) && see(i, -W)))) more.push(i); more.forEach(i => { F[i] = 1; });
@@ -212,8 +244,12 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
     for (let h = 0; h < n; h++) { const i = st[h], c = i % W, r = (i / W) | 0; if (g[i] === 2 || !c || !r || c === W - 1 || r === H - 1) bad = true; else if (g[i] === 3) w3++;
       if (c + 1 < W && !F[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; st[n++] = i + 1; } if (c && !F[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; st[n++] = i - 1; } if (r + 1 < H && !F[i + W] && !seen[i + W]) { seen[i + W] = 1; st[n++] = i + W; } if (r && !F[i - W] && !seen[i - W]) { seen[i - W] = 1; st[n++] = i - W; } }
     if (!bad && w3 <= 0.15 * n) for (let h = 0; h < n; h++) F[st[h]] = 1; } }
+  /* 部屋の区画とつながっていないかけら（EV の籠の中の三角など。間に壁・開口の線がある）は、この部屋の床ではない（2026-12-27） */
+  { const seen = new Uint8Array(N), st = new Int32Array(N); for (let s = 0; s < N; s++) { if (!F[s] || seen[s]) continue; let n = 0, own = false; st[n++] = s; seen[s] = 1;
+    for (let h = 0; h < n; h++) { const i = st[h], c = i % W; if (g[i] === 1) own = true; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = i + y * W + x; if (c + x < 0 || c + x >= W || j < 0 || j >= N || !F[j] || seen[j]) continue; seen[j] = 1; st[n++] = j; } }
+    if (!own) for (let h = 0; h < n; h++) F[st[h]] = 0; } }
   let n = 0, e = 0; for (let i = 0; i < N; i++) { if (!F[i]) continue; n++; if (g[i] === 1) continue; const c = i % W, r = (i / W) | 0; for (const [dx, dy] of D4) { const cc = c + dx, rr = r + dy; if (cc < 0 || rr < 0 || cc >= W || rr >= H) continue; const j = rr * W + cc; if (!F[j] && g[j] >= 3) e++; } }
-  const added = (n - base + e * 0.5) * cs * cs, rings = shape(F, W, H, x0, y0, cs, O), runs = [];
+  const added = (n - base - cutN + e * 0.5) * cs * cs, rings = shape(F, W, H, x0, y0, cs, O), runs = [];
   /* 絵に出す用：増えた所を2マスおきに見る（部屋ごとに覚えるので、細かくしすぎない） */
   const on = (r, c) => c < W && F[r * W + c] && g[r * W + c] !== 1, cs2 = cs * 2;
   for (let r = 0; r < H; r += 2) for (let c = 0; c < W; c += 2) { if (!on(r, c)) continue; const s = c; while (on(r, c + 2)) c += 2; runs.push([+(x0 + s * cs).toFixed(3), +(x0 + (c + 2) * cs).toFixed(3), +(y0 + r * cs).toFixed(3)]); }
@@ -223,3 +259,15 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
 
 /* 点から、形（輪の一覧）のふちまでの近さ */
 export function ringDist(x, y, rings) { let d = Infinity; for (const P of rings || []) for (let i = 0; i < P.length; i++) d = Math.min(d, dSeg(x, y, P[i], P[(i + 1) % P.length])); return d; }
+
+/* 壁の内側まで広げた床を使ってよい広さの上限。前の数え方（old）の 1.3倍＋0.5㎡ まで。それより広い時は、壁の切れ目から外へ漏れたと見て使わない。
+ * ただし、前の数え方が少なすぎる時がある（2026-12-27。机の島の下が丸ごと抜けて、事務室が 88㎡ なのに 65㎡ になっていた・便器の小部屋の分が抜けていた）ので、次の分は認める
+ *   ・区画の外枠の中の広さ（中にある、ほかの区画の分は引く）
+ *   ・区画の外で見つかって、広げた床に入った衛生器具（便器・洗面台など）の分 */
+export function shellLimit({ old, rings = [], faces = [], all = [], fixtures = [] } = {}) {
+  const G = faces.filter(f => f && f.poly && f.poly.length >= 3), S = new Set(G);
+  const net = G.reduce((t, f) => t + Math.abs(sArea(f.poly)) - all.filter(q => q && !S.has(q) && q.poly && q.poly.length >= 3 && q.area < f.area * 0.9 && pip(q.cx, q.cy, f.poly)).reduce((u, q) => u + Math.abs(sArea(q.poly)), 0), 0);
+  const inS = (x, y) => rings.reduce((n, P) => n + (P && P.length >= 3 && pip(x, y, P) ? 1 : 0), 0) % 2 === 1;
+  const fx = fixtures.filter(x => x && x.b && x.t !== 'other').reduce((t, x) => { const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2; return inS(cx, cy) && !G.some(f => pip(cx, cy, f.poly)) ? t + Math.abs((x.b[2] - x.b[0]) * (x.b[3] - x.b[1])) : t; }, 0);
+  return Math.max(old, net) * 1.3 + 0.5 + fx;
+}

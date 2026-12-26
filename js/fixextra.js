@@ -28,10 +28,14 @@ export function rectsOf(segs = [], min = 0.3, max = 6) {
 
 /* 小さい丸（短い線の輪。四角の角の丸みのような、一部だけの弧は長さが足りないので外れる）：[{ x, y, d }] */
 export function dotsOf(segs = [], min = 0.025, max = 0.09) {
-  const S = segs.filter(s => { const L = Math.hypot(s[2] - s[0], s[3] - s[1]); return L > 1e-4 && L <= max * 0.6; }), E = new Map(), k = (x, y) => Math.round(x / 0.004) + ':' + Math.round(y / 0.004), par = S.map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
-  S.forEach((s, i) => { for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) { const q = k(x, y); if (E.has(q)) par[f(i)] = f(E.get(q)); else E.set(q, i); } });
-  const G = new Map(); S.forEach((s, i) => { const r = f(i); let g = G.get(r); if (!g) G.set(r, g = { n: 0, len: 0, b: [Infinity, Infinity, -Infinity, -Infinity] }); g.n++; g.len += Math.hypot(s[2] - s[0], s[3] - s[1]); g.b[0] = Math.min(g.b[0], s[0], s[2]); g.b[1] = Math.min(g.b[1], s[1], s[3]); g.b[2] = Math.max(g.b[2], s[0], s[2]); g.b[3] = Math.max(g.b[3], s[1], s[3]); });
-  return [...G.values()].filter(g => { const w = g.b[2] - g.b[0], h = g.b[3] - g.b[1]; return g.n >= 6 && w >= min && w <= max && h >= min && h <= max && Math.abs(w - h) <= 0.25 * Math.max(w, h) && g.len >= 2.6 * Math.max(w, h); }).map(g => ({ x: (g.b[0] + g.b[2]) / 2, y: (g.b[1] + g.b[3]) / 2, d: Math.max(g.b[2] - g.b[0], g.b[3] - g.b[1]) }));
+  const S = segs.filter(s => { const L = Math.hypot(s[2] - s[0], s[3] - s[1]); return L > 1e-4 && L <= max * 0.6; });
+  /* 端が 4mm 以内の線をつなぐ。蛇口の先が排水の丸に触れている絵では、それだと丸が蛇口とくっついて丸に見えないので、端がぴったり同じ（0.5mm）線だけをつないだ組も見る（2026-12-27） */
+  const group = tol => { const E = new Map(), k = (x, y) => Math.round(x / tol) + ':' + Math.round(y / tol), par = S.map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    S.forEach((s, i) => { for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) { const q = k(x, y); if (E.has(q)) par[f(i)] = f(E.get(q)); else E.set(q, i); } });
+    const G = new Map(); S.forEach((s, i) => { const r = f(i); let g = G.get(r); if (!g) G.set(r, g = { n: 0, len: 0, b: [Infinity, Infinity, -Infinity, -Infinity] }); g.n++; g.len += Math.hypot(s[2] - s[0], s[3] - s[1]); g.b[0] = Math.min(g.b[0], s[0], s[2]); g.b[1] = Math.min(g.b[1], s[1], s[3]); g.b[2] = Math.max(g.b[2], s[0], s[2]); g.b[3] = Math.max(g.b[3], s[1], s[3]); });
+    return [...G.values()].filter(g => { const w = g.b[2] - g.b[0], h = g.b[3] - g.b[1]; return g.n >= 6 && w >= min && w <= max && h >= min && h <= max && Math.abs(w - h) <= 0.25 * Math.max(w, h) && g.len >= 2.6 * Math.max(w, h); }).map(g => ({ x: (g.b[0] + g.b[2]) / 2, y: (g.b[1] + g.b[3]) / 2, d: Math.max(g.b[2] - g.b[0], g.b[3] - g.b[1]) })); };
+  const D = group(0.004); group(0.0005).forEach(o => { if (!D.some(q => Math.hypot(q.x - o.x, q.y - o.y) <= 0.01)) D.push(o); });
+  return D;
 }
 
 export function findTroughs({ segs = [], fixtures = [], scale = 1 } = {}) {
@@ -93,7 +97,7 @@ export function curvesOf(path, segs = []) {
   return out;
 }
 
-/* 器具の箱の中にある物：{ dots（排水・水栓の小さい丸）, pairs（短い方向に 8〜35cm 離れて組になった丸＝排水と水栓）, curves（丸以外の曲線の刻みの数。鉢の形）, slant（曲線の刻みと長い斜めの線の数）, inner（中の四角）, top（四角い台に排水・水栓の丸が2つ以上ある）, span（中の形で一番長い物の、箱の長さに対する割合）, lines（中の長い線）}
+/* 器具の箱の中にある物：{ dots（排水・水栓の小さい丸）, pairs（短い方向に 8〜35cm 離れて組になった丸＝排水と水栓）, curves（丸以外の曲線の刻みの数。鉢の形）, big（直径 52cm 以上の丸の数。鉢ではない）, slant（曲線の刻みと長い斜めの線の数）, inner（中の四角）, top（四角い台に排水・水栓の丸が2つ以上ある）, span（中の形で一番長い物の、箱の長さに対する割合）, lines（中の長い線）}
  * 箱のふちをまたぐ丸・曲線（壁のコンセントの記号・重なった椅子など）は数えない */
 export function innards(b0, segs = [], scale = 1) {
   const sc = Number(scale) > 0 ? Number(scale) : 1, b = box(b0), m = 0.01 * sc, hz = b[2] - b[0] >= b[3] - b[1], g = 0.15 * sc;
@@ -105,9 +109,11 @@ export function innards(b0, segs = [], scale = 1) {
   const S = near.filter(s => { const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]), L = Math.hypot(dx, dy); return L > 1e-4 && (L < 0.06 * sc || (L < 0.13 * sc && dx > 0.002 && dy > 0.002)); }), E = new Map(), par = S.map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
   S.forEach((s, i) => [[s[0], s[1]], [s[2], s[3]]].forEach(([x, y]) => { const k = Math.round(x / 0.004) + ':' + Math.round(y / 0.004); if (E.has(k)) par[f(i)] = f(E.get(k)); else E.set(k, i); }));
   const G = new Map(); S.forEach((s, i) => { const r = f(i); let q = G.get(r); if (!q) G.set(r, q = { n: 0, len: 0, b: [Infinity, Infinity, -Infinity, -Infinity] }); q.n++; q.len += Math.hypot(s[2] - s[0], s[3] - s[1]); q.b = [Math.min(q.b[0], s[0], s[2]), Math.min(q.b[1], s[1], s[3]), Math.max(q.b[2], s[0], s[2]), Math.max(q.b[3], s[1], s[3])]; });
-  let curves = 0, fil = 0, span = 0; const fb = [Infinity, Infinity, -Infinity, -Infinity]; for (const q of G.values()) { const w = q.b[2] - q.b[0], h = q.b[3] - q.b[1], M = Math.max(w, h), e = 0.02 * sc; if (!isIn(q.b)) continue; const closed = q.len >= 2.6 * M, even = Math.abs(w - h) <= 0.25 * M;
+  let curves = 0, fil = 0, span = 0, big = 0; const fb = [Infinity, Infinity, -Infinity, -Infinity]; for (const q of G.values()) { const w = q.b[2] - q.b[0], h = q.b[3] - q.b[1], M = Math.max(w, h), e = 0.02 * sc; if (!isIn(q.b)) continue; const closed = q.len >= 2.6 * M, even = Math.abs(w - h) <= 0.25 * M;
     if (q.n >= 6 && closed && even && M <= 0.22 * sc) continue;   // 直径 22cm までの丸は、水栓・コンセントなどの記号やごみ箱（丸い鉢は 28cm くらいから）
     if (!closed && even && M <= 0.09 * sc) { if (q.b[0] > b[0] + e && q.b[2] < b[2] - e && q.b[1] > b[1] + e && q.b[3] < b[3] - e) { fil++; fb[0] = Math.min(fb[0], q.b[0]); fb[1] = Math.min(fb[1], q.b[1]); fb[2] = Math.max(fb[2], q.b[2]); fb[3] = Math.max(fb[3], q.b[3]); } continue; }   // 角の丸み。外側の角の物は数えない（内側に4つあれば、角の丸い鉢）
+    if (q.n >= 6 && closed && Math.abs(w - h) <= 0.08 * M && M >= 0.52 * sc) { big++; continue; }
+    if ([...G.values()].some(o => { const W = o.b[2] - o.b[0], H = o.b[3] - o.b[1]; return o !== q && o.n >= 6 && Math.max(W, H) >= 0.52 * sc && Math.abs(W - H) <= 0.08 * W && o.len >= 2.6 * W && Math.hypot(o.b[0] + o.b[2] - q.b[0] - q.b[2], o.b[1] + o.b[3] - q.b[1] - q.b[3]) <= 0.06 * sc; })) continue;   // 大きい丸と中心が同じ丸（洗濯機の中の円）   // 直径 52cm 以上の丸は、洗面の鉢ではない（丸い鉢は大きくても 50cm。洗濯機・天井の照明・丸いす・2026-12-27）
     curves += q.n; span = Math.max(span, M); }
   if (fil >= 4) { curves += 8; span = Math.max(span, fb[2] - fb[0], fb[3] - fb[1]); }
   const A = (b[2] - b[0]) * (b[3] - b[1]), rects = rectsOf(near, 0.12 * sc, 12 * sc).filter(isIn), inner = rects.filter(q => (q[2] - q[0]) * (q[3] - q[1]) < 0.93 * A);
@@ -116,8 +122,23 @@ export function innards(b0, segs = [], scale = 1) {
   const lines = near.filter(s => isIn([Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])]) && Math.hypot(s[2] - s[0], s[3] - s[1]) >= 0.3 * sc);
   /* 丸い形・斜めの線がどれだけあるか（曲線の刻みと、箱の中に収まる長い斜めの線）。「丸い形が無い」と言う時だけに使う。図面ごと回っている時は全部が斜めになる */
   const slant = curves + near.filter(s => Math.abs(s[2] - s[0]) > 0.01 * sc && Math.abs(s[3] - s[1]) > 0.01 * sc && Math.hypot(s[2] - s[0], s[3] - s[1]) >= 0.13 * sc && isIn([Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])])).length;
-  inner.forEach(q => { span = Math.max(span, q[2] - q[0], q[3] - q[1]); });
-  return { dots, pairs, curves, slant, top, span: span / Math.max(b[2] - b[0], b[3] - b[1]), inner, lines, hz, S: Math.min(b[2] - b[0], b[3] - b[1]) / sc, L: Math.max(b[2] - b[0], b[3] - b[1]) / sc, b, sc };
+  /* 箱の3つの辺に重なる四角は、台そのもの（浴槽の内側は、どの辺からも離れている）なので、中の形の大きさには数えない */
+  const shell = q => [q[0] - b[0], q[1] - b[1], b[2] - q[2], b[3] - q[3]].filter(v => Math.abs(v) <= 0.015 * sc).length >= 3;
+  inner.filter(q => !shell(q)).forEach(q => { span = Math.max(span, q[2] - q[0], q[3] - q[1]); });
+  return { dots, pairs, curves, big, slant, top, span: span / Math.max(b[2] - b[0], b[3] - b[1]), inner, lines, hz, S: Math.min(b[2] - b[0], b[3] - b[1]) / sc, L: Math.max(b[2] - b[0], b[3] - b[1]) / sc, b, sc };
+}
+/* 角形鋼管の柱（肉厚の分だけ離れた二重の正方形で、中に何も描いていない物・2026-12-27）。洗面台・流しは、中に排水・水栓の丸か鉢の形がある。
+ * 通り芯のような、箱をはみ出して通る長い線は、中の物と見ない */
+export function tubeColumn(b0, segs = [], scale = 1) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1, b = box(b0), W = b[2] - b[0], H = b[3] - b[1]; if (Math.abs(W - H) > 0.015 * sc || W < 0.1 * sc || W > 0.65 * sc) return false;
+  const I = segs.filter(s => s && Math.max(s[0], s[2]) > b[0] - 0.01 * sc && Math.min(s[0], s[2]) < b[2] + 0.01 * sc && Math.max(s[1], s[3]) > b[1] - 0.01 * sc && Math.min(s[1], s[3]) < b[3] + 0.01 * sc && Math.hypot(s[2] - s[0], s[3] - s[1]) <= W * 1.5);
+  /* 辺ごとに、辺から d だけ内側にある、辺に平行な線の長さ（辺の長さに対する割合） */
+  const on = (k, d0, d1) => { const u = k < 2 ? 0 : 1, v = 1 - u, c = [b[1], b[3], b[0], b[2]][k], g = k % 2 ? -1 : 1, M = new Map(); for (const s of I) { if (Math.abs(s[v] - s[v + 2]) > 0.002 * sc) continue; const d = (s[v] - c) * g; if (d < d0 * sc || d > d1 * sc) continue; const q = Math.round(d / (0.002 * sc)); M.set(q, (M.get(q) || 0) + Math.abs(s[u] - s[u + 2])); }
+    return [...M].filter(e => e[1] >= 0.6 * W).map(e => e[0] * 0.002).sort((p, q) => p - q); };
+  const O = [0, 1, 2, 3].map(k => on(k, -0.006, 0.004)), N = [0, 1, 2, 3].map(k => on(k, 0.005, 0.045)); if (O.some(q => !q.length) || N.some(q => q.length !== 1)) return false;
+  const t = N.map(q => q[0]); if (Math.max(...t) - Math.min(...t) > 0.0045) return false;
+  const e = (Math.max(...t) + 0.03) * sc, x0 = b[0] + e, y0 = b[1] + e, x1 = b[2] - e, y1 = b[3] - e;
+  return x1 > x0 && !I.some(s => Math.max(s[0], s[2]) > x0 && Math.min(s[0], s[2]) < x1 && Math.max(s[1], s[3]) > y0 && Math.min(s[1], s[3]) < y1);
 }
 /* 真ん中に長い線が1本通っている（ハンガーパイプのある収納・ベビーシート・引き違いの戸棚）。鉢があれば線は通らない */
 export const midLine = q => q.S >= 0.4 && q.L >= 0.7 && q.lines.some(s => { const v = q.hz ? [s[1], s[3], s[0], s[2], q.b[1], q.b[3]] : [s[0], s[2], s[1], s[3], q.b[0], q.b[2]], c = (v[4] + v[5]) / 2; return Math.abs(v[0] - v[1]) <= 0.01 * q.sc && Math.abs(v[0] - c) <= 0.06 * q.S * q.sc && Math.abs(v[2] - v[3]) >= 0.7 * q.L * q.sc; });
