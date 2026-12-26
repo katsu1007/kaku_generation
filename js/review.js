@@ -271,6 +271,8 @@ function fxReason(e, fixNames) {
   const parts = [];
   if (e.shape === 'jbowl') parts.push('和式の鉢の形で検出');
   else if (e.shape === 'promote') parts.push('形の判定が単独で確定し、便所・湯沸室の中にあります');
+  else if (e.shape === 'taps') parts.push('水栓の丸が同じ間隔で並ぶ、長い流しの形で検出しました');
+  else if (e.shape === 'label') parts.push(`箱の中に器具の名前が書いてあるため、「${e.category}」として足しました`);
   else if (e.verdict === 'hit') parts.push(`辞書は「${e.category}」${e.score ? ` ${r2(e.score)}` : ''}で検出`);
   else if (e.verdict === 'near') parts.push(`辞書は「${e.category}」${e.score ? ` ${r2(e.score)}` : ''}で類似`);
   else parts.push('辞書では分かりませんでした');

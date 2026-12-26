@@ -62,6 +62,9 @@ const boxes = [];
   for (const m of merged) {
     const rows = new Set(m.g.map(c => Math.round(c.cy * 2) / 2)).size, cols = new Set(m.g.map(c => Math.round(c.cx * 2) / 2)).size;
     if (!(m.g.length >= 8 || (m.g.length >= 5 && rows >= 2 && cols >= 2))) continue;
+    /* マスの6割以上に部屋の名前が入っていて、マスが 2m 角より大きい並びは、表ではなく部屋の並び（四角だけで描いた簡単な間取り）。
+     * 仕上げ表は、部屋の名前が1列だけで、マスも小さい（kaku_generation・2026-12-26） */
+    if (m.g.filter(c => Math.min(c.w, c.h) >= 2 && (texts || []).some(t => t && t.x >= c.x0 && t.x <= c.x1 && t.y >= c.y0 && t.y <= c.y1 && isRoomName(String(t.t || t.s || '')))).length >= m.g.length * 0.6) continue;
     m.g.forEach(c => excluded.add(c.f.i));
     /* 表の外枠らしい区画（マスを5個以上含む四角）も一緒に入れない。
      * 器具・ドア・部屋の名前がある区画は、表の枠ではなく部屋と見て残す */

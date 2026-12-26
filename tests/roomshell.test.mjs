@@ -49,6 +49,11 @@ test('壁の角の柱は床に足さない。1つだけの四角・家具の箱�
   near(run(poly, col(0), { cols }).area, 11.64, 0.06, '柱を除いた床');
 });
 
+test('部屋の区画の中に、もう1つ区画がある時は、重なる所を二重に数えない', () => {
+  const s = roomShell({ rooms: [[sq(0, 0, 4, 3)], [sq(1, 1, 3, 2)]], segs: walls, bands: wallBands(walls) });
+  near(s.area, 12, 0.1, '床'); near(s.lap, 2, 0.1, '重なり'); near(s.perim, 14, 0.15, 'まわり');
+});
+
 test('ringDist・roomOpenRuns：床の中に入った「扉の無い開口」は引かない', () => {
   assert.equal(ringDist(2, 1, [sq(0, 0, 4, 3)]), 1);
   const plan = { faces: [{ i: 1, poly: sq(0, 0, 4, 3) }] }, open = { 1: [{ ty: 'g', len: 1, a: [0, 1], b: [0, 2], n: [-1, 0] }, { ty: 'g', len: 1, a: [2, 1], b: [2, 2], n: [1, 0] }] };

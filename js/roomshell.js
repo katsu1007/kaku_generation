@@ -142,7 +142,7 @@ export function columnBoxes(segs, boxes = []) {
 /* 部屋の床を壁の内側まで広げる。
  *   rooms：部屋の区画の形 [[輪, …], …]（輪が2つ以上なら、中の輪は穴）　others：ほかの区画の形 [輪, …]　bands：wallBands の結果　doors：開口の線 [[x0,y0,x1,y1], …]
  *   parts：部品が部屋に入れたかけらの場所と広さ [[x, y, ㎡], …]　cols：柱の形（columnBoxes の結果）
- * 戻り：{ area（床の広さ ㎡）, added（区画の形から増えた ㎡）, perim（まわり m）, rings（外まわりの形）, cs・runs（増えた所を絵に出す用。横に並んだマスの帯 [[x0, x1, y], …] と、マスの大きさ） } */
+ * 戻り：{ area（床の広さ ㎡）, added（区画の形から増えた ㎡）, lap（区画どうしが重なっていて引いた ㎡）, perim（まわり m）, rings（外まわりの形）, cs・runs（増えた所を絵に出す用。横に並んだマスの帯 [[x0, x1, y], …] と、マスの大きさ） } */
 export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [], parts = [], cols = [], cs = 0.025, maxCells = 3e6 } = {}) {
   const O = { line: 0.05, maxA: 6, midA: 1.2, thin: 0.25, minS: 0.15, minL: 0.4, maxX: 0.3, close: 0.075, slot: 0.075, spur: 0.125, inn: 0.4 };
   const R = (rooms || []).map(r => r.filter(P => P && P.length >= 3)).filter(r => r.length); if (!R.length) return null;
@@ -152,9 +152,10 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   const N = W * H, g = new Uint8Array(N), X = x => Math.floor((x - x0) / cs), Y = y => Math.floor((y - y0) / cs), win = [x0, y0, x0 + W * cs, y0 + H * cs];
   const id = (x, y) => { const c = X(x), r = Y(y); return c >= 0 && r >= 0 && c < W && r < H ? r * W + c : -1; };
   /* 1＝部屋の区画、2＝ほかの区画、3＝壁の帯・壁の線・開口の線、4＝残りの線、0＝空き */
+  let dup = 0;   // 部屋の区画どうしが重なる所（区画の中に、もう1つ区画がある時）のマス
   const fill = (rs, v, over) => { const b = bbOf(rs.flat()); for (let r = Math.max(0, Y(b[1])); r <= Math.min(H - 1, Y(b[3])); r++) { const y = y0 + (r + 0.5) * cs, xs = [];
     rs.forEach(P => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], c = P[j]; if ((a[1] > y) !== (c[1] > y)) xs.push(a[0] + (y - a[1]) * (c[0] - a[0]) / (c[1] - a[1])); } }); xs.sort((p, q) => p - q);
-    for (let k = 0; k + 1 < xs.length; k += 2) for (let c = Math.max(0, Math.ceil((xs[k] - x0) / cs - 0.5)); c <= Math.min(W - 1, Math.floor((xs[k + 1] - x0) / cs - 0.5)); c++) { const i = r * W + c; if (over || !g[i]) g[i] = v; } } };
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let c = Math.max(0, Math.ceil((xs[k] - x0) / cs - 0.5)); c <= Math.min(W - 1, Math.floor((xs[k + 1] - x0) / cs - 0.5)); c++) { const i = r * W + c; if (over && g[i] === v) dup++; if (over || !g[i]) g[i] = v; } } };
   const line = (s, v) => { const n = Math.max(1, Math.ceil(Math.hypot(s[2] - s[0], s[3] - s[1]) / (cs * 0.45))); for (let k = 0; k <= n; k++) { const i = id(s[0] + (s[2] - s[0]) * k / n, s[1] + (s[3] - s[1]) * k / n); if (i >= 0 && !g[i]) g[i] = v; } };
   const segBB = s => [Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])];
   const overBand = (q, f) => { const nu = Math.ceil((q.t1 - q.t0) / (cs * 0.5)), nv = Math.ceil((q.o1 - q.o0) / (cs * 0.5)); for (let a = 0; a <= nu; a++) for (let b = 0; b <= nv; b++) { const p = atBand(q, q.t0 + (q.t1 - q.t0) * a / nu, q.o0 + (q.o1 - q.o0) * b / nv), i = id(p[0], p[1]); if (i >= 0) f(i); } };
@@ -209,7 +210,8 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   /* 絵に出す用：増えた所を2マスおきに見る（部屋ごとに覚えるので、細かくしすぎない） */
   const on = (r, c) => c < W && F[r * W + c] && g[r * W + c] !== 1, cs2 = cs * 2;
   for (let r = 0; r < H; r += 2) for (let c = 0; c < W; c += 2) { if (!on(r, c)) continue; const s = c; while (on(r, c + 2)) c += 2; runs.push([+(x0 + s * cs).toFixed(3), +(x0 + (c + 2) * cs).toFixed(3), +(y0 + r * cs).toFixed(3)]); }
-  return { area: R.reduce((s, r) => s + r.reduce((t, P, k) => t + (k ? -1 : 1) * Math.abs(sArea(P)), 0), 0) + added, added, perim: rings.reduce((s, P) => s + ringLen(P), 0), rings, cs: cs2, runs };
+  const lap = dup * cs * cs >= 0.3 ? dup * cs * cs : 0;
+  return { area: R.reduce((s, r) => s + r.reduce((t, P, k) => t + (k ? -1 : 1) * Math.abs(sArea(P)), 0), 0) - lap + added, added, lap, perim: rings.reduce((s, P) => s + ringLen(P), 0), rings, cs: cs2, runs };
 }
 
 /* 点から、形（輪の一覧）のふちまでの近さ */

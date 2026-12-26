@@ -48,6 +48,8 @@ import { supplementFaces, polygonizeFaces } from './polygonize.js';
 import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
 import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
+import { roomTypes } from './fixroom.js';
+import { findTroughs, findLabelled, curvesOf } from './fixextra.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
 import { buildReviewQueue, shiftFxDecisions, fixtureState, typeCandidates, carryFixtureDecisions, fxFingerprint, furnFingerprint, withFxDecision, withFurnDecision, withFaceDecision, fxDecision, furnDecision, faceDecision, rejectedFxKeys, CATEGORY_TYPE } from './review.js';
 import { detectOpenings } from './openings.js';
@@ -608,7 +610,8 @@ export function symList(d) {
    * 形の特徴が決着した物（オフィス什器＝むぎの sw.49、タンク帯の裏付けが取れた便器＝sw.50）だけ、形の「検出」にする。
    * 器具の救済が線の形で決めた器具（how）は、それより先に救済の判定を出す（拾い方と符の表示を揃える。2026-11-22）。
    * 表・表題欄の中の器具は、図面にも出さないので一覧にも並べない（fixturesInRegions＋むぎの sw.52 の titleRegionFlags） */
-  const HOW = { jbowl: '和式便器', detail: '洋式大便器', sk: '流し・SK', bowlrow: '洗面器', bowls: '洗面器', basin: '洗面器' };
+  const HOW = { jbowl: '和式便器', detail: '洋式大便器', sk: '流し・SK', bowlrow: '洗面器', bowls: '洗面器', basin: '洗面器', taps: '長い手洗い流し' };
+  const howCat = x => x.how === 'label' ? (FIX_NAMES[x.t] || '') : HOW[x.how];   // label：図面に器具の名前が書いてある箱（js/fixextra.js）
   const inReg = fixturesInRegions(d);
   const isCol = columnChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1);
   const isTab = tableChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1, fx.map(x => x && x.b));   /* 机・テーブル（種類の直しのルール10と同じ見方） */
@@ -620,9 +623,9 @@ export function symList(d) {
      * （箱だけの形判定では洗面器に化ける実測があるため上書きしない）。柱の印がある時は下の一般の道で「類似」までに落とす */
     if (x.how === 'promote' && x.promo && !colFlag && x.t !== 'other' && (x.promo.t ? x.t === x.promo.t : x.tEdited !== true)) {   /* 種類を手で変えた時だけ、この出し方をやめる（「正しい」で確かめただけなら同じ） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };
       return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: x.promo.category, score: x.promo.score, shape: 'promote', capped: false, sizeVeto: null, learnFeat }; }
-    if (x.how && HOW[x.how] && colFlag) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };   /* 柱の印：自分の辞書の判定はそのまま、それ以外は救済の種類のまま「類似」に */
-      return { k, b: x.b, t: x.t, ...r, verdict: 'near', rawVerdict: 'near', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; }
-    if (x.how && HOW[x.how] && !colFlag) {   /* 柱の印がある物は、救済の判定を「検出」で出さない（数でも器具ではないと見るので、表示と揃える） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (!r.mine) return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: HOW[x.how], shape: x.how, capped: false, sizeVeto: null, learnFeat }; return { k, b: x.b, t: x.t, ...r, learnFeat }; }
+    if (x.how && howCat(x) && colFlag) { const r = classifyFixtureDisplay(x.b, mine, scale); if (r.mine) return { k, b: x.b, t: x.t, ...r, learnFeat };   /* 柱の印：自分の辞書の判定はそのまま、それ以外は救済の種類のまま「類似」に */
+      return { k, b: x.b, t: x.t, ...r, verdict: 'near', rawVerdict: 'near', category: howCat(x), shape: x.how, capped: false, sizeVeto: null, learnFeat }; }
+    if (x.how && howCat(x) && !colFlag) {   /* 柱の印がある物は、救済の判定を「検出」で出さない（数でも器具ではないと見るので、表示と揃える） */ const r = classifyFixtureDisplay(x.b, mine, scale); if (!r.mine) return { k, b: x.b, t: x.t, ...r, verdict: 'hit', rawVerdict: 'hit', category: howCat(x), shape: x.how, capped: false, sizeVeto: null, learnFeat }; return { k, b: x.b, t: x.t, ...r, learnFeat }; }
     const r0 = classifyFixtureDisplay(x.b, mine, scale, ft);
     const tabFlag = !x.how && !x.added && x.tEdited !== true && (!x.edited || x.tEdited === false) && TABLE_TYPES.has(x.t) && isTab(x.b, k);
     /* 柱の印・机と見た物は、形の判定でも「検出」にしない（類似までに落とす。数でも器具ではないと見るので、表示と揃える） */
@@ -636,7 +639,7 @@ export function symList(d) {
   const baseFu = fu.map((x, j) => (x && x.b && !x.fxdup && !x.sub) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
   let ctxs = [];
   try { ctxs = buildChairContexts(fu, baseFu, { zones: d.zones || [], faces, fixtures: fx, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { ctxs = []; }
-  const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && x.how === 'promote' && x.t !== 'other').map(x => bkey(x.b)));
+  const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && (x.how === 'promote' || x.how === 'taps' || x.how === 'label') && x.t !== 'other').map(x => bkey(x.b)));
   fu.forEach((x, j) => {
     if (!x || !x.b) return;
     if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・「器具ではない」にされた時は家具側に戻す） */
@@ -736,7 +739,7 @@ export function typeFixMap(d) {
   if (!fx.length) return [];
   const S = symList(d);
   const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}:${x.added ? 1 : 0}:${x.b ? x.b.map(v => Math.round(v * 100)).join('/') : ''}`).join(',');   // 位置も入れる（便所の外・階段のルールは場所で決まる）
-  const zsig = (d.zones || []).map(z => z.name || '').join(';');
+  const zsig = (d.zones || []).map(z => `${z.name || ''}|${(z.faces || []).join(',')}`).join(';');
   const c = tfCache.get(d);
   if (c && c.S === S && c.tsig === tsig && c.zsig === zsig && c.psegs === ((d.plan && d.plan.segs) || null) && c.pfaces === ((d.plan && d.plan.faces) || null) && c.src2 === (d.src2 || null)) return c.map;
   const byK = new Map(S.filter(s => !s.furn).map(s => [s.k, s]));
@@ -775,6 +778,12 @@ export function typeFixMap(d) {
   try { map = correctFixtureTypes(fxT, { verdicts, texts: (d.src2 && d.src2.texts) || [], zoneNames: (d.zones || []).map(z => z.name).filter(Boolean), scale, faces, segs, colSegs: psegs, roomFaces: (d.plan && d.plan.faces) || null,
     words: d.src2 && d.src2.texts ? joinTexts(d.src2.texts).texts : null, bowlKnown: fx.some(x => x && x.sf) }); }
   catch (e) { console.warn('器具のタイプ補正に失敗', e); }
+  /* 部屋の名前で種類を直す（js/fixroom.js）：上の決まりで種類を変えた器具（洗面台と直した物は除く）・人が決めた器具には掛けない */
+  try {
+    const M = roomTypes(fxT.map((x, k) => !x ? x : { t: (map[k] && map[k].shown) || x.t, b: x.b, how: !!x.how, lock: (!!x.edited && !x.howLock) || !!x.added || !!(map[k] && map[k].shown && map[k].shown !== 'counter') }),
+      { faces: (d.plan && d.plan.faces) || [], zones: d.zones || [], texts: d.src2 && d.src2.texts ? joinTexts(d.src2.texts).texts : [], segs: psegs ? [...psegs, ...curvesOf(d.fixG, psegs)] : [], scale });
+    map = map.map((m, k) => M[k] || m);
+  } catch (e) { console.warn('部屋の名前での種類の直しに失敗', e); }
   tfCache.set(d, { S, tsig, zsig, psegs, pfaces: (d.plan && d.plan.faces) || null, src2: d.src2 || null, map });
   return map;
 }
@@ -1611,6 +1620,7 @@ function shellOf(p, F, old = null) {
     let r = null; try { r = roomShell({ rooms: F.map(ringsOf), others, segs, bands: c.bands, doors: c.doors, parts: facePartsOf(plan, F), cols: c.cols }); } catch (e) { console.warn('壁の内側の床を数えられませんでした', e); }
     c.map.set(key, r && r.rings.length ? r : null); }
   const r = c.map.get(key); if (!r) return null;
+  if (old != null) old = Math.max(0, old - (r.lap || 0));   // 区画の中にもう1つ区画がある時は、前の数え方が二重なので、その分を引いて比べる
   return old != null && (r.area < old * 0.85 - 0.3 || r.area > old * 1.3 + 0.5) ? null : r;
 }
 /* 部屋の開口。壁の内側まで広げた床の中に入った「扉の無い開口」（机と棚の間など、壁ではない所）は引かない */
@@ -2670,6 +2680,13 @@ function stepRooms(ctx) {
             }
           }
         } catch (e2) { console.warn('器具への昇格に失敗', e2); } }
+        /* 水栓が並ぶ長い手洗い流しと、器具の名前が書いてある箱を足す（js/fixextra.js・kaku_generation 2026-12-26）。今ある器具と重なる物は足さない */
+        if (cad) { try {
+          const ssE = symScaleFor(p.drawing), I = { segs: [...(res.plan.segs || []), ...(res.plan.ignSegs || [])], texts: res.texts || [], fixtures: allFixtures, scale: (ssE && ssE.factor > 0) ? ssE.factor : 1 };
+          const tr = findTroughs(I).filter(q => !q.over.length).map(q => ({ t: 'trough', b: q.b, src: 'extra', how: 'taps', taps: q.taps }));
+          const lb = findLabelled({ ...I, fixtures: [...allFixtures, ...tr] }).map(q => ({ t: q.t, b: q.b, src: 'extra', how: 'label', label: q.label }));
+          if (tr.length || lb.length) { allFixtures = [...allFixtures, ...tr, ...lb]; p.drawing.fixtures = allFixtures; }
+        } catch (e2) { console.warn('器具の拾い足しに失敗', e2); } }
         /* 疎な小記号の候補化（js/sparsecand.js、Manus吸収・第1弾）：現況図のように
          * 疎に描かれた記号は家具検出の候補形成をすり抜ける（破線で描かれた物・
          * 長い線と輪郭を共有して巨大な成分に合体した物）。閉じた輪郭＋寸法の帯
