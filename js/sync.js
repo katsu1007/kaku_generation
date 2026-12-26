@@ -142,7 +142,10 @@ export async function shareFiles(list, opt) {
     files.push(new File([projectXlsx(p, opt)], n.replace(/\.kaku\.json$/, '.xlsx'), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
   files.push(new File([companyJson(companyPack(await kvAll()))], COMPANY_FILE, { type: 'application/json' }));
-  if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, title: 'KAKU' }); return files.length; }
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files, title: 'KAKU' }); return files.length; }
+    catch (e) { if (e && e.name === 'AbortError') throw e; console.warn('共有の画面を出せませんでした', e); }   // 案件が多いと作るのに時間がかかり、iPhone が共有の画面を出さないことがある
+  }
   /* 共有できない時は1つずつダウンロード */
   for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); await new Promise(r => setTimeout(r, 300)); }
   return files.length;
