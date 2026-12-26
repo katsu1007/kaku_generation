@@ -2795,7 +2795,7 @@ function stepRooms(ctx) {
         /* 壁に沿った「扉の無い開口」を外す（区画の形が壁から少し離れていて、壁があるのに開口と見ていた所。js/gapwall.js）。新しく読んだ図面だけ */
         if (cad && p.drawing.open) { try { const W2 = dropWallGaps(p.drawing.open, p.drawing.plan.segs || []); if (W2.n) { p.drawing.open = W2.open; p.drawing.openWall = { n: W2.n, len: W2.len }; } } catch (e2) { console.warn('壁に沿った開口を見直せませんでした', e2); } }
         /* 引き戸・引違い戸・窓と、間違いの「扉の無い開口」の見直し（壁の2本線の切れ目を、両端の小口から直に探す。js/openfix.js・2026-12-26） */
-        if (cad && p.drawing.open) { try { const d = p.drawing, off = { ...(d.faceOff || {}) }; Object.entries((d.analysis || {}).marks || {}).forEach(([k, m]) => { if (m && m.s === 'out') off[k] = true; });
+        if (cad && p.drawing.open) { try { const d = p.drawing, off = { ...(d.faceOff || {}) }; Object.entries((d.analysis || {}).marks || {}).forEach(([k, m]) => { if (m && (m.s === 'out' || m.type === 'frame')) off[k] = true; });
             const X = fixOpenings({ open: d.open, segs: d.plan.segs || [], faces: d.plan.faces || [], off, doors: res.doorList || [], leaf: res.allSegs && res.allSegs.length ? res.allSegs : [...(d.plan.segs || []), ...(d.plan.dsegs || [])] }); d.open = X.open; if (X.windows.length) d.winCand = X.windows;
             if (X.drop) d.openWall = { n: ((d.openWall || {}).n || 0) + X.drop, len: Math.round((((d.openWall || {}).len || 0) + X.dropLen) * 100) / 100 };
             /* 開口の候補のうち、窓と分かった所・扉として引いた所は、候補の一覧から外す */

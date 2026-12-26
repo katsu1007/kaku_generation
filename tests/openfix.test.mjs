@@ -84,3 +84,49 @@ test('壁の間に立てた薄い仕切り板（片面の線と、その4cm内�
   assert.equal(jambOpenings(S).length, 1, '何も無ければ開口');
   assert.equal(jambOpenings([...S, [1, 0.002, 2, 0.002], [1, 0.042, 2, 0.042]]).length, 0, '仕切り板');
 });
+
+test('枠を四角で閉じて描いた窓も候補に出す。両側が部屋で、板が左右に1枚ずつなら引違い戸。通しの壁の中の線は窓にしない', () => {
+  /* 窓の所も壁の面の線があり、枠から枠までで切れている */
+  const shut = (y, inner) => [...wall(2, 3.8, y), [2, y, 3.8, y], [2, y + 0.1, 3.8, y + 0.1], ...inner], pair = y => [[2, y + 0.04, 2.95, y + 0.04], [2.85, y + 0.06, 3.8, y + 0.06]];
+  const out = fixOpenings({ open: {}, segs: shut(3, pair(3)), faces: [two[0]] }); assert.deepEqual(out.windows.map(w => [w.i, w.len]), [[1, 1.8]]);
+  assert.equal(fixOpenings({ open: {}, segs: shut(3, [[2, 3.05, 3.8, 3.05]]), faces: [two[0]] }).windows.length, 1, '真ん中に1本（はめ殺し）');
+  const inn = fixOpenings({ open: {}, segs: shut(3, pair(3)), faces: two }); assert.equal(inn.windows.length, 0); assert.deepEqual([1, 2].map(i => inn.open[i].map(r => r.ty + r.len).join()), ['d1.8', 'd1.8']);
+  assert.equal(jambOpenings(shut(3, [[0, 3.05, 6, 3.05]])).length, 0, '通り芯が通っている壁');
+  assert.equal(jambOpenings(shut(3, [])).length, 0, '中に何も無い壁');
+});
+
+test('窓の前に椅子などが付けて描いてあって、床が窓の際まで来ていなくても、部屋の窓として出す', () => {
+  const S = [...wall(2, 4), [2, 3.03, 4, 3.03], [2, 3.05, 4, 3.05], [2, 3.07, 4, 3.07]], f = { i: 1, area: 16, poly: [[0, 0], [6, 0], [6, 3], [4.2, 3], [4.2, 2.4], [1.8, 2.4], [1.8, 3], [0, 3]] };
+  assert.deepEqual(fixOpenings({ open: {}, segs: S, faces: [f] }).windows.map(w => w.i), [1]);
+});
+
+test('枠の幅と同じ半径の円弧が枠の角から出ていれば、扉の無い開口ではなく扉', () => {
+  const g = i => ({ ty: 'g', len: 0.9, a: [2, i ? 3.1 : 3], b: [2.9, i ? 3.1 : 3], n: [0, i ? -1 : 1] }), run = doors => fixOpenings({ open: { 1: [g(0)], 2: [g(1)] }, segs: wall(2, 2.9), faces: two, doors });
+  assert.deepEqual([1, 2].map(i => run([{ c: [2, 3.1], m: [2.64, 3.74], r: 0.9 }]).open[i].map(r => r.ty).join()), ['d', 'd']);
+  assert.deepEqual([1, 2].map(i => run([{ c: [2, 4.1], m: [2.64, 4.74], r: 0.9 }]).open[i].map(r => r.ty).join()), ['g', 'g'], '離れた所の円弧');
+});
+
+test('回転窓（板が吊元を通り越して反対側へも伸びる）は扉として引かず、窓の候補に出す', () => {
+  const leaf = [[3, 3.9, 3, 2.7], ...wall(2.7, 3.9)], doors = [{ c: [3, 3.1], m: [3.566, 3.666], r: 0.8 }], q = doorClosings(doors, leaf)[0]; assert.ok(q.pivot > 0.35 && q.pivot < 0.45);
+  const r = fixOpenings({ open: { 1: [{ ty: 'd', len: 0.8, a: [3, 3], b: [3.8, 3], n: [0, 1] }] }, segs: leaf, faces: [two[0]], doors, leaf });
+  assert.equal(r.open[1].length, 0); assert.deepEqual(r.windows.map(w => w.i), [1]);
+});
+
+test('両開きの扉は、片方の円弧しか読めていなくても、枠の線と向こう側の板で両方とも扉にする', () => {
+  /* 入口 2.0〜3.6（0.8×2）。枠の線が 2.0〜3.6 まで1本。左の円弧だけ読めている。板は下（外）へ開く */
+  const leaf = [...wall(2, 3.6), [2, 3.05, 3.6, 3.05], [2, 3.05, 2, 3.85], [3.6, 3.05, 3.6, 3.85]], doors = [{ c: [2, 3.05], m: [2.566, 3.616], r: 0.8 }], Q = doorClosings(doors, leaf);
+  assert.equal(Q.length, 2); assert.deepEqual(Q.map(q => q.e.map(v => Math.round(v * 100) / 100)), [[2.8, 3.05], [2.8, 3.05]]);
+  const r = fixOpenings({ open: {}, segs: leaf.slice(0, 7), faces: [two[0]], doors, leaf }); assert.ok(Math.abs(r.open[1].filter(x => x.ty === 'd').reduce((s, x) => s + x.len, 0) - 1.6) < 0.02);
+  assert.equal(r.windows.length, 0, '円弧がある所は窓の候補にしない');
+});
+
+test('開き戸の片側の部屋にだけ扉がある時、反対側の部屋にも足す。もうある所には足さない', () => {
+  const leaf = [...wall(2, 2.8), [2, 3.1, 2, 3.9]], doors = [{ c: [2, 3.1], m: [2.566, 3.666], r: 0.8 }], open = { 2: [{ ty: 'd', len: 0.8, a: [2, 3.1], b: [2.8, 3.1], n: [0, -1] }] };
+  const r = fixOpenings({ open, segs: leaf, faces: two, doors, leaf }); assert.deepEqual([1, 2].map(i => r.open[i].map(x => x.ty + x.len).join()), ['d0.8', 'd0.8']);
+});
+
+test('紙の余白の大きい枠（中に区画がいくつも入っている）は部屋と見ない。面している窓は外の窓', () => {
+  const big = { ...R(9, -20, -20, 40, 40), area: 600 }, more = [0, 1, 2, 3, 4].map(k => ({ ...R(20 + k, 10 + k * 5, 10, 14 + k * 5, 15), area: 20 }));
+  const S = [...wall(2, 4), [2, 3.03, 4, 3.03], [2, 3.05, 4, 3.05], [2, 3.07, 4, 3.07]];
+  assert.deepEqual(fixOpenings({ open: {}, segs: S, faces: [two[0], big, ...more] }).windows.map(w => w.i), [1]);
+});
