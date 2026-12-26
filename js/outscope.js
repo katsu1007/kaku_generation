@@ -1,11 +1,13 @@
 /* 工事の対象外にしておく区画（階段室・エレベーター・PS・EPS）を見分ける（kaku_generation・2026-12-26。KAKU で決めた決まりを写した物）。
- * かつが決めた事（2026-12-24・どの図面でも）：階段室と EV は工事の対象外。PS・EPS も対象外。上の階の PS・EPS・階段・EV と同じ位置・同じ大きさの所も、上から通っているので対象外。
+ * かつが決めた事（2026-12-24・どの図面でも）：階段室と EV は工事の対象外。PS・EPS も対象外。「工事対象外」と書いてある所も対象外。上の階の PS・EPS・階段・EV と同じ位置・同じ大きさの所も、上から通っているので対象外。
  * 印を付けるだけで、区画は消さない・広さも変えない。「まだ部屋にしていない区画を全部選ぶ」に入れないだけで、タップすれば今まで通り部屋にできる。
  * 見分けるのは、理由を言える物だけ：
  *  1. 中に「階段室」「EV」「PS」などの字があり、ほかの部屋の名前が無い区画（1つにつながった廊下などには付けない）
  *  2. 階段の進む矢印の線が通っている、名前の無い区画（踊り場）
- *  3. 1枚に並べて描いた、ほかの階の 1・2 と同じ位置・同じ大きさの、名前も器具も無い区画（ほかの区画も同じずれで3つ以上重なる時だけ） */
+ *  3. 1枚に並べて描いた、ほかの階の 1・2 と同じ位置・同じ大きさの、名前も器具も無い区画（ほかの区画も同じずれで3つ以上重なる時だけ）
+ *  4. 窓ぎわの小さいくぼみ（据え付けの所。2026-12-27 に KAKU から写した）：1.3㎡ 未満・奥行 90cm 以下・外の壁ぎわ（部屋の反対側 3m に、区画が1つも無い）・両横は壁の中・名前も器具も扉も無い、が全部そろう物 */
 import { classify, isRoomName } from './reader2/text.js';
+import { isExcl } from './exclzone.js';
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const nm = t => String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, '');
 const STAIR_RE = /^(屋?[内外]?(避難)?階段[室A-Z0-9１-９]*|階段・?踊り?場|踊り?場|STAIRS?|STAIRCASE)$/i, EV_RE = /^(EV|ELV|E\.V\.?|エレベーター?)$/i, PS_RE = /^(PS|EPS|P\.S\.?|PS[・/,]EPS|EPS[・/,]PS|パイプ(スペース|シャフト))$/i;
@@ -13,7 +15,7 @@ export const scopeKind = t => { const n = nm(t); return STAIR_RE.test(n) ? 'stai
 const NAME = { stair: '階段', ev: 'エレベーター', ps: 'PS・EPS（配管・電気の通り道）' };
 
 const pathsOf = new WeakMap();   // 階段の線は図面ごとに1回だけ探す（区画を直すたびに探し直さない）
-export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [] } = {}) {
+export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [], off = {}, open = {}, doors = [] } = {}) {
   const M = {}, P = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && !f.hand).slice().sort((a, b) => a.area - b.area), T = (texts || []).filter(t => t && t.t != null && isFinite(t.x) && isFinite(t.y));
   const put = (f, k, why) => { M[f.i] = { s: 'out', type: k, why }; };
   const kidsOf = f => P.filter(g => g !== f && g.area < f.area * 0.9 && pip(g.cx, g.cy, f.poly));
@@ -25,7 +27,10 @@ export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [] } 
   const hit = new Map();
   for (const t of T) { const k = scopeKind(t.t); if (!k) continue; const f = P.find(q => pip(t.x, t.y, q.poly)); if (f && !hit.has(f)) hit.set(f, k); }
   P.forEach(f => { const k = f.name && !hit.has(f) ? scopeKind(f.name) : ''; if (k) hit.set(f, k); });
-  hit.forEach((k, f) => { if (f.area > (k === 'ps' ? 10 : 40) || other(f)) return; put(f, k, NAME[k] + 'です（工事の対象外にしています）'); });
+  /* 図面に「工事対象外」と書いてある所：切り分けた囲い（js/exclzone.js の excl）と、その字だけがある閉じた区画 */
+  P.forEach(f => { if (f.excl) put(f, 'excl', '図面に「工事対象外」と書いてある所です（㎡に入れません）'); });
+  for (const t of T) { if (!isExcl(t.t)) continue; const f = P.find(q => pip(t.x, t.y, q.poly)); if (f && !M[f.i] && !nm(f.name) && f.area <= 200 && !other(f)) put(f, 'excl', '図面に「工事対象外」と書いてある所です（㎡に入れません）'); }
+  hit.forEach((k, f) => { if (M[f.i] || f.area > (k === 'ps' ? 10 : 40) || other(f)) return; put(f, k, NAME[k] + 'です（工事の対象外にしています）'); });
   let S = segs && segs.length ? pathsOf.get(segs) : []; if (!S) { S = stairPaths(segs); pathsOf.set(segs, S); }
   if (S.length) P.forEach(f => {
     if (M[f.i] || nm(f.name) || other(f)) return;
@@ -44,6 +49,30 @@ export function outOfScope({ faces = [], texts = [], fixtures = [], segs = [] } 
     const m = src.find(a => { const w = a.b[2] - a.b[0], h = a.b[3] - a.b[1], W = q.b[2] - q.b[0], H = q.b[3] - q.b[1]; if (Math.abs(w - W) > 0.25 || Math.abs(h - H) > 0.25) return false;
       const dx = q.b[0] - a.b[0], dy = q.b[1] - a.b[1]; return Math.hypot(dx, dy) > 5 && same(dx, dy) - 1 >= 3; });
     if (m) put(q.f, M[m.f.i].type, 'ほかの階の同じ場所が' + NAME[M[m.f.i].type] + 'です（工事の対象外にしています）');
+  });
+  /* 窓ぎわの小さいくぼみ。「区画ではない」にした外の帯は、区画が無いのと同じに見る */
+  const live = P.filter(f => !off[f.i]), LB = live.map(f => [f, box(f)]);
+  const inBox = (x, y, b, m = 0) => x >= b[0] - m && x <= b[2] + m && y >= b[1] - m && y <= b[3] + m;
+  live.forEach(f => {
+    if (!(f.area < 1.3) || nm(f.name) || M[f.i]) return; const b = box(f); if (Math.min(b[2] - b[0], b[3] - b[1]) > 0.9) return;
+    if (T.some(t => (isRoomName(t.t) || scopeKind(t.t)) && inBox(t.x, t.y, b)) || (fixtures || []).some(x => x && x.b && x.t !== 'other' && inBox((x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2, b))) return;
+    if ((open[f.i] || open[String(f.i)] || []).some(r => r && r.ty === 'd') || (doors || []).some(d => d && d.c && (inBox(d.c[0], d.c[1], b, 0.15) || d.m && inBox((d.c[0] + d.m[0]) / 2, (d.c[1] + d.m[1]) / 2, b, 0.15)))) return;
+    const mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2, near2 = LB.filter(([g, q]) => g !== f && q[0] < b[2] + 3.1 && q[2] > b[0] - 3.1 && q[1] < b[3] + 3.1 && q[3] > b[1] - 3.1);
+    const at = (x, y) => near2.find(([g]) => pip(x, y, g.poly)), w = b[2] - b[0], h = b[3] - b[1];
+    /* 部屋の側（ふちの外 20cm までに 4㎡ 以上の区画）の反対側 3m に区画が無く、くぼみの両横（30cm まで）は壁の中（区画が無い）で、少なくとも片方の横は部屋の内側の壁が続いている（部屋の側の区画がくぼみの端より先まである）。
+     * 家具で切れた部屋の中の切れ端（ベッドの頭の上・机の所）は、横が部屋の床か、部屋の端の壁なので当たらない */
+    /* 横に並んだ、同じ奥行の小さいくぼみ（窓が続く所）は壁と同じに見る */
+    const twin = ([g, q], dx) => g.area < 1.3 && !nm(g.name) && (dx ? Math.abs(q[0] - b[0]) < 0.1 && Math.abs(q[2] - b[2]) < 0.1 : Math.abs(q[1] - b[1]) < 0.1 && Math.abs(q[3] - b[3]) < 0.1);
+    const ok = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+      const ex = dx > 0 ? b[2] : dx < 0 ? b[0] : mx, ey = dy > 0 ? b[3] : dy < 0 ? b[1] : my, ox = dx > 0 ? b[0] : dx < 0 ? b[2] : mx, oy = dy > 0 ? b[1] : dy < 0 ? b[3] : my;
+      const g = [0.08, 0.14, 0.2].map(d => at(ex + dx * d, ey + dy * d)).find(Boolean); if (!g || g[0].area < 4) return false;
+      for (let d = 0.1; d <= 3; d += 0.1) if (at(ox - dx * d, oy - dy * d)) return false;
+      const half = (dx ? h : w) / 2, L = [1, -1].map(k => { const px = dx ? 0 : k, py = dx ? k : 0; if ([0.08, 0.18, 0.3].some(d => { const q = at(mx + px * (half + d), my + py * (half + d)); return q && !twin(q, dx); })) return 0;
+        return [0.2, 0.3].every(d => { const q = [ex + dx * 0.2 + px * (half + d), ey + dy * 0.2 + py * (half + d)]; return pip(q[0], q[1], g[0].poly); }) ? 2 : 1; });
+      return L[0] && L[1] && (L[0] === 2 || L[1] === 2);
+    });
+    if (!ok) return;
+    put(f, 'nook', '窓ぎわ・外の壁ぎわの小さいくぼみです（据え付けの所と見て、工事の対象外にしています）');
   });
   return M;
 }

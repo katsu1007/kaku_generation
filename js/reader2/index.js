@@ -7,7 +7,7 @@
  *   title { project, sheet, scale, date }：表題欄から読めた工事の名前・図面の名前・縮尺・日付
  *   text { total, joined, parts, kinds }：文字の数、つないだ数、種類ごとの数 */
 import { analyze as analyzeFrame } from './frame.js';
-import { joinTexts, classify, equipment, titleInfo, sheetTitles, labelBoxes } from './text.js';
+import { joinTexts, classify, equipment, titleInfo, sheetTitles, labelBoxes, isRoomName, isLabelName, cleanRoomName } from './text.js';
 
 export const VER = 12;   // 12：「既設図面」「計画図面」など 〜図面 の見出しでも図を分ける（左右に並んだ改修前と後の図面・2026-12-15）。 11：半角カナの家具の札（受付ｶｳﾝﾀｰ）も部屋名にしない。 10：家具の札は部屋名に使わない・「〜ルーム」も部屋名。 9：家具の札（受付カウンターなど）が名前になった区画にも部屋名を提案する。 8：文字の種類に建具（fitting）を足した（むぎ sw.72）。 7：「＜A案＞」のように括弧で囲んだ案の見出しも読む・図枠の中に案の見出しが1つなら名前に付けて案（alt）にする（提案図の図面）。   // 6：横に並んだ図（現況図｜改修プラン）も分ける（splitCols）。 5：表題欄の枠が無い図面でも、見出しのかたまりから工事名称などを読む（現場トイレ）。   // 4：左右の縦線が無い図枠（上下の横線だけ。0530）も図枠と見る。3：図の分け方（sheets）・工事名称のつなぎ方を足した。古い解析は開いた時に作り直す
 
@@ -116,15 +116,17 @@ export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], d
   if (shapes) { const M = shapeMarks(faces, A.marks); Object.assign(A.marks, M); A.stats.hold += Object.keys(M).length; A.stats.shapes = Object.keys(M).length; }
   const kinds = {}; J.texts.forEach(t => { const k = classify(t.t); kinds[k] = (kinds[k] || 0) + 1; });
   /* 家具・器具の札（受付カウンター・テーブルなど）が区画の名前になった物は、名前が無いのと同じに見る（日本モウルド：事務室が「受付カウンター」になっていた） */
-  const FURN_NAME_RE = /(カウンター|テーブル|デスク|ソファー?|ベンチ|ロッカー|キャビネット|ワゴン|チェア|机|椅子)$/;
-  /* 名前の提案：印の無い・名前の無い区画に、部屋らしい文字が直に（中の小さい区画に入らずに）1〜2種類あれば */
-  const names = {}, rooms = J.texts.filter(t => classify(t.t) === 'room' && !FURN_NAME_RE.test(String(t.t).normalize('NFKC')));
+  /* 名前の提案：印の無い・名前の無い区画に、部屋らしい文字が直に（中の小さい区画に入らずに）1〜2種類あれば。
+   * 天井高（CH=2635）がすぐ下（80cm 以内）に書いてある名前が1つだけある時は、それを部屋の名前にする（「事務スペース CH2635」と「接客ブース」がある部屋。2026-12-27） */
+  const names = {}, rooms = J.texts.filter(t => (classify(t.t) === 'room' || isRoomName(t.t)) && !isLabelName(t.t)), chs = J.texts.filter(t => classify(t.t) === 'ch');
   const F = faces.filter(f => f && f.poly && f.poly.length >= 3);
   F.forEach(f => {
-    if ((f.name && !FURN_NAME_RE.test(String(f.name).normalize('NFKC'))) || A.marks[f.i]) return;
+    if (cleanRoomName(f.name) || A.marks[f.i]) return;
     const kids = F.filter(g => g !== f && g.area < f.area * 0.9 && pip(g.poly.reduce((s, q) => s + q[0], 0) / g.poly.length, g.poly.reduce((s, q) => s + q[1], 0) / g.poly.length, f.poly));
-    const inside = [...new Set(rooms.filter(t => pip(t.x, t.y, f.poly) && !kids.some(k => pip(t.x, t.y, k.poly))).map(t => t.t))];
-    if (inside.length >= 1 && inside.length <= 2) names[f.i] = inside.join('・');
+    const T = rooms.filter(t => pip(t.x, t.y, f.poly) && !kids.some(k => pip(t.x, t.y, k.poly))), inside = [...new Set(T.map(t => t.t))];
+    const withCh = inside.length > 1 ? [...new Set(T.filter(t => chs.some(c => Math.abs(c.x - t.x) <= 1.5 && t.y - c.y > 0.05 && t.y - c.y <= 0.8)).map(t => t.t))] : [];
+    if (withCh.length === 1) names[f.i] = withCh[0];
+    else if (inside.length >= 1 && inside.length <= 2) names[f.i] = inside.join('・');
   });
   /* 表題欄・表の中の「器具」は器具ではない（会社のマークを洗面台と拾っていた） */
   const boxes = A.regions.filter(r => r.type === 'title' || r.type === 'table');

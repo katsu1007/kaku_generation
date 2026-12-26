@@ -29,3 +29,15 @@ test('階段の進む矢印が通る名前の無い区画（踊り場）に付�
   const M = outOfScope({ faces: [R(1, 0, 2.3, 1.2, 3.5), R(2, 0, -8, 9, 0)], texts: [{ t: 'x', x: 50, y: 50 }], segs });
   assert.deepEqual(Object.keys(M), ['1']); assert.equal(M[1].type, 'stair');
 });
+
+test('窓ぎわの小さいくぼみ：外の壁ぎわで、両横が壁の中・名前も器具も扉も無い時だけ', () => {
+  const room = R(1, 0, 0, 8, 5), nk = R(2, 1, 5.05, 2.4, 5.65), nk2 = R(3, 2.45, 5.05, 3.8, 5.65), type = o => Object.fromEntries(Object.entries(outOfScope(o)).map(([k, m]) => [k, m.type]));
+  assert.deepEqual(type({ faces: [room, nk, nk2] }), { 2: 'nook', 3: 'nook' });
+  assert.deepEqual(type({ faces: [room, { ...nk, name: '物入' }] }), {});
+  assert.deepEqual(type({ faces: [room, nk], open: { 2: [{ ty: 'd', len: 0.8 }] } }), {});
+  assert.deepEqual(type({ faces: [room, nk], fixtures: [{ t: 'slop', b: [1.4, 5.1, 1.9, 5.6] }] }), {});
+  assert.deepEqual(type({ faces: [room, nk, R(4, 0, 5.8, 8, 9)] }), {});   // 向こうにも部屋がある
+  assert.deepEqual(type({ faces: [room, nk, R(4, 0, 5.8, 8, 9)], off: { 4: true } }), { 2: 'nook' });   // 向こうは「区画ではない」にした外の帯
+  /* 部屋の端のベッドの頭の上（横の片方は床、もう片方は部屋の端の壁） */
+  assert.deepEqual(type({ faces: [R(1, 0, 0, 4, 3), R(2, 0, 3.05, 1.4, 3.9), R(3, 1.45, 3.05, 4, 3.9)] }), {});
+});

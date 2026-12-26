@@ -105,3 +105,9 @@ test('短い開口がいくつも並ぶ境目（続いた所が 1.2m 未満）�
 test('polyUnion：角だけで接する形は1つにしない', () => {
   assert.equal(polyUnion([sq(0, 0, 2, 2), sq(2.5, 2.5, 4, 4)], 0.1), null);
 });
+
+test('境目が部屋の中の寸法線だけの所はまとめる（机にはさまれて、線の無い所が境目の一部でも）。寸法線でなければまとめない', () => {
+  const faces = [{ i: 0, area: 7.2, poly: sq(0, 0, 3.98, 1.8) }, { i: 1, area: 7.2, poly: sq(4.02, 0, 8, 1.8) }], seg = [4, 0, 4, 1.8], B = box(-0.05, -0.05, 8.05, 1.85);
+  assert.equal(mergeOpen({ faces, segs: [...B, seg] }).merged.length, 0);
+  assert.equal(mergeOpen({ faces, segs: B, dims: [seg] }).merged.length, 1);
+});

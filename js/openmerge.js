@@ -102,13 +102,13 @@ export function traceCells(on, W, H, x0, y0, cs, rings = false, bb = null) {
 const ctrOf = P => { let x = 0, y = 0; P.forEach(q => { x += q[0]; y += q[1]; }); return { cx: Math.round(x / P.length * 1000) / 1000, cy: Math.round(y / P.length * 1000) / 1000 }; };
 const nextNo = (...L) => Math.max(0, ...L.flat().map(f => +(f && f.no) || 0)) + 1;
 
-export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null }) {
+export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = [], texts = [], minOpen = 2, minShare = 0.5, minRun = 1.2, maxOne = 200, maxSum = 500, why = null, only = null, dims = [] }) {
   const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3 && f.area > 0);
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
   const faceAt = (x, y, skip) => { let best = null; for (const f of F) { if (f === skip) continue; const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(x, y, f.poly) && (!best || f.area < best.area)) best = f; } return best; };
   const inP = f => { const b = bb.get(f); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
   const wrapsN = g => { let k = 0; const b = bb.get(g); for (const f of F) { if (f === g || f.area >= g.area) continue; const q = f.poly[0]; if (q[0] < b[0] || q[0] > b[2] || q[1] < b[1] || q[1] > b[3]) continue; const c = inP(f); if (pip(c[0], c[1], g.poly) && ++k >= 2) return true; } return false; };
-  const crosses = segIndex(segs);
+  const crosses = segIndex(segs), onDim = dims.length ? segIndex(dims) : null;   // dims：segs から抜いた、部屋の中を通る寸法線（js/dimline.js の innerDimSegs）
   const toilets = (fixtures || []).filter(x => x && x.b && (x.t === 'toilet' || x.t === 'urinal')).map(x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2]);
   const stairTx = (texts || []).filter(t => t && STAIR.test(String(t.t || '').trim()));
   const DR = (doors || []).filter(d => d && d.c && +d.r > 0);
@@ -124,9 +124,9 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
       for (let s = 0; s < k; s++) { const t = (s + 0.5) / k, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
         let hitE = null, hitOpen = false; const w = L / k;
         for (const o of [0.06, 0.12, 0.2, 0.3]) { const qx = x + nx * o, qy = y + ny * o, g = faceAt(qx, qy, f); if (!g) continue; if (bad.has(g)) break;
-          const key = pk(f, g); let e = pair.get(key); if (!e) pair.set(key, e = { a: f.i < g.i ? f : g, b: f.i < g.i ? g : f, s: [0, 0], o: [0, 0], run: [0, 0], best: [0, 0] });
+          const key = pk(f, g); let e = pair.get(key); if (!e) pair.set(key, e = { a: f.i < g.i ? f : g, b: f.i < g.i ? g : f, s: [0, 0], o: [0, 0], d: [0, 0], run: [0, 0], best: [0, 0] });
           const side = f === e.a ? 0 : 1; e.s[side] += w; hitE = e;
-          if (!crosses([x - nx * 0.02, y - ny * 0.02], [qx + nx * 0.02, qy + ny * 0.02])) { (e.pts || (e.pts = [])).push([x, y, w, side]); if (!nearDoor(x, y)) { e.o[side] += w; hitOpen = true; } } break; }
+          if (!crosses([x - nx * 0.02, y - ny * 0.02], [qx + nx * 0.02, qy + ny * 0.02])) { (e.pts || (e.pts = [])).push([x, y, w, side]); if (!nearDoor(x, y)) { e.o[side] += w; hitOpen = true; if (onDim && onDim([x - nx * 0.02, y - ny * 0.02], [qx + nx * 0.02, qy + ny * 0.02])) e.d[side] += w; } } break; }
         /* 線の無い境目が続く長さ（途中に線・ほかの区画が入ると切る） */
         cur.forEach(e => { const side = f === e.a ? 0 : 1; if (e === hitE && hitOpen) { e.run[side] += w; e.best[side] = Math.max(e.best[side], e.run[side]); } else e.run[side] = 0; });
         if (hitE && hitOpen) cur.add(hitE); } } }
@@ -136,7 +136,7 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
   const groupInfo = new Map(F.map(f => [f, { names: new Set(nameOf(f) ? [nameOf(f)] : []), wc: hasWc(f) }]));
   const groups0 = r => F.filter(f => find(f) === r);
   /* 組ごとに、両方から見た長さの長い方を使う（大きい区画の形は穴を持たないので、中に浮いた切れ端は切れ端の側からしか見えない） */
-  const cand = [...pair.values()].map(e => ({ ...e, o2: [0, 1].map(k => (e.pts || []).reduce((t, q) => t + (q[3] === k ? q[2] : 0), 0)), sh: Math.max(...e.s), op: Math.max(...e.o), cont: Math.max(...e.best) })).sort((p, q) => q.op - p.op);
+  const cand = [...pair.values()].map(e => ({ ...e, o2: [0, 1].map(k => (e.pts || []).reduce((t, q) => t + (q[3] === k ? q[2] : 0), 0)), sh: Math.max(...e.s), op: Math.max(...e.o), dm: Math.max(...e.d), cont: Math.max(...e.best) })).sort((p, q) => q.op - p.op);
   /* 2つの区画の間にドア（開口の一覧の扉）がある時は、部屋と部屋の出入口なのでまとめない */
   const edgeDist = (x, y, P) => { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], LL = dx * dx + dy * dy; let t = LL ? ((x - a[0]) * dx + (y - a[1]) * dy) / LL : 0; t = Math.max(0, Math.min(1, t)); m = Math.min(m, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } return m; };
   const doorBetween = (f, g) => [[f, g], [g, f]].some(([p, q]) => (open[String(p.i)] || []).some(r => r && r.ty === 'd' && Array.isArray(r.a) && Array.isArray(r.b) && edgeDist((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, q.poly) <= 0.35));
@@ -173,7 +173,9 @@ export function mergeOpen({ faces, open = {}, segs = [], doors = [], fixtures = 
     const island = sm.area <= 3 && smPeri > 0 && e.op >= smPeri * 0.6;
     /* 足した区画と、5㎡ 以下の切れ端（崩れて境目がうまく測れない）の組は、線の無い境目 1m 以上・境目の3割以上でまとめる */
     const loose = only && e.op >= 1.0 && e.op >= e.sh * 0.3 && [e.a, e.b].some(f => !only.has(f.i) && f.area <= 5);
-    const flat = !island && !loose && noNeck(e);
+    /* 境目が、部屋の中を通る寸法線だけの所（80cm 以上・境目の6割以上が線の無い所で、その6割以上が寸法線の上。2026-12-27） */
+    const byDim = e.dm >= 0.8 && e.op >= e.sh * 0.6 && e.dm >= e.op * 0.6;
+    const flat = !island && !loose && (byDim || noNeck(e));
     if (!island && !loose && !flat && (e.op < minOpen || e.op < e.sh * minShare || e.cont < minRun)) { if (why && e.op >= 0.5) why.push({ a: e.a.i, b: e.b.i, r: 'short ' + r + 'm ' + rr + '%' }); continue; }
     if (only || flat ? doorAcross(e.a, e.b) : doorBetween(e.a, e.b)) { if (why) why.push({ a: e.a.i, b: e.b.i, r: 'door' }); continue; }
     const A = find(e.a), B = find(e.b); if (A === B) continue;

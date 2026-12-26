@@ -112,7 +112,7 @@ export function innerDimSegs(segs = [], texts = [], faces = [], { minRun = 2 } =
   const bb = new Map(F.map(f => { let a = [1e9, 1e9, -1e9, -1e9]; f.poly.forEach(p => { a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])]; }); return [f, a]; }));
   const faceAt = (x, y) => { let best = null; for (const f of F) { const b = bb.get(f); if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue; if (pip(f.poly, x, y) && (!best || f.area < best.area)) best = f; } return best; };
   const out = [], D = [];
-  segs.forEach((s, i) => { if (!s) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < minRun) return;
+  segs.forEach((s, i) => { if (!s) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < 1) return;
     const ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L, mx = (s[0] + s[2]) / 2, my = (s[1] + s[3]) / 2, r = L / 2 + 1;
     let hit = false;
     for (let gx = Math.floor((mx - r) / C); gx <= Math.floor((mx + r) / C) && !hit; gx++) for (let gy = Math.floor((my - r) / C); gy <= Math.floor((my + r) / C) && !hit; gy++) for (const t of G.get(gx * 100003 + gy) || []) {
@@ -127,14 +127,17 @@ export function innerDimSegs(segs = [], texts = [], faces = [], { minRun = 2 } =
       if (pairShare(k) >= 0.3) return true; } return false; };
   /* 端が壁に突き当たる物か、数字とぴったりの線が2本以上まっすぐつながる物（5,120 と 6,873 のように続けて描いた寸法線。壁の線がこうなることはまず無い） */
   const ends = i => { const s = segs[i]; return [[s[0], s[1]], [s[2], s[3]]]; }, dirOf = i => { const s = segs[i], L = Math.hypot(s[2] - s[0], s[3] - s[1]); return [(s[2] - s[0]) / L, (s[3] - s[1]) / L]; };
-  const chained = i => D.some(k => { if (k === i) return false; const a = dirOf(i), b = dirOf(k); return Math.abs(a[0] * b[0] + a[1] * b[1]) > 0.9995 && ends(i).some(p => ends(k).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.02)); });
-  const ok = new Set(D.filter(i => ends(i).some(p => wallEnd(i, p[0], p[1])) || chained(i)));
+  const chained = i => D.some(k => { if (k === i || !long(k)) return false; const a = dirOf(i), b = dirOf(k); return Math.abs(a[0] * b[0] + a[1] * b[1]) > 0.9995 && ends(i).some(p => ends(k).some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.02)); });
+  /* 机と机の間の寸法（1,800・1,400…）：数字とぴったりの線が、間を空けて同じ1本の線の上（3cm 以内）に3本以上並ぶ物（2026-12-27。0530 の事務所が、机の間の寸法線で割れていた）。1m 以上の線から見る */
+  const lineUp = i => { const s = segs[i], d = dirOf(i), m = [(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]; return D.filter(k => { const q = segs[k], b = dirOf(k), n = [(q[0] + q[2]) / 2 - m[0], (q[1] + q[3]) / 2 - m[1]]; return Math.abs(d[0] * b[0] + d[1] * b[1]) > 0.9995 && Math.abs(-n[0] * d[1] + n[1] * d[0]) <= 0.03 && Math.hypot(n[0], n[1]) <= 12; }).reduce((t, k) => { const u = segs[k][0] * d[0] + segs[k][1] * d[1]; return t.some(v => Math.abs(v - u) < 0.1) ? t : [...t, u]; }, []).length >= 3; };
+  const long = i => { const s = segs[i]; return Math.hypot(s[2] - s[0], s[3] - s[1]) >= minRun; }, rowD = new Set(D.filter(lineUp));
+  const ok = new Set(D.filter(i => rowD.has(i) || long(i) && (ends(i).some(p => wallEnd(i, p[0], p[1])) || chained(i))));
   D.forEach(i => { if (!ok.has(i)) return; const s = segs[i], L = Math.hypot(s[2] - s[0], s[3] - s[1]), ux = (s[2] - s[0]) / L, uy = (s[3] - s[1]) / L;
     /* 両側の区画がちがう所の長さ */
     const nx = -uy, ny = ux, runs = new Map(); const n = Math.max(4, Math.round(L / 0.25));
     for (let j = 0; j < n; j++) { const q = (j + 0.5) / n, x = s[0] + (s[2] - s[0]) * q, y = s[1] + (s[3] - s[1]) * q;
       const a = faceAt(x + nx * 0.15, y + ny * 0.15), b = faceAt(x - nx * 0.15, y - ny * 0.15); if (!a || !b || a === b) continue;
       const key = a.i < b.i ? a.i + '|' + b.i : b.i + '|' + a.i; runs.set(key, (runs.get(key) || 0) + L / n); }
-    if ([...runs.values()].some(v => v >= minRun)) out.push(i); });
+    if ([...runs.values()].some(v => v >= (rowD.has(i) ? 0.8 : minRun))) out.push(i); });
   return out;
 }

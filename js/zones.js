@@ -501,7 +501,8 @@ export function nameLate({ zones = [], faces = [], texts = [], off = {}, marks =
   const Z = add.map(f => ({ name: own.get(f.i)[0], faces: [f.i], area: Math.round(f.area * 10) / 10, x: Math.round(f.cx * 100) / 100, y: Math.round(f.cy * 100) / 100 })), renamed = [];
   /* 名前の文字が、その区画の中に無く、ほかの区画の中にだけある時に外す。全部は外さない */
   const at = new Map(); for (const t of J.texts) { let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f; if (ff) { const k = nkey(t.t); if (!at.has(k)) at.set(k, new Set()); at.get(k).add(ff.i); } }
-  const G = (faces || []).map(f => { const p = String((f && f.name) || '').split('・'); if (p.length < 2) return f; const keep = p.filter(n => { const h = at.get(nkey(n)); return !h || h.has(f.i); }); if (!keep.length || keep.length === p.length) return f; renamed.push(f.i); return { ...f, name: keep.join('・') }; });
+  const whole = new Set(); for (const t of J.texts) if (String(t.t).includes('・')) for (const f of live) if (f.name && nkey(f.name) === nkey(t.t) && inPoly(t.x, t.y, f.poly)) whole.add(f.i + '|' + nkey(t.t));   // 「洗面・ランドリー」と続けて書いてある名前は分けない
+  const G = (faces || []).map(f => { const p = String((f && f.name) || '').split('・'); if (p.length < 2) return f; if (whole.has(f.i + '|' + nkey(f.name))) return f; const keep = p.filter(n => { const h = at.get(nkey(n)); return !h || h.has(f.i); }); if (!keep.length || keep.length === p.length) return f; renamed.push(f.i); return { ...f, name: keep.join('・') }; });
   /* 3. 名前の無い 1〜12㎡ の部屋に「洗面」「脱衣」とだけ書いてある時は、それを部屋の名前にする（器具の札と見て名前にしていなかった） */
   const wash = new Map(); for (const t of J.texts) { const s = String(t.t || '').normalize('NFKC').replace(/\s/g, ''); if (!/^(洗面|脱衣|洗面脱衣)$/.test(s)) continue; let ff = null; for (const f of live) if ((!ff || f.area < ff.area) && inPoly(t.x, t.y, f.poly)) ff = f;
     /* 洗面台の箱の上に書いてある時は、箱の所だけ区画の形が欠けている：形の外枠の中で、20cm 以内にふちがある区画 */

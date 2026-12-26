@@ -105,3 +105,9 @@ test('「体育館」「オフィス」なども部屋の名前。「バルコ�
   for (const t of ['体育館', 'オフィス', 'ユーティリティ', '試着室', '小上がり', 'スタディコーナー']) assert.ok(isRoomName(t), t);
   for (const t of ['バルコニー', 'ポーチ', 'ゴミ置場', 'オフィス家具一式', 'シャワー']) assert.ok(!isRoomName(t), t);
 });
+
+test('「洗面・ランドリー」と1つの文字で書いてある名前は、ほかの部屋に「洗面」の字があっても分けない', () => {
+  const A = F(1, 0, 0, 3, 3, '洗面・ランドリー'), B = F(2, 4, 0, 6, 2);
+  const r = nameLate({ zones: [{ id: 'a', name: '洗面・ランドリー', faces: [1] }, { id: 'b', name: '', faces: [2] }], faces: [A, B], texts: [{ t: '洗面・ランドリー', x: 1, y: 1 }, { t: '洗面', x: 5, y: 1 }] });
+  assert.equal(r.faces.find(f => f.i === 1).name, '洗面・ランドリー');
+});

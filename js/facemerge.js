@@ -111,6 +111,25 @@ const inside = (f1, f2) => {
 
 /* faces・open：今の読み取りの区画と開口。v2faces・v2open：試しの区画と開口。
  * 返す物：{ faces, open, merged: [{ i, from: [元の区画の i] }], split: { 新しい i: { faces: [元の区画], open: { i: 開口 } } } } */
+/* 試しの区画 f2 の中に、壁の中（外壁の2本線の間・配管の空間）の細長い帯が混ざっているか（2026-12-27）。
+ * 線で切った時に、元の区画（mem）が無い まとまりのうち、1㎡ 以上・平均の幅 60cm 以下で、まわりの6割以上が f2 の外に面している物の広さの合計を返す。
+ * 家具の下は、部屋の中に囲まれているか、壁に付いていても片側だけなので当たらない */
+export function cavityArea(f2, mem, segs, cs = 0.06, why = null) {
+  const b = bbOf(f2.poly), x0 = b[0] - cs * 3, y0 = b[1] - cs * 3, W = Math.ceil((b[2] - x0) / cs) + 4, H = Math.ceil((b[3] - y0) / cs) + 4; if (W * H > 1.5e6) return 0;
+  const paint = (P, A, v) => { for (let j = 0; j < H; j++) { const y = y0 + (j + 0.5) * cs, xs = []; for (let i = 0, k = P.length - 1; i < P.length; k = i++) { const p = P[i], q = P[k]; if ((p[1] > y) !== (q[1] > y)) xs.push(p[0] + (y - p[1]) * (q[0] - p[0]) / (q[1] - p[1])); } xs.sort((p, q) => p - q);
+    for (let t = 0; t + 1 < xs.length; t += 2) for (let i = Math.max(0, Math.ceil((xs[t] - x0) / cs - 0.5)); i <= Math.min(W - 1, Math.floor((xs[t + 1] - x0) / cs - 0.5)); i++) A[j * W + i] = v; } };
+  const inn = new Uint8Array(W * H), own = new Uint8Array(W * H), wall = new Uint8Array(W * H); paint(f2.poly, inn, 1); mem.forEach(f => paint(f.poly, own, 1));
+  for (const s of segs || []) { if (!s || Math.max(s[0], s[2]) < b[0] || Math.min(s[0], s[2]) > b[2] || Math.max(s[1], s[3]) < b[1] || Math.min(s[1], s[3]) > b[3]) continue;
+    const L = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(L / (cs * 0.5))); for (let k = 0; k <= n; k++) { const i = Math.floor((s[0] + (s[2] - s[0]) * k / n - x0) / cs), j = Math.floor((s[1] + (s[3] - s[1]) * k / n - y0) / cs); if (i >= 0 && i < W && j >= 0 && j < H) wall[j * W + i] = 1; } }
+  const seen = new Uint8Array(W * H); let sum = 0;
+  for (let c0 = 0; c0 < W * H; c0++) { if (!inn[c0] || wall[c0] || seen[c0]) continue; const st = [c0]; seen[c0] = 1; let n = 0, o = 0, e = 0, out = 0;
+    while (st.length) { const c = st.pop(); n++; if (own[c]) o++;
+      for (const d of [1, -1, W, -W]) { const q = c + d; if (inn[q] && !wall[q]) { if (!seen[q]) { seen[q] = 1; st.push(q); } continue; } e++; if (!inn[q] || !inn[c + d * 2] || !inn[c + d * 3]) out++; } }
+    const A = n * cs * cs, w = 2 * n * cs / Math.max(1, e); if (why && A >= 0.5 && o < n * 0.3) why.push([+A.toFixed(1), +w.toFixed(2), +(out / e).toFixed(2)]);
+    if (A >= 1 && o < n * 0.3 && w <= 0.6 && out >= e * 0.6) sum += A; }
+  return Math.round(sum * 100) / 100;
+}
+
 export function mergeSplitFaces({ faces, open = {}, v2faces = [], v2open = {}, fixtures = [], doors = [], segs = null, texts = [], why = null }) {
   const no = (f2, r) => { if (why) why.push({ i: f2.i, area: Math.round(f2.area * 10) / 10, r }); };
   const treads = segs ? treadRows(segs) : [];
@@ -136,6 +155,8 @@ export function mergeSplitFaces({ faces, open = {}, v2faces = [], v2open = {}, f
     /* 階段：区画の名前・中の文字が「階段・上り・下り・UP・DN」、または踏み面の列が試しの区画の中にあって区画の4割未満（広い所に飲み込まれる）の時はまとめない */
     if (mem.some(f => /階段/.test(String(f.name || ''))) || stairTx.some(t => pip(t.x, t.y, f2.poly))) { no(f2, 'stairtext'); continue; }
     if (treads.some(r => pip(r.cx, r.cy, f2.poly) && r.area < f2.area * 0.4)) { no(f2, 'tread'); continue; }
+    /* 壁の中の帯が混ざった試しの区画は使わない（0530 で、階段・EV のまわりの壁の中と、事務所の通路が1つになっていた） */
+    if (segs) { const cv = cavityArea(f2, mem, segs); if (cv >= 1) { no(f2, 'cavity ' + cv); continue; } }
     const i = next++, keepOpen = {};
     mem.forEach(f => { taken.add(f.i); const k = String(f.i); if (op[k]) { keepOpen[k] = op[k]; delete op[k]; } });
     const big = [...mem].sort((a, b) => b.area - a.area)[0];

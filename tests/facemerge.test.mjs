@@ -60,3 +60,16 @@ test('確認用の追加比較は既存の印と新しい印を両方残し、�
   markReviewGaps(faces, []);
   assert.deepEqual(faces, original);
 });
+
+test('壁の中の細長い帯（外壁の2本線の間）まで広がった試しの区画は使わない。家具の下は埋めてよい', async () => {
+  const { cavityArea } = await import('../js/facemerge.js');
+  const faces = [f(0, sq(0, 0, 2, 3)), f(1, sq(2, 0, 4, 3))];
+  /* 部屋（4×3m）の右に、壁の線を挟んで 40cm の帯（長さ 8m）がつながった形 */
+  const P = [[0, 0], [4.4, 0], [4.4, 8], [4, 8], [4, 3], [0, 3]], big = [{ i: 0, name: '', area: 15.2, peri: 0, ch: 0, poly: P }], wall = [[4, 0, 4, 8], [4.4, 0, 4.4, 8]];
+  assert.ok(cavityArea(big[0], faces, wall) >= 2.5);
+  assert.equal(mergeSplitFaces({ faces, v2faces: big, segs: wall }).merged.length, 0);
+  /* 部屋の真ん中の机（2.4×0.5m）は当たらない */
+  const desk = [[0.8, 1.2, 3.2, 1.2], [3.2, 1.2, 3.2, 1.7], [3.2, 1.7, 0.8, 1.7], [0.8, 1.7, 0.8, 1.2]];
+  const cut = [f(0, sq(0, 0, 4, 1.2)), f(1, sq(0, 1.7, 4, 3))];
+  assert.equal(cavityArea(v2[0], cut, desk), 0);
+});

@@ -33,3 +33,12 @@ test('部屋の中の寸法線を見分ける', () => {
   assert.deepEqual(innerDimSegs(segs, [{ t: '5,000', x: 3, y: 2.05 }], faces), []);
   assert.deepEqual(innerDimSegs(segs, [{ t: '6,000', x: 3, y: 2.05 }], [{ i: 1, area: 24, poly: [[0, 0], [6, 0], [6, 4], [0, 4]] }]), []);
 });
+/* 机と机の間の寸法（1,800 が3つ、机を挟んで1本の線の上に並ぶ）。端は机で、壁ではない */
+test('机の間に並んだ寸法線を見分ける。1つだけの物・数字と合わない物は使わない', () => {
+  const W = [[0, 0, 8, 0], [0, -0.12, 8, -0.12], [0, 9, 8, 9], [0, 9.12, 8, 9.12]];
+  const D = [[4, 0.6, 4, 2.4], [4, 3.4, 4, 5.2], [4, 6.2, 4, 8]], T = D.map(s => ({ t: '1,800', x: 3.9, y: (s[1] + s[3]) / 2 }));
+  const faces = D.flatMap((s, k) => [{ i: k * 2, area: 7.2, poly: [[0, s[1]], [4, s[1]], [4, s[3]], [0, s[3]]] }, { i: k * 2 + 1, area: 7.2, poly: [[4, s[1]], [8, s[1]], [8, s[3]], [4, s[3]]] }]);
+  assert.deepEqual(innerDimSegs(W.concat(D), T, faces), [4, 5, 6]);
+  assert.deepEqual(innerDimSegs(W.concat(D.slice(0, 1)), T.slice(0, 1), faces), []);
+  assert.deepEqual(innerDimSegs(W.concat(D), T.map(t => ({ ...t, t: '1,500' })), faces), []);
+});
