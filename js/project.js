@@ -20,6 +20,7 @@ import { floorFill } from './floorfill.js';
 import { snapFaces } from './polysnap.js';
 import { outsideFaces, dimFaces } from './outside.js';
 import { tableFaces } from './outband.js';
+import { outOfScope } from './outscope.js';
 import { dimOutFaces, innerDimSegs } from './dimline.js';
 import { fixOpenings, windowsToRooms } from './openfix.js';
 import { absorbIslands } from './islands.js';
@@ -1663,6 +1664,14 @@ function planOut(p, F) { const Z = (p.drawing && p.drawing.outZones) || [], r = 
     r.area = Math.round(r.area * 100) / 100; r.perim = Math.round(r.perim * 100) / 100; return r; }
 /* 区画に、そこへまとめた区画（faceJoin）を足す */
 function planWithJoined(p, ids) { const J = (p.drawing && p.drawing.faceJoin) || {}, S = new Set(ids); let more = true; while (more) { more = false; Object.entries(J).forEach(([a, b]) => { if (S.has(b) && !S.has(+a)) { S.add(+a); more = true; } }); } return [...S]; }
+/* 工事の対象外と見た区画（階段室・EV・PS。js/outscope.js）。覚えずに、区画・器具・文字が変わった時だけ見分け直す。CAD の図面だけ */
+const scCache = new WeakMap();
+function scopeMarks(d) {
+  const F = d && d.plan && d.plan.faces, T = d && d.src2 && d.src2.texts; if (!F || !F.length || !T || !T.length) return {};
+  const c = scCache.get(d); if (c && c.F === F && c.T === T && c.X === d.fixtures && c.S === d.plan.segs) return c.M;
+  let M = {}; try { M = outOfScope({ faces: F, texts: T, fixtures: shownFixtures(d) || [], segs: d.plan.segs || [] }); } catch (e) { console.warn('工事の対象外の区画を見分けられませんでした', e); }
+  scCache.set(d, { F, T, X: d.fixtures, S: d.plan.segs, M }); return M;
+}
 /* 自動・手動で除外した区画は新しい部屋の数量に入れない。保留は選べる。 */
 function roomFaceExcluded(d, id) {
   const mark = d.analysis?.marks?.[id];
@@ -1740,6 +1749,7 @@ function stepRooms(ctx) {
   /* 表・表題欄・「区画ではない」にした所は区画として出さず、図面に書いてある文字をその場所にそのまま出す（かつ「区画じゃないから文字出してもらいたい」）。
      文字は含む一番小さい区画に入れる。字の高さは図面から来ないので、同じ区画の中の行の間かくから決める */
   const TXT_TYPES = new Set(['table', 'title', 'off']);
+  const SCOPE_TYPES = { stair: '階段', ev: 'EV', ps: 'PS・EPS' };   // 工事の対象外と見た区画の種類（js/outscope.js）
   let ftKey = null, ftMap = null;
   const faceTexts = () => { const d = p.drawing || {}, F = (d.plan && d.plan.faces) || [], T = (d.src2 && d.src2.texts) || [];
     if (ftKey === F && ftMap) return ftMap; ftKey = F; ftMap = new Map(); if (!T.length || !F.length) return ftMap;
@@ -1771,10 +1781,15 @@ function stepRooms(ctx) {
     L.forEach(q => { const h0 = Math.min(q.g || med, med * 2); q.h = Math.max(0.03, Math.min(h0, isFinite(q.r) ? q.r / Math.max(1, wOf(q.s)) : h0)); delete q.g; delete q.r; });
     rtList = L; return rtList; };
   const textMarksOf = () => allTexts();
-  const faceMarks = () => { const a = r2marks() || outMarks(), b = p.drawing ? sheetMarks(p.drawing) : {}, h = handMarks(); if (!(Object.keys(a).length || Object.keys(b).length || Object.keys(h).length)) return null;
-    const o = { ...a, ...b, ...h };
+  const faceMarks = () => { const a = r2marks() || outMarks(), b = p.drawing ? sheetMarks(p.drawing) : {}, h = handMarks(), c = scopeMarks(p.drawing); if (!(Object.keys(a).length || Object.keys(b).length || Object.keys(h).length || Object.keys(c).length)) return null;
+    const o = { ...a }; Object.keys(c).forEach(k => { if (!o[k] || o[k].s !== 'out') o[k] = c[k]; }); Object.assign(o, b, h);
     Object.keys(o).forEach(k => { if (o[k] && o[k].s === 'out' && TXT_TYPES.has(o[k].type)) o[k] = { ...o[k], hide: true }; });
     return o; };
+  /* まだ部屋にしていない区画を全部選ぶ。図枠の内側のように囲むだけの区画と、工事の対象外の区画（階段室・EV・PS）は選ばず、個数を知らせる */
+  const selectRest = (word, again) => { const own = owner(), mk = faceMarks() || {}, F = p.drawing.plan.faces, rest = F.filter(f => !own.has(f.i)), wr = rest.filter(f => !mk[f.i] && wrapsMany(f, F)), sc = rest.filter(f => mk[f.i] && SCOPE_TYPES[mk[f.i].type]);
+    rest.forEach(f => { if (!mk[f.i] && !wr.includes(f)) sel.add(f.i); });
+    const L = []; if (sc.length) L.push(`${[...new Set(sc.map(f => SCOPE_TYPES[mk[f.i].type]))].join('・')}と見た区画 ${sc.length} 個（工事の対象外）`); if (wr.length) L.push(`ほかの区画をいくつも囲んでいる区画（図枠の内側・建物の外まわり）${wr.length} 個`);
+    if (L.length) toast(`${L.join('と、')}は${word}いません。部屋にする時はタップで選んでください`, { ms: 7000, ...(again && sc.length ? { action: '階段なども選ぶ', onAction: () => { sc.forEach(f => sel.add(f.i)); paintSel(); } } : {}) }); };
   const canSelectRoomFace = i => {
     const d = p.drawing;
     if (!roomFaceExcluded(d, i)) return true;
@@ -2259,7 +2274,7 @@ function stepRooms(ctx) {
             /* もう部屋に入っている区画は、タップしただけでは選ばない（まとめた後に触ってしまっても崩れないように）。選び直す時は知らせのボタンで */
             const r = p.rooms.find(q => (q.faces || []).includes(i) || (q.faces || []).includes(joinRoot(i))), f = p.drawing.plan.faces.find(z => z.i === i);
             toast(`区画${f ? f.no : ''} は部屋「${r ? r.name : ''}」に入っています。選び直す時は「選ぶ」を押してください`, { ms: 5000, action: '選ぶ', onAction: () => { sel.add(i); paintSel(); } }); return; }
-          if (sel.has(i)) sel.delete(i); else { sel.add(i); const fm = faceMarks(), m = fm && (fm[i] || fm[String(i)]); if (m) toast((m.type === 'off' || m.type === 'join') ? m.why : (m.s === 'out' ? '部屋ではないと見ている区画です：' : '決めきれない区画です：') + m.why + '。部屋にする時は、このまま選んで進められます', { ms: 7000 }); } paintSel(); },
+          if (sel.has(i)) sel.delete(i); else { sel.add(i); const fm = faceMarks(), m = fm && (fm[i] || fm[String(i)]); if (m) toast((m.type === 'off' || m.type === 'join') ? m.why : (SCOPE_TYPES[m.type] ? '' : m.s === 'out' ? '部屋ではないと見ている区画です：' : '決めきれない区画です：') + m.why + '。部屋にする時は、このまま選んで進められます', { ms: 7000 }); } paintSel(); },
         onDragStart: (x, y, sc) => dragStart(x, y, sc),
         /* 虫めがねの吸い付き：測る・カッター・壁の範囲・照明の置き場所で、線の端や線の上に吸い付く */
         snap: (x, y, sc) => (mode === 'meas' || mode === 'cut' || mode === 'zsplit' || (mode === 'wall' && wway === 'range') || (mode === 'lineoff' && loway === 'out')) ? snapPt(p.drawing.plan, x, y, sc * 40) : [x, y],
@@ -3370,7 +3385,7 @@ function stepRooms(ctx) {
       if (a === 'mkOne') return makeRooms(false);
       if (a === 'mkEach') return makeRooms(true);
       if (a === 'selClear') { sel.clear(); supSel.clear(); paintSel(); return; }
-      if (a === 'lMakeAll') { const own = owner(), mk = faceMarks() || {}, F = p.drawing.plan.faces, wr = F.filter(f => !own.has(f.i) && !mk[f.i] && wrapsMany(f, F)); F.forEach(f => { if (!own.has(f.i) && !mk[f.i] && !wr.includes(f)) sel.add(f.i); }); if (wr.length) toast(`ほかの区画をいくつも囲んでいる区画（図枠の内側・建物の外まわり）${wr.length} 個は入れていません。部屋にする時はタップで選んでください`, { ms: 7000 }); return makeRooms(true); }
+      if (a === 'lMakeAll') { selectRest('入れて'); return makeRooms(true); }
       if (a === 'selSame') {
         /* 選んだ区画と同じ大きさ（面積も周りの長さも 2% 以内か 0.02 以内）の、まだ部屋にしていない区画を足す。トイレのブースなどをまとめて選ぶ */
         const own = owner(), F = p.drawing.plan.faces, base = [...sel].map(i => F.find(f => f.i === i)).filter(Boolean);
@@ -3378,7 +3393,7 @@ function stepRooms(ctx) {
         let k = 0; F.forEach(f => { if (sel.has(f.i) || own.has(f.i) || roomFaceExcluded(p.drawing, f.i)) return; if (base.some(b => near(f.area, b.area) && near(f.peri, b.peri))) { sel.add(f.i); k++; } });
         paintSel(); toast(k ? `同じ大きさの区画を ${k} 個足しました（全部で ${sel.size} 区画）` : '同じ大きさで、まだ部屋にしていない区画はありませんでした'); return;
       }
-      if (a === 'selRest') { const own = owner(), mk = faceMarks() || {}, F = p.drawing.plan.faces, wr = F.filter(f => !own.has(f.i) && !mk[f.i] && wrapsMany(f, F)); F.forEach(f => { if (!own.has(f.i) && !mk[f.i] && !wr.includes(f)) sel.add(f.i); }); if (wr.length) toast(`ほかの区画をいくつも囲んでいる区画（図枠の内側・建物の外まわり）${wr.length} 個は選んでいません。部屋にする時はタップで選んでください`, { ms: 7000 }); paintSel(); return; }
+      if (a === 'selRest') { selectRest('選んで', true); paintSel(); return; }
       if (a === 'dwgClear') {
         if (!(await ask('図面を消しますか？', '図面から作った部屋は残ります（図面とのつながりだけ外れます）。', { ok: '消す', danger: true }))) return;
         const old = p.drawing; p.drawing = null; p.rooms.forEach(r => { if (r.src === 'plan') r.src = 'plan-old'; });
@@ -3500,7 +3515,7 @@ function workPanel(p, top, after) {
     onPoint: (x, y, sc, lp) => { if (wkMode !== 'wall') return;
       if (wkWway === 'range') { const first = !wkWpts.length; wkWpts.push(lp ? [x, y] : snapPt(plan, x, y, sc * 44)); if (wkWd) wkWd.len = ''; ov(); panel(); if (first) showPn(); return; }
       const k = nearestSeg(plan, x, y, sc * 18); if (k < 0) return; const first = !wkWsel.size; if (wkWsel.has(k)) wkWsel.delete(k); else wkWsel.add(k); if (wkWd) wkWd.len = ''; ov(); panel(); if (first) showPn(); },
-    marks: () => { const o = {}; Object.keys(d.faceOff || {}).forEach(i => { if (d.faceOff[i]) o[i] = { s: 'out', type: 'off', why: '区画ではない', hide: true }; }); return o; },
+    marks: () => { const o = { ...scopeMarks(d) }; Object.keys(d.faceOff || {}).forEach(i => { if (d.faceOff[i]) o[i] = { s: 'out', type: 'off', why: '区画ではない', hide: true }; }); return o; },
     rooms: () => { const J = d.faceJoin || {}; return p.rooms.filter(r => r.src === 'plan' && (r.faces || []).length).map(r => { const fs = new Set(r.faces); Object.entries(J).forEach(([a, b]) => { if (fs.has(b)) fs.add(+a); }); return { faces: [...fs], color: r.color, name: (r.name || '部屋') + (hasWork(r.id) ? ' ✓' : ''), area: r.area }; }); },
     onTap: i => { if (roomFaceExcluded(d, i)) { toast('床の見積から除外した区画です。②部屋で確認できます', { ms: 4000 }); return; }
       const first = !wkSel.size; if (wkSel.has(i)) wkSel.delete(i); else wkSel.add(i); view.paint(); panel(); if (first && wkSel.size) showPn(); }
@@ -3625,7 +3640,7 @@ function workPanel(p, top, after) {
         toast(`${it.name} ${q}m を入れました`); }; }, part); }
     if (a === 'next') { /* 今の区画を終わりにして、まだ工事を選んでいない次の区画（番号の順）を選んで、そこへ寄せる（かつ「区画選択→工事内容選択→次の区画の内容選択に移行」） */
       const F = plan.faces, J = d.faceJoin || {}, last = Math.max(...[...wkSel].map(i => (F.find(f => f.i === i) || {}).no || 0));
-      const todo = f => !roomFaceExcluded(d, f.i) && J[f.i] == null && f.poly && f.poly.length >= 3 && !wrapsMany(f, F) && !wkSel.has(f.i) && (() => { const r = roomOfFace(f.i); return !r || !hasWork(r.id); })();
+      const scM = scopeMarks(d), todo = f => !roomFaceExcluded(d, f.i) && !scM[f.i] && J[f.i] == null && f.poly && f.poly.length >= 3 && !wrapsMany(f, F) && !wkSel.has(f.i) && (() => { const r = roomOfFace(f.i); return !r || !hasWork(r.id); })();
       const order = [...F].sort((x, y) => x.no - y.no), nx = order.find(f => f.no > last && todo(f)) || order.find(todo);
       wkSel.clear();
       if (!nx) { view.paint(); panel(); toast('工事を選んでいない区画は、もうありません。終わったら下の「次へ：確認」で確認に進んでください', { ms: 6000 }); return; }
