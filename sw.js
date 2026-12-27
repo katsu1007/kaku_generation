@@ -82,6 +82,7 @@ const CORE = [
   "./js/edgefill.js",
   "./js/hinban.js",
   "./js/sparsecand.js",
+  "./js/chaircopy.js",
   "./js/answercmp.js",
   "./js/polygonize.js",
   "./js/roomjudge.js",
