@@ -8,13 +8,18 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15（arm64）は混んでいて順番が回ってこないことがあるので、水道・新築と同じ種類を使う（2026-12-27）
+    runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Unzip project
         run: unzip -q kaku-ios.zip -d app
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          # brew で入れると10分近くかかるので、出来上がった物を取ってくる
+          curl -fsSL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP/x"; echo "$RUNNER_TEMP/x/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build
         working-directory: app
         run: |
