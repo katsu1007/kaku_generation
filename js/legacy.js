@@ -132,6 +132,13 @@ export async function readWithFixtures(file, opt = {}) {
       if (GK && GK.off && GK.off.length) out.plan.offSegs = GK.off;
       /* 読み取りが使わなかった線（寸法・図枠・家具などと見て外したレイヤーの線）。「線を外す・対象外」で薄く出し、種類ごとに使うに戻せる */
       if (GK && GK.ign && GK.ign.length && out.plan.gk) out.plan.ignSegs = GK.ign;
+      /* 線のままの PDF：線ごとの濃さ（plan.pen。plan.segs と同じ順の 0・1・2）と、読み取りに使っていない床の模様（plan.patSegs）。画面の描き方だけに使う */
+      if (file.pdfView) { try {
+        E.__kxPV = file.pdfView; const M2 = JSON.parse(E.eval(`(()=>{const M=rgM(),q=v=>Math.round(v*1000)/1000,P=window.__kxPV,o={};RG.segs.forEach(s=>{const c=P.pen[String(gkey(s)).split('|')[0]];if(c==null||c===1)return;const a=KAKU_rerot([s[1]*M,s[2]*M],M),b=KAKU_rerot([s[3]*M,s[4]*M],M);o[[q(a[0]),q(a[1]),q(b[0]),q(b[1])].join()]=c});
+          return JSON.stringify({o,pat:P.pat.map(s=>{const a=KAKU_rerot([s[0],s[1]],M),b=KAKU_rerot([s[2],s[3]],M);return [q(a[0]),q(a[1]),q(b[0]),q(b[1])]})})})()`)); delete E.__kxPV;
+        out.plan.pen = out.plan.segs.map(s => M2.o[s.join()] ?? M2.o[[s[2], s[3], s[0], s[1]].join()] ?? 1).join('');
+        if (M2.pat.length) out.plan.patSegs = M2.pat;
+      } catch (e2) { console.warn('PDF の線の濃さをもらえませんでした', e2); } }
       try { E.eval('delete window.__kxUO'); } catch (e2) { /* 次の読み込みに持ち越さない */ }
     } catch (e) { console.warn('図面の線を全部もらえませんでした（間引いた線で続けます）', e); }
     /* 図面の文字（新しい読み取り js/reader2 が使う）。読み取りの部品の中身を「読むだけ」で、今の読み取りの結果は変えない。取れなくても読み込みは続ける */

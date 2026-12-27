@@ -3,6 +3,8 @@
  * 縮尺（1/100 など）で実寸の mm に直して DXF の文字にする。あとは DXF と同じ読み取りに渡す（区画・器具・開口は今の決まりのまま）。
  * スキャンした PDF（中身が写真）は線が無いので、今まで通り下に敷いてなぞる。 */
 
+import { shapeOf, both, visibleLines } from './pdfsee.js';
+
 const PT_MM = 25.4 / 72;                     // PDF の1ポイント＝用紙の mm
 const SCALES = [10, 20, 30, 50, 60, 80, 100, 150, 200, 250, 300, 400, 500, 600, 1000];   // 1/80 はインテリアの展開図キープランなどで使う（2026-12-22）
 
@@ -92,15 +94,25 @@ export function clipSeg(x0, y0, x1, y1, w, h) {
 }
 
 /* 1ページの線と文字（用紙のポイント・y は上向き） */
-export async function pdfVectors(file, page = 1) {
+export async function pdfVectors(file, page = 1, opt = {}) {
   const { lib, base } = await pdfLib();
   const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'cmaps/', cMapPacked: true }).promise;
   const pg = await doc.getPage(Math.min(Math.max(1, page), doc.numPages));
   const ol = await pg.getOperatorList(), vp = pg.getViewport({ scale: 1 }), pageA = vp.width * vp.height;
   const O = lib.OPS, segs = [], arcs = [], st = [];
-  let m = [1, 0, 0, 1, 0, 0], g = { col: 7, dash: false, lw: 1 };
+  /* 紙で見えている線だけを読む（js/pdfsee.js）：切り抜きの外・後から塗られて隠れた所・非表示の層・紙と同じ白の線は、線として出さない */
+  const tc = await pg.getTextContent();
+  /* 文字の下に敷いた白い四角（文字を読みやすくするための物）は、下の壁の線を隠さない。壁はその下も続いているので */
+  const tp = tc.items.filter(it => it.str && it.str.trim()).map(it => ({ x: it.transform[4], y: it.transform[5], h: Math.hypot(it.transform[2], it.transform[3]) || it.height || 0 }));
+  const underText = P => { const w = P.b[2] - P.b[0], h = P.b[3] - P.b[1], z = Math.min(w, h); return tp.some(t => t.h > 0 && z >= t.h * .7 && z <= t.h * 2.5 && t.x >= P.b[0] - t.h && t.x <= P.b[2] + t.h * .2 && t.y >= P.b[1] - t.h * .3 && t.y <= P.b[3] + t.h * .3); };
+  const V = visibleLines(), oc = []; let hid = 0, pend = null, occ = null; try { occ = await doc.getOptionalContentConfig(); } catch (e) { occ = null; }
+  let m = [1, 0, 0, 1, 0, 0], g = { col: 7, dash: false, lw: 1, white: false, fill: '#000000', pat: false, fa: 1, bm: false, clip: [] }, dark = !!opt.white, inkW = 0, inkB = 0;
+  const hex = a => { if (typeof a[0] === 'string' && /^#[0-9a-f]{6}$/i.test(a[0])) return a[0]; const v = [a[0], a[1], a[2]].map(x => +x || 0), k = v.some(x => x > 1) ? 1 : 255; return '#' + v.map(x => Math.max(0, Math.min(255, Math.round(x * k))).toString(16).padStart(2, '0')).join(''); };
+  const light = h => Math.min(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)) >= 251, deep = h => Math.max(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)) < 90;
+  const FILLS = new Set([O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]), EO = new Set([O.eoFill, O.eoFillStroke, O.closeEOFillStroke]);
   const rgb = (r, gg, b) => { const c = [r, gg, b].map(v => (v > 1 ? v / 255 : v)); const mx = Math.max(...c), mn = Math.min(...c);
-    if (mx - mn < .15) return mx > .85 ? 7 : mx > .45 ? 8 : 7; const h = c.indexOf(mx); return h === 0 ? 1 : h === 1 ? 3 : 5; };
+    if (mx - mn < .15) return mx > .7 ? 9 : mx > .45 ? 8 : 7;   // 9＝薄い灰色（床の模様など。黒い壁の線と分ける・2026-12-27）
+    const h = c.indexOf(mx); return h === 0 ? 1 : h === 1 ? 3 : 5; };
   for (let k = 0; k < ol.fnArray.length; k++) {
     const fn = ol.fnArray[k], a = ol.argsArray[k];
     if (fn === O.save) st.push([m, g]);
@@ -110,31 +122,46 @@ export async function pdfVectors(file, page = 1) {
     else if (fn === O.paintFormXObjectEnd) { const s = st.pop(); if (s) [m, g] = s; }
     else if (fn === O.setStrokeRGBColor) {               // 新しい PDF.js は "#rrggbb" の1つ、古い物は数3つ
       const h = typeof a[0] === 'string' && /^#[0-9a-f]{6}$/i.test(a[0]) ? a[0] : null;
-      g = { ...g, col: h ? rgb(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)) : rgb(+a[0] || 0, +a[1] || 0, +a[2] || 0) };
+      g = { ...g, col: h ? rgb(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)) : rgb(+a[0] || 0, +a[1] || 0, +a[2] || 0), white: light(hex(a)) };
     }
+    else if (fn === O.setFillRGBColor) g = { ...g, fill: hex(a), pat: false };
+    else if (fn === O.setFillColorN) g = { ...g, pat: true };                                  // 模様の塗りは下が透ける事があるので、隠すのに使わない
+    else if (fn === O.setGState) (a && a[0] || []).forEach(q => { if (q[0] === 'ca') g = { ...g, fa: +q[1] }; else if (q[0] === 'LW') g = { ...g, lw: +q[1] }; else if (q[0] === 'D') g = { ...g, dash: !!(q[1] && q[1][0] && q[1][0].length) }; else if (q[0] === 'BM') g = { ...g, bm: !!q[1] && q[1] !== 'source-over' && q[1] !== 'Normal' }; });
+    else if (fn === O.clip) pend = 'nz';
+    else if (fn === O.eoClip) pend = 'eo';
+    else if (fn === O.beginMarkedContentProps) { let off = false; if (a && a[0] === 'OC' && occ) { try { off = !occ.isVisible(a[1]); } catch (e) { off = false; } } oc.push(off); if (off) hid++; }
+    else if (fn === O.beginMarkedContent) oc.push(false);
+    else if (fn === O.endMarkedContent) { if (oc.pop()) hid--; }
     else if (fn === O.setLineWidth) g = { ...g, lw: a[0] };
     else if (fn === O.setDash) g = { ...g, dash: !!(a && a[0] && a[0].length) };
     else if (fn === O.constructPath) {
       const draw = a[0], data = Array.isArray(a[1]) ? a[1][0] : a[1];
-      if (!data || draw === O.endPath) continue;                  // 描かない道（切り抜き）は使わない
+      const cl = pend; pend = null; const was = g.clip;
+      if (cl && data) { const P = shapeOf(data, m, cl === 'eo'); if (P) g = { ...g, clip: [...g.clip, P] }; }   // この後に描く物は、この形の中だけ見える
+      if (!data || draw === O.endPath || hid) continue;           // 描かない道（切り抜き）・非表示の層は線にしない
       const filled = draw === O.fill || draw === O.eoFill;           // 塗るだけ
       const out = [], ar = []; pathSegs(data, m, out, ar);
       if (filled && out.length) {                                  // 紙いっぱいの塗り（背景）は使わない
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; out.forEach(q => { x0 = Math.min(x0, q[0], q[2]); x1 = Math.max(x1, q[0], q[2]); y0 = Math.min(y0, q[1], q[3]); y1 = Math.max(y1, q[1], q[3]); });
-        if ((x1 - x0) * (y1 - y0) > pageA * .25) continue;
+        if ((x1 - x0) * (y1 - y0) > pageA * .25) { if ((x1 - x0) * (y1 - y0) > pageA * .8 && !g.pat && g.fa > .5 && deep(g.fill)) dark = true; continue; }   // 黒い紙の図面は、白い線も見える
       }
+      if (FILLS.has(draw) && !g.pat && g.fa > .9 && !g.bm) { const P = shapeOf(data, m, EO.has(draw)); if (P && !(light(g.fill) && underText(P))) V.cover(both(P, was)); }   // 不透明な塗りは、先に描いた線を隠す
+      if (!filled) { let n = 0; out.forEach(q => { n += Math.hypot(q[2] - q[0], q[3] - q[1]); }); if (g.white) inkW += n; else inkB += n; }
+      if (!dark && (filled ? !g.pat && light(g.fill) : g.white)) continue;   // 白い紙の上の白（下を隠すためだけの形）
       /* 線の種類＝色・線の太さ（用紙で 0.1mm ごと）・点線。PDF にはレイヤーが無いので、これで線のまとまりを分ける */
       const w = Math.round(Math.max(g.lw * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])), 0) * PT_MM * 10);
       const ly = filled ? 'PDF_FILL' : `PDF_C${g.col}_W${w}${g.dash ? '_DASH' : ''}`;
-      out.forEach(s => segs.push([...s, ly, g.dash])); ar.forEach(c => arcs.push({ ...c, ly, dash: g.dash }));
+      V.add(out, ar, ly, g.dash, was);
     }
   }
+  /* 黒い画面の色のまま出した PDF：壁が白い線で、紙では見えなくても図面の中身。白い線が全体の2割を超える時は、白も読む */
+  if (!dark && inkW > (inkW + inkB) * .2) return pdfVectors(file, page, { white: true });
+  for (const s of V.segs()) segs.push(s); for (const c of V.arcs()) arcs.push(c);
   /* 紙の外の線は捨てる（切り抜きで見えない所まで描いてある PDF がある。見えない線で区画ができないように・2026-12-22）。紙の縁をまたぐ線は縁で切る */
   const pw = vp.width, ph = vp.height, inside = [];
   segs.forEach(s => { const c = clipSeg(s[0], s[1], s[2], s[3], pw, ph); if (c) inside.push([...c, s[4], s[5]]); });
-  segs.length = 0; segs.push(...inside);
+  segs.length = 0; for (const s of inside) segs.push(s);
   for (let k = arcs.length - 1; k >= 0; k--) { const c = arcs[k]; if (c.x + c.r < 0 || c.x - c.r > pw || c.y + c.r < 0 || c.y - c.r > ph) arcs.splice(k, 1); }
-  const tc = await pg.getTextContent();
   const texts = tc.items.filter(it => it.str && it.str.trim()).map(it => { const t = it.transform; return { t: it.str.trim(), x: t[4], y: t[5], h: Math.hypot(t[2], t[3]) || it.height || 0, ang: Math.atan2(t[1], t[0]) * 180 / Math.PI }; });
   return { segs, arcs, texts: texts.filter(t => t.x >= 0 && t.x <= pw && t.y >= 0 && t.y <= ph), pages: doc.numPages, paper: [vp.width * PT_MM, vp.height * PT_MM] };
 }
@@ -177,13 +204,14 @@ export function dimScale(v) {
 }
 
 /* 線と文字を、縮尺 1/N の実寸（mm）の DXF の文字にする */
-export function vectorsToDxf(v, N) {
+export function vectorsToDxf(v, N, skip = null) {   // skip＝読み取りに渡さない線の番号（床の模様）
   const k = PT_MM * N, f = x => (Math.round(x * k * 1000) / 1000).toString(), L = [];
   const p = (c, x) => L.push(String(c), String(x));
   p(0, 'SECTION'); p(2, 'HEADER'); p(9, '$INSUNITS'); p(70, 4); p(0, 'ENDSEC');
   p(0, 'SECTION'); p(2, 'ENTITIES');
   const seen = new Set();
-  v.segs.forEach(s => {
+  v.segs.forEach((s, i) => {
+    if (skip && skip.has(i)) return;
     const key = [s[0], s[1], s[2], s[3]].map(x => Math.round(x * 100)).join(','), rev = [s[2], s[3], s[0], s[1]].map(x => Math.round(x * 100)).join(',');
     if (seen.has(key) || seen.has(rev)) return; seen.add(key);            // 線と塗りで同じふちを二重にしない
     p(0, 'LINE'); p(8, s[4]); if (s[5]) p(6, 'DASHED'); p(10, f(s[0])); p(20, f(s[1])); p(11, f(s[2])); p(21, f(s[3]));
@@ -200,6 +228,16 @@ export function vectorsToDxf(v, N) {
   v.texts.forEach(t => { p(0, 'TEXT'); p(8, 'PDF_TEXT'); p(10, f(t.x)); p(20, f(t.y)); p(40, f(t.h || 2)); p(1, t.t.replace(/[\r\n]+/g, ' ')); if (Math.abs(t.ang) > .5) p(50, (Math.round(t.ang * 100) / 100).toString()); });
   p(0, 'ENDSEC'); p(0, 'EOF');
   return L.join('\n') + '\n';
+}
+
+/* 画面に描く時の線の濃さ（種類の名前 → 0 薄い・1 ふつう・2 太い）。紙と同じように、薄い色・細い線は薄く、太い線は太く見せる（2026-12-27）。
+ * 太さは図面ごとに違うので、線の長さで重みを付けた真ん中の太さと比べる */
+export function penOf(v) {
+  const len = new Map(), w = ly => { const r = /_W(\d+)/.exec(ly); return r ? +r[1] : null; };
+  v.segs.forEach(s => { len.set(s[4], (len.get(s[4]) || 0) + Math.hypot(s[2] - s[0], s[3] - s[1])); }); (v.arcs || []).forEach(c => { if (!len.has(c.ly)) len.set(c.ly, 0); });
+  const L = [...len].filter(q => w(q[0]) != null).sort((a, b) => w(a[0]) - w(b[0])), all = L.reduce((n, q) => n + q[1], 0); let sum = 0, mid = 0; for (const q of L) { sum += q[1]; if (sum >= all / 2) { mid = w(q[0]); break; } }
+  const o = {}; for (const ly of len.keys()) { const x = w(ly); o[ly] = /^PDF_C9_/.test(ly) ? 0 : x == null ? 1 : x >= Math.max(mid * 1.8, mid + 1.5) ? 2 : /^PDF_C8_/.test(ly) || x <= mid * .5 - .5 ? 0 : 1; }
+  return o;
 }
 
 /* 線が少ない PDF（スキャン・写真）は線として読まない */
