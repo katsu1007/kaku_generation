@@ -1,6 +1,6 @@
 /* 辞書の学習（自分の辞書の形の署名）のテスト。実行：node --test tests/
  * 期待値は実図面の実測（~/workspace/kaku/work/learning/ のシミュレーション）から決めた：
- * 三井屋の洗面器クラスタ（407×500・弧0.38・仕切り52本）・日本モウルドの椅子
+ * 便所Aの洗面器クラスタ（407×500・弧0.38・仕切り52本）・工場Aの椅子
  * （416×417・弧0.82・仕切り0本）は、同じ型の繰り返しで特徴が完全一致した。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,7 +45,7 @@ test('線の本数が桁で違う物には当たらない（素の輪郭の収�
 });
 
 test('署名付きの登録は、寸法が同じでも形の違う物には当たらない', () => {
-  /* 同じ 407×500 でも弧の割合が違えば別の物（三井屋の小便器寄りの形） */
+  /* 同じ 407×500 でも弧の割合が違えば別の物（便所Aの小便器寄りの形） */
   const r = classifyCluster({ short: 407, long: 500, arcShare: 0.9, closed: true, dividers: 52, n: 350 }, [basinEntry]);
   assert.equal(r.mine, undefined);
   /* 仕切り線の数が大きく違っても当たらない */

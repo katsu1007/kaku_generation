@@ -109,7 +109,7 @@ test('便器の形：内側の閉曲線あり（ボウルの楕円）。タン�
   assert.equal(d.boxVeto, raw.sizeVeto || null);
 });
 
-test('タンク帯の証拠（実測値・高等学園の便器）：帯ありでだけ便器に決着する', () => {
+test('タンク帯の証拠（実測値・学園Aの便器）：帯ありでだけ便器に決着する', () => {
   /* sample1-F24 の実測特徴：形だけでは 流し・SK 0.978 対 便器 0.931 の僅差 */
   const feat = { short: 459, long: 796, arcShare: 0.54, closed: true, innerClosed: true, dividers: 0 };
   const withBand = classifyFixtureShape({ ...feat, tankBand: true });

@@ -138,7 +138,7 @@ export function roomFurniture(clusters, classify = null) {
   return out.concat(sameChairs(C, out));
 }
 
-/* 名前の無い広い区画に、机が4台以上・椅子が4脚以上あれば「事務所」と見る（かつ「事務所にしといて」・2026-12-06。日本モウルドの2階の大部屋）。
+/* 名前の無い広い区画に、机が4台以上・椅子が4脚以上あれば「事務所」と見る（かつ「事務所にしといて」・2026-12-06。工場Aの2階の大部屋）。
  * 名前を付ける時の最後の候補（図面の部屋名の文字・区画の名前が先）。便器・浴槽などがある区画は見ない。
  * 戻り値：{ 区画の i: '事務所' } */
 export function officeGuess(faces, clusters, fixtures = [], texts = []) {

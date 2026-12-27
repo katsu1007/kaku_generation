@@ -11,7 +11,7 @@ import { joinTexts, classify, equipment, titleInfo, sheetTitles, labelBoxes, isR
 
 export const VER = 12;   // 12：「既設図面」「計画図面」など 〜図面 の見出しでも図を分ける（左右に並んだ改修前と後の図面・2026-12-15）。 11：半角カナの家具の札（受付ｶｳﾝﾀｰ）も部屋名にしない。 10：家具の札は部屋名に使わない・「〜ルーム」も部屋名。 9：家具の札（受付カウンターなど）が名前になった区画にも部屋名を提案する。 8：文字の種類に建具（fitting）を足した（むぎ sw.72）。 7：「＜A案＞」のように括弧で囲んだ案の見出しも読む・図枠の中に案の見出しが1つなら名前に付けて案（alt）にする（提案図の図面）。   // 6：横に並んだ図（現況図｜改修プラン）も分ける（splitCols）。 5：表題欄の枠が無い図面でも、見出しのかたまりから工事名称などを読む（現場トイレ）。   // 4：左右の縦線が無い図枠（上下の横線だけ。0530）も図枠と見る。3：図の分け方（sheets）・工事名称のつなぎ方を足した。古い解析は開いた時に作り直す
 
-/* 1つの図枠の中に、今の図と改修の案が段になって並ぶ図面（三井屋：左の縦の文字「現況図」「プラン③」「プラン⑤」）を段ごとの図に分ける。
+/* 1つの図枠の中に、今の図と改修の案が段になって並ぶ図面（便所A：左の縦の文字「現況図」「プラン③」「プラン⑤」）を段ごとの図に分ける。
  *   見出し：図枠の中（表・表題欄の外）の短い文字で、現況図・既存図・改修前／後・計画図・プラン○・○案 の形の物
  *   見出しは図枠の左の端（幅の1割以内）にある物だけ（仕上表の中の「改修後」などを見出しにしない）
  *   見出しが縦に2つ以上並ぶ（x が 1m 以内でそろい、y が 1m 以上離れる）時だけ分ける
@@ -115,7 +115,7 @@ export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], d
   const A = analyzeFrame({ segs, faces, texts: J.texts, fixtures, doors, late });
   if (shapes) { const M = shapeMarks(faces, A.marks); Object.assign(A.marks, M); A.stats.hold += Object.keys(M).length; A.stats.shapes = Object.keys(M).length; }
   const kinds = {}; J.texts.forEach(t => { const k = classify(t.t); kinds[k] = (kinds[k] || 0) + 1; });
-  /* 家具・器具の札（受付カウンター・テーブルなど）が区画の名前になった物は、名前が無いのと同じに見る（日本モウルド：事務室が「受付カウンター」になっていた） */
+  /* 家具・器具の札（受付カウンター・テーブルなど）が区画の名前になった物は、名前が無いのと同じに見る（工場A：事務室が「受付カウンター」になっていた） */
   /* 名前の提案：印の無い・名前の無い区画に、部屋らしい文字が直に（中の小さい区画に入らずに）1〜2種類あれば。
    * 天井高（CH=2635）がすぐ下（80cm 以内）に書いてある名前が1つだけある時は、それを部屋の名前にする（「事務スペース CH2635」と「接客ブース」がある部屋。2026-12-27） */
   const names = {}, rooms = J.texts.filter(t => (classify(t.t) === 'room' || isRoomName(t.t)) && !isLabelName(t.t)), chs = J.texts.filter(t => classify(t.t) === 'ch');
@@ -141,7 +141,7 @@ export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], d
   const title = titleInfo(J.texts, tbx.length ? tbx : labelBoxes(J.texts));   // 表題欄の枠が見つからない時は、見出しのかたまりで
   const sheets0 = sheetTitles(J.texts, A.regions.filter(r => r.type === 'frame').map(r => r.box), A.regions.filter(r => r.type === 'title').map(r => r.box));
   const skipB = A.regions.filter(r => r.type === 'title' || r.type === 'table').map(r => r.box);
-  /* 案（A案・B案）：横に並べた案は分ける（splitCols）。図枠1つに案の見出しが1つだけの時（江南は図枠ごとに＜A案＞＜B案＞）は、その図の名前に付けて案にする。
+  /* 案（A案・B案）：横に並べた案は分ける（splitCols）。図枠1つに案の見出しが1つだけの時（教習所Aは図枠ごとに＜A案＞＜B案＞）は、その図の名前に付けて案にする。
    * 案はどれか1つを見積もりに使う物なので alt（2つ以上使う時は黄色の注意） */
   const ALT1 = /^[A-ZＡ-Ｚ]案$/;
   const sheets = sheets0.flatMap(x => {
@@ -156,7 +156,7 @@ export function analyzeAll({ segs = [], faces = [], texts = [], fixtures = [], d
   /* 図面の名前は、図枠ごとに読んだ物（sheetTitles）の方が確か（表題欄の見出しの右だけ見ると会社名などを拾う） */
   const st = [...new Set(sheets.map(x => x.title).filter(Boolean))];
   if (sheets.length >= 2 && st.length) title.sheet = st;
-  /* 工事名称の見出しが無い表題欄：帯の中の「〜工事」の文字（0530 は「大天工業株式会社様 本社改修工事」が各図の帯にある）。図の名前は使わない */
+  /* 工事名称の見出しが無い表題欄：帯の中の「〜工事」の文字（0530 は「事務所Aの会社様 本社改修工事」が各図の帯にある）。図の名前は使わない */
   if (!(title.project || []).length) {
     const TB = A.regions.filter(r => r.type === 'title').map(r => r.box);
     const P = [...new Set(J.texts.filter(t => TB.some(b => t.x >= b[0] && t.x <= b[2] && t.y >= b[1] && t.y <= b[3])).map(t => String(t.t).replace(/[\s\u3000]+/g, ' ').trim())

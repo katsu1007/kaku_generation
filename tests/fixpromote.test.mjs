@@ -1,5 +1,5 @@
 /* 家具クラスタ→器具への昇格（js/fixpromote.js）：便所・湯沸室の中で、辞書の形判定が
- * 単独で確定した便器・小便器だけを器具に上げる。洗面器の誤読（三井屋・大天の実測例）
+ * 単独で確定した便器・小便器だけを器具に上げる。洗面器の誤読（便所A・事務所Aの実測例）
  * を上げないことが要点 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,7 +38,7 @@ test('湯沸室も対象（名前の一致）', () => {
   assert.equal(out.length, 1);
 });
 
-test('素の判定が「類似」止まり（三井屋の洗面器の実測形：差0.003＋寸法の安全弁）は上げない', () => {
+test('素の判定が「類似」止まり（便所Aの洗面器の実測形：差0.003＋寸法の安全弁）は上げない', () => {
   const basin = { b: [1.3, 1.25, 1.7, 1.75], arcShare: 0.38 };
   const v = { verdict: 'near', category: '小便器', score: 0.977, secondScore: 0.974, sizeVeto: 'urinal-size' };
   assert.equal(run([basin], [v]).length, 0);
@@ -114,7 +114,7 @@ test('通り芯の丸印（600×600）は、同じ判定でも大きさの帯で
   assert.equal(run([bubble], [bowlVerdict()]).length, 0);
 });
 
-test('円でも短辺407mm（帯の外・三井屋型）は上がらない', () => {
+test('円でも短辺407mm（帯の外・便所A型）は上がらない', () => {
   const m = { b: [1.3, 1.25, 1.707, 1.75], arcShare: 1, closed: true };
   assert.equal(run([m], [bowlVerdict()]).length, 0);
 });

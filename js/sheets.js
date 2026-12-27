@@ -13,7 +13,7 @@ export function sheetsOf(d) {
 }
 
 /* 器具のうち、見積もりに数える物（使わない図の中・表・表題欄の中の物は数えない）。器具の並びと同じ順の true / false。
- * 前は図面の器具を全部数えていたので、今の図と改修の図が1枚に並ぶ図面（日本モウルド・三井屋）では、使わない図の器具まで明細に入っていた */
+ * 前は図面の器具を全部数えていたので、今の図と改修の図が1枚に並ぶ図面（工場A・便所A）では、使わない図の器具まで明細に入っていた */
 export function fixturesInUse(d) {
   const fx = (d && d.fixtures) || [];
   const off = sheetsOf(d).filter(x => !x.use).map(x => x.box);

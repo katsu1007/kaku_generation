@@ -133,7 +133,7 @@ test('文字：整える・種類に分ける', () => {
 });
 
 test('文字：「〜室」で終わる部屋名に役職の言葉（作成・設計など）が混ざっても部屋名。表題欄の役職は従来通り', () => {
-  /* 実図面（日本モウルド）の部屋名。「作成」を含むため以前は表題欄に誤分類されていた */
+  /* 実図面（工場A）の部屋名。「作成」を含むため以前は表題欄に誤分類されていた */
   assert.equal(classify('金型作成室'), 'room'); assert.equal(classify('金型作成室（手前）'), 'room'); assert.equal(classify('金型作成室（奥）'), 'room');
   /* 同じ誤りの仲間：〜室で終わる作業部屋の名前 */
   assert.equal(classify('設計室'), 'room'); assert.equal(classify('製図室'), 'room'); assert.equal(classify('検図室'), 'room'); assert.equal(classify('作成室'), 'room');

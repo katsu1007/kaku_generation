@@ -61,7 +61,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   const inWrap = (x, y) => { for (const w of wrap) { const b = bb.get(w); if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && pip(x, y, w.poly)) return true; } return false; };
   const openOut = (x, y, nx, ny, self) => { let lines = 0, free = 0, px = x, py = y;
     for (let o = 0.05; o <= 40; o += 0.1) { const qx = x + nx * o, qy = y + ny * o; lines += crossN([px, py], [qx, qy]); px = qx; py = qy;
-      /* 図枠の内側の区画から出た（図枠の線まで、ほかの区画に入らずに来た）＝建物の外。建物と図枠の間が 3m 無い図面（日本モウルドの右の帯） */
+      /* 図枠の内側の区画から出た（図枠の線まで、ほかの区画に入らずに来た）＝建物の外。建物と図枠の間が 3m 無い図面（工場Aの右の帯） */
       if (free >= 0.5 && !inFace(qx, qy, null) && !inWrap(qx, qy)) return true;
       if (lines > 1) return false;
       if (inFace(qx, qy, null)) { if (o > 0.6 || !pip(qx, qy, self.poly)) free = 0; if (!pip(qx, qy, self.poly)) return false; } else if ((free += 0.1) >= 3) return true; }
@@ -122,7 +122,7 @@ export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [],
   return [...out].map(f => f.i);
 }
 
-/* 図枠の内側の大きい区画が無い図面（三井屋：図面の外の帯・見出しの帯・図と図の間が区画になる。かつ「図面外も区画になってるよ」・2026-12-07）。
+/* 図枠の内側の大きい区画が無い図面（便所A：図面の外の帯・見出しの帯・図と図の間が区画になる。かつ「図面外も区画になってるよ」・2026-12-07）。
  * 器具・ドアの入っている区画を「建物の中の印」にして、互いに 1m 以内でつながる印の区画ごとに、その点を全部囲む凸の形（建物の外形のめやす）を作る。
  * 器具もドアも入っていない区画で、細い（幅 1.2m 以下）か小さい（2㎡ 以下）物のうち、中の点の7割以上がどの外形にも入らず、2割5分以上が図（シート）の中の外形を全部囲む四角からはみ出す物を外とする（表・表題欄の中の器具は印にしない。名前のある区画は幅 0.5m 以下の見出しの帯だけ）。
  * 印の区画が3つ未満の図面ではしない */
@@ -167,7 +167,7 @@ function hullOutside(F, bb, fixtures, doors, regions, sheets, why, texts = []) {
   return out;
 }
 
-/* 寸法線でふたをされた区画（Codex の検証・2026-12-08。江南の別館：図面の上が描かれておらず、寸法線が区画を閉じていた）。
+/* 寸法線でふたをされた区画（Codex の検証・2026-12-08。教習所Aの別館：図面の上が描かれておらず、寸法線が区画を閉じていた）。
  * 区画の辺（1.5m 以上）が、図面の線と重なり（3cm 以内・8割以上）、その線の外側 0.5m 以内（外側 5〜40cm に平行な線が3割以上ある＝壁の2本線は除く）に、辺の上に寸法の数字（2〜7桁）が
  * 2つ以上並び、数字の合計が辺の長さの ±12% に入る時、その区画は寸法線で閉じた所とみる（部屋の壁は寸法の数字の鎖には乗らない）。
  * 200㎡ を超える区画・手で囲んだ区画はしない。返す物：区画の i の配列 */

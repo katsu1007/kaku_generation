@@ -2588,7 +2588,7 @@ function stepRooms(ctx) {
           const rb = ((p.drawing.analysis && p.drawing.analysis.regions) || []).filter(r => r.type === 'table' || r.type === 'title').map(r => r.box);
           p.drawing.polyFaces = supplementFaces({ segs: res.plan.segs || [], faces: res.plan.faces || [], fixtures: allFixtures, texts: res.texts || [], doors: res.doorList || [], tableBoxes: [...tb, ...rb] });
         } catch (e2) { console.warn('補足区画の作成に失敗', e2); p.drawing.polyFaces = []; } }
-        /* 補足区画を区画として足す（js/facemerge.js の promoteSupp。三井屋の便所の通路の床など・2026-12-01）。
+        /* 補足区画を区画として足す（js/facemerge.js の promoteSupp。便所Aの便所の通路の床など・2026-12-01）。
          * 足した区画の開口は前のKAKUの開口探しで出す。読み直し前の「区画ではない」は、足した区画にも付け直す */
         if (cad && (p.drawing.polyFaces || []).length) { try {
           const S2 = promoteSupp({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, split: p.drawing.plan.split || {}, polyFaces: p.drawing.polyFaces, fixtures: allFixtures });
@@ -2603,7 +2603,7 @@ function stepRooms(ctx) {
             p.drawing.polyFaces = p.drawing.polyFaces.filter(pf => !S2.used.includes(pf));
             res.plan = p.drawing.plan;
             /* 足した区画は、線の無い境目でまとめる段（mergeOpen）より後にできるので、もう一度まとめる
-             * （三井屋の便所の床が、足した区画と崩れた切れ端に割れていた・2026-12-07）。足した区画が入る組だけ */
+             * （便所Aの便所の床が、足した区画と崩れた切れ端に割れていた・2026-12-07）。足した区画が入る組だけ */
             try { const sup = new Set(S2.added);
               const O3 = mergeOpen({ faces: p.drawing.plan.faces, open: p.drawing.open || {}, segs: p.drawing.plan.segs || [], doors: res.doorList || [], fixtures: allFixtures, texts: res.texts || [], only: sup });
               if (O3.merged.length) {

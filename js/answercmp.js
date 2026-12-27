@@ -8,7 +8,7 @@ const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < 
 
 /* 正解の線 → 部屋の輪。いちばん内側の輪だけ（外まわりを2重に引いた時の外の輪は捨てる）。0.3㎡ 未満は捨てる。
  * texts（{t,x,y}）があれば、輪の中の文字を部屋の名前にする */
-/* 手で引いた線は角が数cm合っていない事が多い（大天で 46本の端が浮いていた）。浮いた端から 15cm 以内のほかの線の上のいちばん近い点へ、つなぐ線を足す */
+/* 手で引いた線は角が数cm合っていない事が多い（事務所Aで 46本の端が浮いていた）。浮いた端から 15cm 以内のほかの線の上のいちばん近い点へ、つなぐ線を足す */
 function closeGaps(segs, gap = 0.15) {
   const S = (segs || []).filter(s => s && s.length >= 4), key = p => Math.round(p[0] / 0.02) + ',' + Math.round(p[1] / 0.02), deg = new Map();
   S.forEach(s => [[s[0], s[1]], [s[2], s[3]]].forEach(p => deg.set(key(p), (deg.get(key(p)) || 0) + 1)));
