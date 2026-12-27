@@ -81,7 +81,7 @@ function segGrid(segs) {
     return [...out].map(i => segs[i]).filter(q => Math.min(q[0], q[2]) >= bx[0] - e2 && Math.max(q[0], q[2]) <= bx[2] + e2 && Math.min(q[1], q[3]) >= bx[1] - e2 && Math.max(q[1], q[3]) <= bx[3] + e2); };
 }
 export function planView(box, plan, opt = {}) {
-  /* 全体の大きさ：図面のずっと遠くにぽつんとある線（三井屋の図面は 600m 下に1本）まで入れると、
+  /* 全体の大きさ：図面のずっと遠くにぽつんとある線（便所Aの図面は 600m 下に1本）まで入れると、
      図面が点のように小さくなる。線の端の 1%〜99% の範囲を芯にして、芯の大きさの半分より外に出る線は入れない（区画は全部入れる） */
   const qs = (a) => { a.sort((p, q) => p - q); const k = Math.floor(a.length * 0.01); return [a[k], a[a.length - 1 - k]]; };
   const ax = [], ay = [];
@@ -299,7 +299,7 @@ export function planView(box, plan, opt = {}) {
   /* wraps の判定はエンジン区画どうしだけで数える（補足区画の重心まで数えると、
    * 今まで選べていた区画が選べなくなる）。補足区画自身には wraps をかけない：
    * 部屋サイズの補足が小さなエンジン区画の重心を含むのは普通のことで、除外すると
-   * その補足の中心がタップできなくなる（大天で実測）。小さい方優先はそのまま効く */
+   * その補足の中心がタップできなくなる（事務所Aで実測）。小さい方優先はそのまま効く */
   const wrapM = new Map(), wraps = (z) => { if (typeof z.i === 'string') return false; if (!wrapM.has(z.i)) { let k = 0; for (const o of plan.faces) { if (o !== z && o.area < z.area && pin(o.cx, o.cy, z.poly) && ++k >= 2) break; } wrapM.set(z.i, k >= 2); } return wrapM.get(z.i); };
   const faceAt0 = (x, y) => {
     let best = null;

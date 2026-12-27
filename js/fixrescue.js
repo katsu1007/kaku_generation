@@ -265,7 +265,7 @@ function KF_rbowls(g) { let G = [Infinity, Infinity, -Infinity, -Infinity]; g.fo
   const ins = KF_rshapes(g).filter(o => o.b[0] > G[0] + .02 && o.b[1] > G[1] + .02 && o.b[2] < G[2] - .02 && o.b[3] < G[3] - .02 && Math.min(o.b[2] - o.b[0], o.b[3] - o.b[1]) >= .15 && Math.max(o.b[2] - o.b[0], o.b[3] - o.b[1]) <= 1.8);
   return ins.filter(o => !ins.some(q => q !== o && q.b[0] <= o.b[0] && q.b[1] <= o.b[1] && q.b[2] >= o.b[2] && q.b[3] >= o.b[3])).length; }
 /* 手洗いの奥行が水栓の分だけ深く見えている時：鉢（曲線の外形）が幅より浅く、壁側にだけ水栓の箱が 3〜15cm 出ていて、
-   反対側は鉢のふちでそろう。便器のかけら（奥へ長い）と分けるため、判定保留にしない（2026-11-30。日本モウルドの便所の手洗い） */
+   反対側は鉢のふちでそろう。便器のかけら（奥へ長い）と分けるため、判定保留にしない（2026-11-30。工場Aの便所の手洗い） */
 function tapBack(x, w) { const c = x.cb, b = x.b; if (!c || !x.back) return false; const hor = x.back === 'N' || x.back === 'S';
   const dc = hor ? c[3] - c[1] : c[2] - c[0], wc = hor ? c[2] - c[0] : c[3] - c[1];
   const out = { N: b[3] - c[3], S: c[1] - b[1], E: b[2] - c[2], W: c[0] - b[0] }[x.back], far = { N: c[1] - b[1], S: b[3] - c[3], E: c[0] - b[0], W: b[2] - c[2] }[x.back];

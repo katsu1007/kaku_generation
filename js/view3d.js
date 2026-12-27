@@ -66,7 +66,7 @@ function furnBoxes(d) {
 /* 器具の背中（壁側）：読み取りで分かっていない器具（線の形で拾った洋便器・洗面台など）は、四角の4辺のうち、
  * いちばん近くに平行な壁の線（50cm 以上）がある辺を背中にする。前は縦横の長さだけで決めていて、半分くらい向きが逆になっていた
  * （かつ「洗面台と洋便器の方向間違えてるのもある」・2026-11-24） */
-/* 便器の背中：鉢（楕円の細かい曲線）が外にはみ出している側が前、その反対が背中（三井屋：ブースの仕切りを背中の壁と見間違えていた。2026-11-24）。
+/* 便器の背中：鉢（楕円の細かい曲線）が外にはみ出している側が前、その反対が背中（便所A：ブースの仕切りを背中の壁と見間違えていた。2026-11-24）。
  * 箱の4辺それぞれの外 30cm の帯にある短い線（20cm 未満）の数で決める。はっきりしない時は '' */
 function bowlBack(x, segs) {
   const b = x.b, x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]), D = 0.3, c = { N: 0, S: 0, E: 0, W: 0 };
@@ -116,7 +116,7 @@ function shownFaces(d, sheetOff = true) {
 }
 /* 3Dに立ち上げる線：出す区画のふちの近く（60cm 以内）を通る線だけ。図の区切り・表・寸法・図枠の線は部屋から離れているので壁にしない。
  * 部屋の中に浮いている線（ふちから 15cm 以上内側。机・椅子・テーブル・棚など）も壁にしない（かつ「机と椅子は無視して良い。知りたいのは壁と床」） */
-/* 器具の線は壁にしない（壁も器具も1つのレイヤーの図面＝三井屋で、洗面台が天井まで・便器から壁が立っていた。2026-11-24）：
+/* 器具の線は壁にしない（壁も器具も1つのレイヤーの図面＝便所Aで、洗面台が天井まで・便器から壁が立っていた。2026-11-24）：
  * 両端が器具の箱（3cm 広げた）の中の線と、器具の箱から 50cm 以内の 20cm 未満の短い線（便器の鉢などの曲線） */
 export function wallSegs(segs, faces, fxBoxes = []) {
   const FXB = fxBoxes.map(b => [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])]);
@@ -180,7 +180,7 @@ export function toOld(p) {
     /* ブースが区画になっていない図面もあるので、区画のふちから 1m 以内なら出す。それより離れた物（建物の外）だけ外す */
     const near = (px, py) => FP.some(f => f.poly.some((A, i) => { const B = f.poly[(i + 1) % f.poly.length], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((px - A[0]) * dx + (py - A[1]) * dy) / L)) : 0; return Math.hypot(px - A[0] - dx * t, py - A[1] - dy * t) < 1; }));
     if (near(cx, cy)) return true;
-    /* 部屋が取れていない所の器具（壁も器具も1つのレイヤー＝三井屋で、便所の真ん中が区画になっていない）：器具の真ん中が、出す区画全部の外まわりの四角（建物の範囲・30cm 広げた）の中なら出す */
+    /* 部屋が取れていない所の器具（壁も器具も1つのレイヤー＝便所Aで、便所の真ん中が区画になっていない）：器具の真ん中が、出す区画全部の外まわりの四角（建物の範囲・30cm 広げた）の中なら出す */
     return !!FPB && cx >= FPB[0] - 0.3 && cx <= FPB[2] + 0.3 && cy >= FPB[1] - 0.3 && cy <= FPB[3] + 0.3; };
   const longSegs = (plan.segs || []).filter(s => Math.hypot(s[2] - s[0], s[3] - s[1]) >= 0.5);
   const fix = { fx: (d.fixtures || []).map((x, k) => ({ id: 'f' + k, t: shownFixType(TF, x, k), b: x.b, back: (x.src === 'rescue' && !x.edited && shownFixType(TF, x, k) === 'toilet' && bowlBack(x, plan.segs || [])) || x.back || backOf({ ...x, t: shownFixType(TF, x, k) }, longSegs, plan.segs || []) }))   /* 線の形で拾った便器は、鉢のある側から向きを決める */.filter((x, k) => !inReg[k] && x.t !== 'unknown' && x.t !== 'other' && inAnyFace(x.b)), doors: (d.doors || []).map(x => ({ c: x.c, m: x.m, r: x.r })) };

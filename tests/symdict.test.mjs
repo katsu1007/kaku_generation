@@ -242,7 +242,7 @@ test('文脈で変えるのは「類似：椅子」だけ（確定済み・他�
 const basinChairCand = (x, y) => ({ b: [x, y, x + 0.453, y + 0.519], short: 453, long: 519, arcShare: 1, closed: true, dividers: 0 });
 /* 実図面の小便器の列と同じ特徴（400×460・円弧0.38）: 形では小便器と洋式大便器が僅差。
  * 寸法は小便器の実在帯（幅330〜460・出寸法320〜420）に収まる物を使う
- * （旧 407×500 は、寸法照合で洗面器と判明した三井屋の実例に合わせていたため差し替え） */
+ * （旧 407×500 は、寸法照合で洗面器と判明した便所Aの実例に合わせていたため差し替え） */
 const urinalCand = (x, y) => ({ b: [x, y, x + 0.4, y + 0.46], short: 400, long: 460, arcShare: 0.38, closed: true, dividers: 52 });
 
 test('classifySymbol は次点と椅子の形スコアも返す（判定そのものは不変）', () => {
@@ -317,7 +317,7 @@ test('寸法特性：便器は長さ820超・幅510超では確定しない（�
 
 test('寸法特性：小便器は幅330〜460・出寸法320〜420の枠の外では確定しない', () => {
   assert.equal(sizeVetoReason('小便器', { short: 316, long: 324 }), 'urinal-size'); /* コーナー手洗器の実例 */
-  assert.equal(sizeVetoReason('小便器', { short: 407, long: 500 }), 'urinal-size'); /* 洗面器と判明した三井屋の実例 */
+  assert.equal(sizeVetoReason('小便器', { short: 407, long: 500 }), 'urinal-size'); /* 洗面器と判明した便所Aの実例 */
   assert.equal(sizeVetoReason('小便器', { short: 370, long: 420 }), null);
   assert.equal(sizeVetoReason('小便器', { short: 420, long: 460 }), null);
   const r = classifyBox([0, 0, 0.316, 0.324]);

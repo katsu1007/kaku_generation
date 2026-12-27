@@ -1,5 +1,5 @@
 /* DXF の文字つなぎ（js/textstitch.js）のテスト。実行：node --test tests/
- * 座標は m。実図面（日本モウルド）の実測：部屋名・表題欄は1文字ずつ、進み幅 0.35m で並ぶ */
+ * 座標は m。実図面（工場A）の実測：部屋名・表題欄は1文字ずつ、進み幅 0.35m で並ぶ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stitchTexts, normalizeStitchText } from '../js/textstitch.js';
@@ -20,10 +20,10 @@ test('横書き：1文字ずつの部屋名が1つの言葉になる', () => {
 
 test('横書き：空白で区切られた表題欄の名前も、空きマスを越えて1つになる', () => {
   /* 実図面の工事名称：株式会社と本社工場の間は空白のマス（アプリ経路では文字が落ちて2マス分の間隔） */
-  const pieces = [...row('日本モウルド工業株式会社', 29.34, 107.84), ...row('本社工場', 33.89, 107.84), ...row('事務所棟', 35.64, 107.84)];
+  const pieces = [...row('見本サンプル工業株式会社', 29.34, 107.84), ...row('本社工場', 33.89, 107.84), ...row('事務所棟', 35.64, 107.84)];
   const r = stitchTexts(pieces);
   assert.equal(stitched(r).length, 1);
-  assert.equal(stitched(r)[0].t, '日本モウルド工業株式会社本社工場事務所棟');
+  assert.equal(stitched(r)[0].t, '見本サンプル工業株式会社本社工場事務所棟');
   assert.equal(stitched(r)[0].from, 20);
 });
 

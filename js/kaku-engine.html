@@ -1546,7 +1546,7 @@ function rgSingleLines(){
     for(let k=0;k<N;k++){if(!keep[k]||!(L[k]>0.02))continue;for(const j of near(k)){if(j===k||!keep[j])continue;if(segD(X1[k],Y1[k],j)<=0.03||segD(X2[k],Y2[k],j)<=0.03){const a=fd(k),b=fd(j);if(a!==b)par[a]=b}}}
     const bb=new Map();for(let k=0;k<N;k++){if(!keep[k])continue;const r=fd(k);let v=bb.get(r);if(!v){v=[Infinity,Infinity,-Infinity,-Infinity];bb.set(r,v)}
       v[0]=Math.min(v[0],X1[k],X2[k]);v[1]=Math.min(v[1],Y1[k],Y2[k]);v[2]=Math.max(v[2],X1[k],X2[k]);v[3]=Math.max(v[3],Y1[k],Y2[k])}
-    /* 壁の厚み（6〜30cm）の2本線が 2m 以上続くかたまりも壁（窓・柱・扉で途切れて 6m に届かない建物の外壁。江南の別館） */
+    /* 壁の厚み（6〜30cm）の2本線が 2m 以上続くかたまりも壁（窓・柱・扉で途切れて 6m に届かない建物の外壁。教習所Aの別館） */
     const wallish=new Set();for(let k=0;k<N;k++){if(keep[k]&&L[k]>=2&&pd[k]>=0.06&&pd[k]<=0.30)wallish.add(fd(k))}
     const big=r=>{const v=bb.get(r);return Math.max(v[2]-v[0],v[3]-v[1])>=6||wallish.has(r)};
     /* ただし、大きいかたまり（建物の壁）の線と同じ直線の上に、両側とも2.5m以内のすき間で並ぶかたまりは壁の切れ端（ドアとドアの間の壁・出入口の枠）なので残す。机は壁に向かって片側だけ */

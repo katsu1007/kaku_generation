@@ -183,7 +183,7 @@ export function carryFixtureDecisions(oldReview, oldFx, oldFurnVerdicts, newFx, 
 /* ---------- 過去の判定（チェックパック）との照合 ---------- */
 
 /* 家具側の過去判定の照合キー：外形（mmに丸め）だけ。辞書のカテゴリは「判定そのもの」
- * で、辞書が育つと変わってしまう（例：三井屋 U5〜U7 は判定当時「小便器」、今は水栓の
+ * で、辞書が育つと変わってしまう（例：便所A U5〜U7 は判定当時「小便器」、今は水栓の
  * 特徴で「洗面器」と読まれる）ため、指紋（furnFingerprint）とは別に、物そのものを
  * 指すキーとして外形だけを使う。一致の安全は「両側とも一意」の条件で守る */
 export function pastFurnKey(c) {

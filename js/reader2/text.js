@@ -161,7 +161,7 @@ export function titleInfo(texts = [], boxes = []) {
         const below = right ? null : T.filter(t => ok(t) && lab.y - t.y > 0 && lab.y - t.y <= h * 0.35 && Math.abs(t.x - lab.x) <= w * 0.2).sort((p, q) => q.y - p.y)[0];
         const v = right || below; if (!v) return;
         let val = String(v.t).replace(/[\u3000\s]+/g, ' ').trim();
-        /* 工事の名前は「日本モウルド工業株式会社」「本社工場」「事務所棟」のように切れて並ぶので、同じ行の続きをつなぐ
+        /* 工事の名前は「工場Aの会社」「本社工場」「事務所棟」のように切れて並ぶので、同じ行の続きをつなぐ
            （秘密の印・見出し・前の文字の終わりから 1.2m 以上のすき間で止める。字の幅は1字 0.3m とみる） */
         if (k === 'project') {
           const row = T.filter(t => t !== lab && Math.abs(t.y - v.y) <= 0.06 && t.x > v.x).sort((p, q) => p.x - q.x);
