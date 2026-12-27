@@ -45,8 +45,9 @@ import { readWithFixtures, scanFaceOpenings, oldFaceLights, roomOpenRuns, FIX_NA
 import { planView, roomColor } from './planview.js';
 import { classifyFixtureDisplay, classifyCluster, buildChairContexts, bareClusterFlags, nonObjectFlags, titleRegionFlags, slimSymFeat, SYM_VERDICTS, SYM_DICT } from './symdict.js';
 import { detectFurniture, baseFurn } from './furndetect.js';
-import { tableSeats, labelRoles, deskQty, isArmchair, roomFurniture, officeGuess } from './tableseat.js';
+import { squareSeats, roundLamps, isPlainRound, besideTable, tableSeats, labelRoles, deskQty, isArmchair, roomFurniture, officeGuess } from './tableseat.js';
 import { detectSparseCandidates } from './sparsecand.js';
+import { shapeCopies } from './chaircopy.js';
 import { rescueFixtures, mergeFixtures } from './fixrescue.js';
 import { promoteFixtures } from './fixpromote.js';
 import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
@@ -107,7 +108,11 @@ async function pdfAsDxf(file) {
     if (N === 'cancel') return 'cancel';
     if (!N) return null;
   }
-  return new File([vectorsToDxf(v, N)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
+  /* 床の模様（木目・石目）の線は、部屋の区切りや家具と見間違えるので、読み取りには渡さず、画面に薄く出すだけにする */
+  const k = 25.4 / 72 * N / 1000; let pat = new Set(); try { pat = patternLines(v.segs, k); } catch (e) { console.warn('床の模様を見分けられませんでした', e); }
+  const out = new File([vectorsToDxf(v, N, pat)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
+  out.pdfView = { pen: penOf(v), pat: [...pat].slice(0, 20000).map(i => v.segs[i].slice(0, 4).map(x => Math.round(x * k * 1000) / 1000)) };
+  return out;
 }
 const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
 import { uid } from './store.js';
@@ -116,7 +121,8 @@ import { groupsOf, LABOR, COLORS, areaPts, linePts, placePts, placeCounts, symTe
 import { open3D, applyWin3d } from './view3d.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
-import { pdfVectors, pdfScale, dimScale, vectorsToDxf, isVectorPdf, PDF_SCALES } from './pdfvec.js';
+import { pdfVectors, pdfScale, dimScale, vectorsToDxf, isVectorPdf, penOf, PDF_SCALES } from './pdfvec.js';
+import { patternLines } from './pdfpattern.js';
 import { toPlan as sketchPlan, geomOf } from './sketch.js';
 import { jww as jwwBytes, dxf as dxfBytes } from './cad.js';
 import { icon, esc, yen, fmt, pct, toast, modal, ask, matchItem, showError, share, $, $$ } from './ui.js';
@@ -587,10 +593,31 @@ function openSymEditor(entry, onDone) {
  * 机・椅子などの家具は、線の集まりから切り出した候補（d.furn）を形の特徴で判定し、検出・類似だけを足す。
  * 結果は図面ごとに覚える） */
 const symCache = new WeakMap();
+/* 同じ絵の写しで拾った椅子（js/chaircopy.js）を一覧に足す。同じ所に出ている弱い判定（類似・座面だけの候補）は、写しの椅子に置きかえる。
+ * もう椅子と出ている所・自分の辞書で教えた物がある所には足さない */
+function addCopies(d, list, fu) {
+  const ar = b => (b[2] - b[0]) * (b[3] - b[1]), cut = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  fu.forEach((x, j) => { if (!x || !x.b || !x.copy) return;
+    const near = list.filter(s => s.furn && s.b && cut(s.b, x.b) > 0), same = s => { const c = cut(s.b, x.b); return c > 0.5 * (ar(s.b) + ar(x.b) - c) || c > 0.9 * ar(s.b); };
+    if (near.some(s => same(s) && (s.mine || (s.verdict === 'hit' && s.category === '椅子' && ar(s.b) > 0.5 * ar(x.b))))) return;
+    const out = new Set(near.filter(same)); for (let i = list.length - 1; i >= 0; i--) if (out.has(list[i])) list.splice(i, 1);
+    const t = { verdict: 'hit', category: '椅子', context: 'copy' }, why = nonPlanAt(d, (x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2); if (why) { t.verdict = 'near'; t.gate = `平面ではない図のため形の判定を保留（${why}）`; }
+    list.push({ k: 10000 + j, b: x.b, t: null, furn: true, rawVerdict: 'hit', score: 0.95, short: x.short, long: x.long, ...t, learnFeat: slimSymFeat(x) }); });
+}
+/* 図面の線から、拾えた椅子と同じ絵を探して家具の候補の後ろに足す。足した数を返す */
+export function findChairCopies(d) {
+  const fu = (d.furn || []).filter(x => !x || !x.copy), S = symList({ ...d, furn: fu }).filter(s => s.furn && s.category === '椅子' && s.verdict === 'hit' && fu[s.k - 10000]);
+  const C = shapeCopies((d.plan && d.plan.segs) || [], S.map(s => ({ b: s.b, n: fu[s.k - 10000].n, j: s.k - 10000 })), S.map(s => s.b));
+  /* ただの丸は、同じ大きさの丸（給湯器・柱）がほかにもあるので、テーブルのすぐそばにある時だけ椅子にする */
+  for (let i = C.length - 1; i >= 0; i--) if (isPlainRound(fu[C[i].seed]) && !besideTable(C[i].b, fu)) C.splice(i, 1);
+  if (C.length || fu.length !== (d.furn || []).length) d.furn = [...fu, ...C.map(c => { const { fxdup, split, door, sub, ...q } = fu[c.seed]; return { ...q, b: c.b, copy: true }; })];
+  return C.length;
+}
 /* 根拠ボード（js/board.js・js/docs.js）からも同じ判定を読むため export する（中身は変えない） */
 export function symList(d) {
   const fx = (d && d.fixtures) || [];
-  const fu = (d && d.furn) || [];
+  /* 写しで拾った椅子（copy。いつも一番後ろ）は、今までの判定にまざらないように分けておき、最後に足す（addCopies） */
+  const fuAll = (d && d.furn) || [], fu = fuAll.some(x => x && x.copy) ? fuAll.filter(x => !(x && x.copy)) : fuAll;
   if (!fx.length && !fu.length) return [];
   /* 椅子の文脈判定はゾーン・区画・文字も根拠にするので、それらが変わったら判定し直す */
   const zsig = (d.zones || []).map(z => `${z.id || ''}|${z.name || ''}|${(z.faces || []).length}`).join(';');
@@ -603,7 +630,7 @@ export function symList(d) {
   /* 抽出強化ステップ1・層Aの材料（reader2 の frame 解析）。無い図面では層Aは効かない */
   const analysis = (d && d.analysis) || null;
   const c = symCache.get(d), fsig = fx.map(x => x ? `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}` : '').join(',');
-  if (c && c.from === fx && c.fsig === fsig && c.fu === fu && c.ver === symVer && c.zsig === zsig && c.faces === faces && c.src2 === src2 && c.ss === ss && c.plan === plan && c.ana === analysis && c.rv === (d.review || null)) return c.list;
+  if (c && c.from === fx && c.fsig === fsig && c.fu === fuAll && c.ver === symVer && c.zsig === zsig && c.faces === faces && c.src2 === src2 && c.ss === ss && c.plan === plan && c.ana === analysis && c.rv === (d.review || null)) return c.list;
   const mine = userSyms();
   /* 器具の形の特徴：読み込み時に付け足した物（x.sf）を使う。無い図面（この機能より
    * 前に保存した案件）は plan の線からその場で取り出す。器具のレイヤーがグループから
@@ -646,7 +673,7 @@ export function symList(d) {
   /* 素の四角ガード・物でない物の除外（むぎの sw.52。実測の根拠は js/symdict.js の bareClusterFlags・nonObjectFlags） */
   const bareFlags = bareClusterFlags(fu, (src2 && src2.texts) || []);
   const poolBoxes = [...fx.map(x => x && x.b), ...fu.map(x => x && x.b)].filter(Boolean);
-  const exclFlags = nonObjectFlags(fu, (src2 && src2.texts) || [], poolBoxes);
+  const lamp = roundLamps(fu, (plan && plan.segs) || []), exclFlags = nonObjectFlags(fu, (src2 && src2.texts) || [], poolBoxes).map((v, j) => v || lamp[j]);   // 丸い天井の照明は家具ではない
   /* 器具と重なるかたまり（fxdup）は、ここでは判定しない（下で、重なる器具が「器具ではない」の時だけ出す。今までの候補の文脈は変えない） */
   const baseFu = fu.map((x, j) => (x && x.b && !x.fxdup && !x.sub) ? classifyCluster(x, mine, null, scale, bareFlags[j]) : null);
   let ctxs = [];
@@ -665,7 +692,7 @@ export function symList(d) {
    * 「類似（要確認）」に落とす。照明の丸＋十字が小便器の寸法に入るなど、形だけでは分けられないため。自分の辞書で教えた物は落とさない */
   list.forEach(s => { if (!s.b || s.mine || s.verdict !== 'hit') return; const why = nonPlanAt(d, (s.b[0] + s.b[2]) / 2, (s.b[1] + s.b[3]) / 2);
     if (why) { s.verdict = 'near'; s.gate = `平面ではない図のため形の判定を保留（${why}）`; } });
-  symCache.set(d, { from: fx, fsig, fu, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, rv: d.review || null, list });
+  symCache.set(d, { from: fx, fsig, fu: fuAll, ver: symVer, zsig, faces, src2, ss, plan, ana: analysis, rv: d.review || null, list });
   /* 器具と重なるかたまり（js/furndetect.js の fxdup）：重なる器具が全部「器具ではない」（種類の直し・人の却下）の時だけ、家具として出す
      （椅子を便器・洗面台と拾っていた所。工場の図面の長机のまわりの椅子など）。種類の直しはこの一覧の器具側だけを使うので、
      先にここまでの一覧を覚えてから呼ぶ（同じ配列に足すので、種類の直しの覚えもそのまま使える） */
@@ -698,10 +725,13 @@ export function symList(d) {
       return fx.some((f, k) => f && f.b && !dead(k) && cx >= Math.min(f.b[0], f.b[2]) - 0.06 && cx <= Math.max(f.b[0], f.b[2]) + 0.06 && cy >= Math.min(f.b[1], f.b[3]) - 0.06 && cy <= Math.max(f.b[1], f.b[3]) + 0.06); };
     const boxGap = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3]));
     const labels = labelRoles(fu, (src2 && src2.texts) || []);
-    const roles = tableSeats(fu.map((x, j) => (x && x.b && !x.door && !x.sparse && !labels[j] && !(x.fxdup && inFx(x.b))) ? x : null), wet);
+    const roles = tableSeats(fu.map((x, j) => (x && x.b && !x.door && !x.sparse && !labels[j] && !lamp[j] && !(x.fxdup && inFx(x.b))) ? x : null), wet);
     labels.forEach((l, j) => { if (l && !fu[j].sub && !fu[j].fxdup) roles[j] = l; });
     /* 1人がけの椅子（机の無いラウンジ）：役が付かず、水まわりの器具から 1m 以上離れている物 */
     fu.forEach((x, j) => { if (!roles[j] && !labels[j] && x && !x.sub && !x.fxdup && !x.sparse && isArmchair(x) && !wet.some(w => boxGap(x.b, w) <= 1.0)) roles[j] = 'chair'; });
+    /* 四角いだけの椅子：テーブルに向いて2つ以上並んでいる物（js/tableseat.js の squareSeats） */
+    { const SQ = squareSeats(fu.map((x, j) => (x && !x.sparse && !labels[j] && !(x.fxdup && inFx(x.b))) ? x : null), (plan && plan.segs) || [], wet);
+      SQ.seats.forEach(j => { roles[j] = 'chair'; }); SQ.tops.forEach(j => { roles[j] = 'desk'; }); }
     if (roles.some(Boolean)) {
       const byK = new Map(list.filter(s => s.furn).map(s => [s.k - 10000, s]));
       const drop = new Set();
@@ -726,6 +756,7 @@ export function symList(d) {
     const tx = (src2 && src2.texts) || [];
     if (tx.length) list.forEach(s => { if (s.furn && s.category === '机・デスク' && fu[s.k - 10000]) { const q = deskQty(fu[s.k - 10000], tx); if (q > 1) s.qty = q; else delete s.qty; } });
   } catch (e) { console.warn('机と椅子の見分けに失敗', e); }
+  if (fuAll !== fu) addCopies(d, list, fuAll);
   /* 図面の字の名前（js/textlabel.js）：箱の中・すぐ横に「自販機」「証明写真」「パンフレットスタンド」などと書いてある物は、形の判定より字を優先する。
    * 形の辞書に合わず一覧に出ていなかった家具のかたまり（大きさの違う自販機・証明写真の機械）も、字があれば出す（かつ・2026-12-11） */
   try { const tx = (src2 && src2.texts) || [];
@@ -2819,7 +2850,9 @@ function stepRooms(ctx) {
           /* 第2弾（2026-12-07）：エアコン・モニターは近くの文字が根拠のため res.texts を渡す */
           const sp = detectSparseCandidates({ segs: res.plan.segs || [], dsegs: res.plan.dsegs || [], fixtures: allFixtures, furn: p.drawing.furn || [], scale: scS, texts: res.texts || [] });
           if (sp.length) p.drawing.furn = [...(p.drawing.furn || []), ...sp];
-        } catch (e2) { console.warn('疎な記号の候補化に失敗', e2); } }
+        } catch (e2) { console.warn('疎な記号の候補化に失敗', e2); }
+        /* 隣やテーブルとくっついて拾えなかった椅子を、拾えた椅子と同じ絵で探す（js/chaircopy.js・2026-12-27） */
+        try { findChairCopies(p.drawing); } catch (e2) { console.warn('同じ形の椅子の探し直しに失敗', e2); } }
         /* 確認の流れの引き継ぎ（決め2=A）：器具の判断だけを、指紋（外形＋元の種類＋
          * 出どころ）の完全一致で移す。同じ指紋が複数ある物は移さない。区画の判断は
          * 移さない（リセット）。昇格済みの補足区画は、外形が一致する新しい補足を

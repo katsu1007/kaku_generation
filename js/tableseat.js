@@ -63,6 +63,49 @@ export function tableSeats(clusters, wetBoxes = []) {
   return out;
 }
 
+/* 四角いだけの椅子（四角＋背もたれの線1本。喫茶店・食堂の図に多い）。四角だけでは物入れ・柱と区別が付かないので、置かれ方で決める：
+ *   33〜60cm のほぼ正方形で、1つの辺のそば（奥行の 30% まで）に、その辺と平行な線（背もたれ）が1本ある
+ *   背もたれと反対の側に、テーブル（四角い天板か、60cm〜1.8m の丸）が 30cm 以内である
+ *   同じテーブルに、同じ大きさの物が2つ以上向いている
+ * segs は図面の線（m）。戻り値：{ seats:[番号], tops:[番号] } */
+export function squareSeats(clusters, segs = [], wetBoxes = []) {
+  const C = clusters || [], seats = [], tops = [], out = { seats: [], tops: [] };
+  C.forEach((x, j) => { if (!x || !x.b || x.door || x.sub) return;
+    if ((x.arcShare || 0) <= 0.3 && x.n >= 4 && x.n <= 12 && x.short >= 330 && x.long <= 600 && x.long <= x.short * 1.3 && x.rim >= 0.9) seats.push({ j, x, P: polyOf(x) });
+    else if (isTableTop(x)) tops.push({ j, x, P: polyOf(x) });
+    else if ((x.arcShare || 0) >= 0.85 && x.n >= 12 && x.short >= 600 && x.long <= 1800 && x.long <= x.short * 1.05) tops.push({ j, x, c: [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2, x.long / 2000] }); });
+  if (seats.length < 2 || !tops.length) return out;
+  const near = tops.filter(t => !wetBoxes.some(w => w && boxD(t.x.b, w) <= 0.6)), G = new Map();
+  for (const s of seats) { const b = s.x.b, P = s.P;
+    const L = segs.filter(q => q && Math.min(q[0], q[2]) >= b[0] - 0.01 && Math.max(q[0], q[2]) <= b[2] + 0.01 && Math.min(q[1], q[3]) >= b[1] - 0.01 && Math.max(q[1], q[3]) <= b[3] + 0.01);
+    let back = null;
+    for (let i = 0; i < 4 && !back; i++) { const p = P[i], r = P[(i + 1) % 4], u = P[(i + 2) % 4], W = Math.hypot(r[0] - p[0], r[1] - p[1]), D = Math.hypot(u[0] - r[0], u[1] - r[1]), ux = (r[0] - p[0]) / W, uy = (r[1] - p[1]) / W, nx = (u[0] - r[0]) / D, ny = (u[1] - r[1]) / D;
+      const h = (x, y) => (x - p[0]) * nx + (y - p[1]) * ny;                                                     // その辺からの奥行
+      if (L.some(q => { const a = h(q[0], q[1]), c = h(q[2], q[3]); return Math.abs(a - c) < 0.01 && a > 0.02 && a < D * 0.3 && Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uy) > W * 0.85; })) back = { nx, ny, D }; }
+    if (!back) continue;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, fx = cx + back.nx * back.D / 2, fy = cy + back.ny * back.D / 2;   // 座る側の辺の真ん中
+    const t = near.map(t => ({ t, d: t.c ? Math.max(0, Math.hypot(fx - t.c[0], fy - t.c[1]) - t.c[2]) : polyD(fx, fy, t.P), f: t.c ? (t.c[0] - cx) * back.nx + (t.c[1] - cy) * back.ny : 1, g: polyD(fx + back.nx * 0.3, fy + back.ny * 0.3, t.P || [[t.x.b[0], t.x.b[1]], [t.x.b[2], t.x.b[1]], [t.x.b[2], t.x.b[3]], [t.x.b[0], t.x.b[3]]]) })).filter(o => o.d <= 0.3 && o.f > 0 && o.g <= 0.05).sort((m, n) => m.d - n.d)[0];
+    if (t) { const k = t.t.j; if (!G.has(k)) G.set(k, []); G.get(k).push(s); } }
+  for (const [k, v] of G) { const ok = v.filter(s => v.some(o => o !== s && Math.abs(o.x.short - s.x.short) <= 20 && Math.abs(o.x.long - s.x.long) <= 20)); if (ok.length < 2) continue; out.tops.push(k); ok.forEach(s => out.seats.push(s.j)); }
+  return out;
+}
+
+/* ただの丸（外の丸だけでできた形）。丸椅子のことも、天井の照明・給湯器・柱のこともある */
+export const isPlainRound = x => !!(x && x.b && (x.arcShare || 0) >= 0.95 && x.n >= 12 && x.n <= 80 && x.long <= x.short * 1.03 && (x.fill == null || (x.fill >= 0.75 && x.fill <= 0.8)));   // 丸の周り ÷ 外の四角の周り = π÷4 = 0.785
+/* 丸い天井の照明：ただの丸の真ん中に、小さい丸（外の丸の 4〜35%）がある物。丸椅子と同じ大きさなので、椅子と見間違えていた（2026-12-27） */
+export function roundLamps(clusters, segs = []) {
+  return (clusters || []).map(x => { if (!isPlainRound(x) || x.short < 280 || x.long > 1000) return false;
+    const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2, R = x.long / 2000; let L = 0, r0 = Infinity, r1 = 0;
+    for (const q of segs) { if (!q) continue; const a = Math.hypot(q[0] - cx, q[1] - cy), b = Math.hypot(q[2] - cx, q[3] - cy); if (Math.max(a, b) > R * 0.9) continue;
+      L += Math.hypot(q[2] - q[0], q[3] - q[1]); r0 = Math.min(r0, a, b); r1 = Math.max(r1, a, b); }
+    return r1 > R * 0.04 && r1 < R * 0.35 && r0 > r1 * 0.85 && L > 2 * Math.PI * r1 * 0.85; });
+}
+/* 椅子の四角 b が、テーブル（四角い天板・丸テーブル）のすぐそば（30cm 以内）で、上には乗っていない */
+export function besideTable(b, clusters) {
+  const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  return (clusters || []).some(x => x && x.b && (isTableTop(x) || ((x.arcShare || 0) >= 0.85 && x.short >= 600 && x.long <= 1800 && x.long <= x.short * 1.05)) && boxD(x.b, b) <= 0.3 && !(c[0] > x.b[0] && c[0] < x.b[2] && c[1] > x.b[1] && c[1] < x.b[3]));
+}
+
 /* 文字で決まる家具：外の四角の中に「4L」（○人用ロッカー）・ロッカーの文字がある物はロッカー（更衣室の 4L の列を机・ベッドと見ていた） */
 const LOCKER_RE = /^\d+\s*L$|ロッカー|LOCKER/i;
 /* 高さの書き込み（H1100・H=1800）がある細長い物は、低い間仕切り・棚（机に見間違えていた）。家具の一覧から外す（'drop'） */

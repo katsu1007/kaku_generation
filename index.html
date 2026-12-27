@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>/* iPhone・iPad：小さい字の選ぶ欄をさわると、画面全体が勝手に拡大されて左右が切れたまま戻らない。図面の拡大は自前なので、画面全体の拡大だけ止める */
+if(/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1))document.querySelector('meta[name=viewport]').content+=",maximum-scale=1"</script>
 <meta name="theme-color" content="#0f2033">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">

@@ -111,7 +111,10 @@ export function planView(box, plan, opt = {}) {
       ${opt.bg ? `<image class="pv-bg" href="${opt.bg.src}" x="0" y="0" width="${opt.bg.w * opt.bg.s}" height="${opt.bg.h * opt.bg.s}" preserveAspectRatio="none" opacity=".35" pointer-events="none" ${bgOn() ? '' : 'display="none"'}/>` : ''}
       <g class="faces"></g>
       <path d="${pathOf(plan.dsegs || [])}" fill="none" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/>
-      <path d="${pathOf(plan.segs)}" fill="none" stroke="var(--text)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity=".85"/>
+      ${plan.pen && plan.pen.length === plan.segs.length
+    /* PDF の図面：床の模様・薄い線・細い線は薄く、太い線は太く（全部同じ濃さだと、壁が模様に埋もれて見えない・2026-12-27） */
+    ? [[plan.patSegs || [], .6, .22], [plan.segs.filter((s, i) => plan.pen[i] === '0'), .7, .5], [plan.segs.filter((s, i) => plan.pen[i] === '1'), 1, .85], [plan.segs.filter((s, i) => plan.pen[i] === '2'), 1.6, 1]].map(q => q[0].length ? `<path d="${pathOf(q[0])}" fill="none" stroke="var(--text)" stroke-width="${q[1]}" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity="${q[2]}"/>` : '').join('')
+    : `<path d="${pathOf(plan.segs)}" fill="none" stroke="var(--text)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity=".85"/>`}
       ${(plan.gsegs || []).length ? `<path class="pv-grid" d="${pathOf(plan.gsegs)}" fill="none" stroke="#e5534b" stroke-width="${lw}" stroke-dasharray="${lw * 14} ${lw * 3} ${lw * 2} ${lw * 3}" opacity=".75" pointer-events="none" ${gridOn() ? '' : 'display="none"'}/>` : ''}
       ${opt.fixG ? `<path d="${opt.fixG}" transform="scale(0.001,0.001)" fill="none" stroke="var(--text)" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".8" pointer-events="none"/>` : ''}
       ${opt.fixGd ? `<path d="${opt.fixGd}" transform="scale(0.001,0.001)" fill="none" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 3" pointer-events="none"/>` : ''}
