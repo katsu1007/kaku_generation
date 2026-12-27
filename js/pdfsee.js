@@ -83,10 +83,10 @@ export function arcSeen(c, see) { let n = 0; const K = 12; for (let k = 0; k <= 
 export function visibleLines() {
   const C = 20, S = [], A = [], G = new Map();
   const cells = (s, f) => { const n = Math.max(1, Math.ceil(Math.hypot(s[2] - s[0], s[3] - s[1]) / (C / 3))); let last = null; for (let k = 0; k <= n; k++) { const h = Math.floor((s[0] + (s[2] - s[0]) * k / n) / C) * 100003 + Math.floor((s[1] + (s[3] - s[1]) * k / n) / C); if (h !== last) f(h); last = h; } };
-  const put = (s, ly, dash) => { const i = S.length; S.push([s[0], s[1], s[2], s[3], ly, dash]); cells(s, h => { let a = G.get(h); if (!a) G.set(h, a = []); if (a[a.length - 1] !== i) a.push(i); }); };
+  const put = (s, ly, dash, pid = null, k = 0) => { const i = S.length; S.push([s[0], s[1], s[2], s[3], ly, dash, pid, k]); cells(s, h => { let a = G.get(h); if (!a) G.set(h, a = []); if (a[a.length - 1] !== i) a.push(i); }); };
   return {
     add(segs, arcs, ly, dash, clips) {
-      for (const s of segs) for (const q of (clips && clips.length ? clipTo(s, clips) : [s])) put(q, ly, dash);
+      for (const s of segs) for (const q of (clips && clips.length ? clipTo(s, clips) : [s])) put(q, ly, dash, q === s ? s[4] : null, s[5]);   // s[4]・s[5]＝道の番号と、その中の順番（js/pdfshape.js）。切れた線は形から外す
       for (const c of arcs) { const v = clips && clips.length ? arcSeen(c, (x, y) => clips.every(P => inShape(P, x, y) !== false)) : 'all';
         if (v === 'all') A.push({ ...c, ly, dash }); else if (v === 'part') arcLines(c).forEach(s => clipTo(s, clips).forEach(q => put(q, ly, dash))); } },
     cover(P) {
