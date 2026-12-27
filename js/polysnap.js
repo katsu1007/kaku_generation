@@ -5,8 +5,11 @@
  * （同じ向き・10cm 以内・辺の長さの半分以上重なる）に吸い付けてから、角を作り直す。
  * 図面の向き（傾いた図面）は、長い線の向きの多い方から決める（dominantAngle）。
  * 間引きで落ちた角（斜めの辺）は、縦横の2本のうち図面の線に乗る方に戻す。
- * 次の時は元の形のまま：戻せない斜めの辺がある（斜めの壁・曲がった壁）、直した形の広さが元から 6% 以上ずれる、
- * 辺が交差する、点が4つ未満 */
+ * 戻せない斜めの辺（斜めの壁・曲がった壁）は、その辺だけ残して、ほかの辺を直す（2026-12-27。前は、斜めが1本でもあると全部やめていた）。
+ * strict：区画をまとめる段の途中で使う時の決まり（斜めが1本でもあればやめる・マスの広さを見ない）。途中の形が変わると、後の段のまとまり方まで変わる
+ * （事務所が2つに割れた）ので、上の2つは最後の仕上げ（strict なし）でだけ使う。
+ * 次の時は元の形のまま：直した形の広さが、元の形からも、マスで数えた広さ（ref＝区画の area）からも 6% 以上ずれる、辺が交差する、点が4つ未満。
+ * マスのふちをなぞった形は、壁の線から半マスずつ内側なので、小さい部屋（便所のブースなど）では形の広さが 8〜10% 小さい。マスで数えた広さの方が正しい（2026-12-27） */
 
 const rot = (p, c, s) => [p[0] * c + p[1] * s, -p[0] * s + p[1] * c];
 const unrot = (p, c, s) => [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
@@ -31,16 +34,22 @@ export function dominantAngle(segs) {
 
 /* 線の索引（回した座標で、縦・横の線だけ。1m のマス） */
 export function lineIndex(segs, ang) {
-  const c = Math.cos(ang), s = Math.sin(ang), H = [], V = [], gH = new Map(), gV = new Map();
+  const c = Math.cos(ang), s = Math.sin(ang), H = [], V = [], gH = new Map(), gV = new Map(), S = new Map();
   for (const q of segs || []) { if (!q) continue; const a = rot([q[0], q[1]], c, s), b = rot([q[2], q[3]], c, s), dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 0.1) continue;
     if (Math.abs(dy) <= L * 0.035) { const it = { c: (a[1] + b[1]) / 2, lo: Math.min(a[0], b[0]), hi: Math.max(a[0], b[0]) }; const k = Math.floor(it.c); H.push(it); if (!gH.has(k)) gH.set(k, []); gH.get(k).push(it); }
-    else if (Math.abs(dx) <= L * 0.035) { const it = { c: (a[0] + b[0]) / 2, lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]) }; const k = Math.floor(it.c); V.push(it); if (!gV.has(k)) gV.set(k, []); gV.get(k).push(it); } }
+    else if (Math.abs(dx) <= L * 0.035) { const it = { c: (a[0] + b[0]) / 2, lo: Math.min(a[1], b[1]), hi: Math.max(a[1], b[1]) }; const k = Math.floor(it.c); V.push(it); if (!gV.has(k)) gV.set(k, []); gV.get(k).push(it); }
+    else for (let i = 0, m = Math.max(1, Math.ceil(L / 0.5)), seen = new Set(); i <= m; i++) { const k = Math.floor(a[0] + dx * i / m) * 100003 + Math.floor(a[1] + dy * i / m); if (seen.has(k)) continue; seen.add(k); if (!S.has(k)) S.set(k, []); S.get(k).push([a[0], a[1], dx / L, dy / L, L]); } }
   const near = (g, v) => [...(g.get(Math.floor(v) - 1) || []), ...(g.get(Math.floor(v)) || []), ...(g.get(Math.floor(v) + 1) || [])];
-  return { c, s, nearH: v => near(gH, v), nearV: v => near(gV, v) };
+  /* 斜めの辺が、図面の斜めの線（斜めの壁・曲がった壁）に乗っているか：辺の 1/5・1/2・4/5 の所のうち2か所以上で、8cm 以内に同じ向きの線がある */
+  const slanted = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; let n = 0;
+    for (const q of [0.2, 0.5, 0.8]) { const x = a[0] + (b[0] - a[0]) * q, y = a[1] + (b[1] - a[1]) * q; let hit = false;
+      for (let i = -1; i <= 1 && !hit; i++) for (let j = -1; j <= 1 && !hit; j++) for (const t of S.get((Math.floor(x) + i) * 100003 + Math.floor(y) + j) || []) { if (Math.abs(t[2] * ux + t[3] * uy) < 0.96) continue; const u = (x - t[0]) * t[2] + (y - t[1]) * t[3]; if (u > -0.05 && u < t[4] + 0.05 && Math.abs((x - t[0]) * t[3] - (y - t[1]) * t[2]) <= 0.08) { hit = true; break; } }
+      if (hit) n++; } return n >= 2; };
+  return { c, s, nearH: v => near(gH, v), nearV: v => near(gV, v), slanted };
 }
 
 /* 1つの形を直す。ix は lineIndex の結果。tol：吸い付ける距離（m） */
-export function snapPoly(P, ix, { tol = 0.1, maxDiff = 0.06, why } = {}) {
+export function snapPoly(P, ix, { tol = 0.1, maxDiff = 0.06, why, ref = 0, strict = false } = {}) {
   const no = r => { if (why) why.push(r); return P; };
   if (!P || P.length < 4) return P;
   const { c, s } = ix;
@@ -56,53 +65,62 @@ export function snapPoly(P, ix, { tol = 0.1, maxDiff = 0.06, why } = {}) {
      どちらも乗らない時は、25cm 未満の短い物だけ前の辺の向きから決める。それ以外の斜めの辺（本当の斜めの壁）は残す */
   const E2 = [];
   for (let k = 0; k < E.length; k++) { const e = E[k]; if (e.o !== 'D') { E2.push(e); continue; }
-    const [a, b] = [e.a, e.b];
+    const [a, b] = [e.a, e.b]; if (!strict && ix.slanted && ix.slanted(a, b)) { E2.push(e); continue; }
     const c1 = [b[0], a[1]], c2 = [a[0], b[1]];
     const s1 = sup('H', a[1], Math.min(a[0], b[0]), Math.max(a[0], b[0])) && sup('V', b[0], Math.min(a[1], b[1]), Math.max(a[1], b[1]));
     const s2 = sup('V', a[0], Math.min(a[1], b[1]), Math.max(a[1], b[1])) && sup('H', b[1], Math.min(a[0], b[0]), Math.max(a[0], b[0]));
     let c = s1 && !s2 ? c1 : s2 && !s1 ? c2 : null;
     if (!c && e.L < 0.25) { const pv = E2.length ? E2[E2.length - 1].o : 'H'; c = pv === 'V' ? c2 : c1; }
     if (!c && s1 && s2) c = c1;
+    /* 短い方が 30cm までで、長い方だけが図面の線に乗る角（入口の枠・線の切れ目の所で落ちた角） */
+    if (!c && !strict) { const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]); if (Math.min(w, h) <= 0.3) { const [p1, p2] = w >= h ? [sup('H', a[1], Math.min(a[0], b[0]), Math.max(a[0], b[0])), sup('H', b[1], Math.min(a[0], b[0]), Math.max(a[0], b[0]))] : [sup('V', b[0], Math.min(a[1], b[1]), Math.max(a[1], b[1])), sup('V', a[0], Math.min(a[1], b[1]), Math.max(a[1], b[1]))]; if (p1 !== p2) c = p1 ? c1 : c2; } }
     if (!c) { E2.push(e); continue; }
     for (const [p, q] of [[a, c], [c, b]]) { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy); if (L > 1e-9) E2.push({ a: p, b: q, L, o: Math.abs(dy) < Math.abs(dx) ? 'H' : 'V' }); } }
-  if (E2.some(e => e.o === 'D')) return no('diag ' + E2.filter(e => e.o === 'D').map(e => e.L.toFixed(2)).join(','));
+  if (strict ? E2.some(e => e.o === 'D') : E2.every(e => e.o === 'D')) return no('diag');
   E.length = 0; E.push(...E2);
   /* 同じ向きが続く辺を1本にまとめる（長さで重み付けした位置）。間の短い段（12cm 未満）もまとめる */
   const runs = [];
   for (const e of E) {
+    if (e.o === 'D') { runs.push({ o: 'D', w: e.L, a: e.a, b: e.b }); continue; }
     const pos = e.o === 'H' ? (e.a[1] + e.b[1]) / 2 : (e.a[0] + e.b[0]) / 2;
     const lo = e.o === 'H' ? Math.min(e.a[0], e.b[0]) : Math.min(e.a[1], e.b[1]), hi = e.o === 'H' ? Math.max(e.a[0], e.b[0]) : Math.max(e.a[1], e.b[1]);
+    const j = e.o === 'H' ? 1 : 0, p0 = Math.min(e.a[j], e.b[j]), p1 = Math.max(e.a[j], e.b[j]);
     const last = runs[runs.length - 1];
-    if (last && last.o === e.o) { last.w += e.L; last.sum += pos * e.L; last.lo = Math.min(last.lo, lo); last.hi = Math.max(last.hi, hi); }
-    else runs.push({ o: e.o, w: e.L, sum: pos * e.L, lo, hi });
+    if (last && last.o === e.o) { last.w += e.L; last.sum += pos * e.L; last.lo = Math.min(last.lo, lo); last.hi = Math.max(last.hi, hi); last.p0 = Math.min(last.p0, p0); last.p1 = Math.max(last.p1, p1); }
+    else runs.push({ o: e.o, w: e.L, sum: pos * e.L, lo, hi, p0, p1 });
+    runs[runs.length - 1].b = e.b;
   }
-  if (runs.length > 1 && runs[0].o === runs[runs.length - 1].o) { const f = runs.pop(); runs[0].w += f.w; runs[0].sum += f.sum; runs[0].lo = Math.min(runs[0].lo, f.lo); runs[0].hi = Math.max(runs[0].hi, f.hi); }
-  runs.forEach(r => { r.pos = r.sum / r.w; });
+  if (runs.length > 1 && runs[0].o !== 'D' && runs[0].o === runs[runs.length - 1].o) { const f = runs.pop(); runs[0].w += f.w; runs[0].sum += f.sum; runs[0].lo = Math.min(runs[0].lo, f.lo); runs[0].hi = Math.max(runs[0].hi, f.hi); runs[0].p0 = Math.min(runs[0].p0, f.p0); runs[0].p1 = Math.max(runs[0].p1, f.p1); }
+  runs.forEach(r => { if (r.o !== 'D') r.pos = r.sum / r.w; });
   /* 短い段（前後が同じ向きで、間の辺が 12cm 未満）を消して前後をまとめる。4cm 以上の幅で 30cm 以上深い切れ込み（建具の枠のすき間など）は残す */
   let changed = true;
   while (changed && runs.length > 4) { changed = false;
     for (let i = 0; i < runs.length; i++) { const r = runs[i], p = runs[(i - 1 + runs.length) % runs.length], q = runs[(i + 1) % runs.length];
-      if (r.w < 0.12 && p.o === q.o && p !== q && Math.abs(p.pos - q.pos) < 0.12 && (r.w < 0.04 || Math.min(p.w, q.w) < 0.3)) {
-        const m = { o: p.o, w: p.w + q.w, pos: (p.pos * p.w + q.pos * q.w) / (p.w + q.w), lo: Math.min(p.lo, q.lo), hi: Math.max(p.hi, q.hi) };
+      if (r.o !== 'D' && p.o !== 'D' && r.w < 0.12 && p.o === q.o && p !== q && Math.abs(p.pos - q.pos) < 0.12 && (r.w < 0.04 || Math.min(p.w, q.w) < 0.3)) {
+        const m = { o: p.o, b: q.b, w: p.w + q.w, pos: (p.pos * p.w + q.pos * q.w) / (p.w + q.w), lo: Math.min(p.lo, q.lo), hi: Math.max(p.hi, q.hi), p0: Math.min(p.p0, q.p0), p1: Math.max(p.p1, q.p1) };
         const ip = (i - 1 + runs.length) % runs.length, iq = (i + 1) % runs.length;
         const keep = runs.filter((_, k) => k !== ip && k !== i && k !== iq); keep.splice(Math.min(ip, iq === 0 ? ip : ip), 0, m);
         runs.length = 0; runs.push(...keep); changed = true; break; } } }
   /* 縦横が交互になっていない所（同じ向きが続く）は直せないので元のまま */
-  for (let i = 0; i < runs.length; i++) if (runs[i].o === runs[(i + 1) % runs.length].o) return no('alt');
+  for (let i = 0; i < runs.length; i++) if (runs[i].o !== 'D' && runs[i].o === runs[(i + 1) % runs.length].o) return no('alt');
   if (runs.length < 4) return no('few');
   /* 近くの壁の線に吸い付ける：同じ向き・tol 以内・辺の長さの半分以上重なる線のうち、いちばん近い物 */
-  for (const r of runs) {
+  for (const r of runs) { if (r.o === 'D') continue;
     const cand = r.o === 'H' ? ix.nearH(r.pos) : ix.nearV(r.pos), span = r.hi - r.lo;
     let best = null, bd = tol;
     for (const L of cand) { const d = Math.abs(L.c - r.pos); if (d > bd) continue; const ov = Math.min(L.hi, r.hi) - Math.max(L.lo, r.lo); if (ov < span * 0.5) continue; best = L; bd = d; }
+    /* 少し傾いた辺（片方の端だけ 8cm 以上内側に落ちた辺）は、真ん中ではなく、ずれの幅のどちらかの端から見て近い線 */
+    if (!best && !strict && r.p1 - r.p0 >= 0.08) { bd = tol; for (const L of r.o === 'H' ? [...ix.nearH(r.p0), ...ix.nearH(r.p1)] : [...ix.nearV(r.p0), ...ix.nearV(r.p1)]) { const d = L.c < r.p0 ? r.p0 - L.c : L.c > r.p1 ? L.c - r.p1 : 1; if (d > bd || Math.min(L.hi, r.hi) - Math.max(L.lo, r.lo) < span * 0.5) continue; best = L; bd = d; } }
     if (best) r.pos = best.c;
   }
   /* 角を作り直す（縦と横の交わり） */
   const Q = [];
   for (let i = 0; i < runs.length; i++) { const a = runs[i], b = runs[(i + 1) % runs.length];
-    Q.push(a.o === 'H' ? [b.pos, a.pos] : [a.pos, b.pos]); }
+    if (a.o !== 'D' && b.o !== 'D') { Q.push(a.o === 'H' ? [b.pos, a.pos] : [a.pos, b.pos]); continue; }
+    /* 斜めの辺との角：つながっていた点を、縦・横の辺の上へ動かす */
+    const p = a.o === 'D' ? a.b : b.a, r = a.o === 'D' ? b : a; Q.push(r.o === 'H' ? [p[0], r.pos] : r.o === 'V' ? [r.pos, p[1]] : p); }
   const A0 = area(R), A1 = area(Q);
-  if (!(A1 > 0) || Math.abs(A1 - A0) > A0 * maxDiff) return no('area ' + (A1 / A0).toFixed(3));
+  if (!(A1 > 0) || (Math.abs(A1 - A0) > A0 * maxDiff && !(!strict && ref > 0 && Math.abs(A1 - ref) <= ref * maxDiff && Math.abs(A1 - ref) < Math.abs(A0 - ref)))) return no('area ' + (A1 / A0).toFixed(3));
   if (selfX(Q)) return no('cross');
   return Q.map(p => unrot(p, c, s)).map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
 }
@@ -113,7 +131,7 @@ export function snapFaces(faces, segs, opt = {}) {
   let n = 0;
   const out = (faces || []).map(f => {
     if (!f || !f.poly || f.poly.length < 4 || f.hand || f.supp || f.floor) return f; /* 手で囲んだ区画・線から輪で作った区画（補足区画）・家具の下までたどった床（f.floor）は、もう線に沿っているので触らない */
-    const P = snapPoly(f.poly, ix, opt); if (P === f.poly) return f;
+    const P = snapPoly(f.poly, ix, { ...opt, ref: f.area }); if (P === f.poly) return f;
     n++; return { ...f, poly: P, peri: Math.round(perim(P) * 1000) / 1000 };
   });
   return { faces: out, n };

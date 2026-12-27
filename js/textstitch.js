@@ -22,6 +22,7 @@ export const normalizeStitchText = s => String(s ?? '')
   .replace(/[　\s]+/g, ' ').trim();
 
 const DIGITS_ONLY = /^[\d,./:+-]+$/;   // 寸法・日付・時刻の形（これだけの並びはつながない）
+const WHOLE = /^(WC|EV|PS|洗面|浴室|便所|玄関|廊下|和室|洋室|寝室|居間|台所|厨房|食堂|書斎|納戸|収納|物入|押入|倉庫|階段|脱衣|更衣|受付|風除)$/;   // それだけで部屋の名前になる2文字の言葉
 const ASCII_ONLY = /^[A-Za-z]+$/;      // 英字だけの断片（AC・fm のような独立した札）
 const BRACKET = /^[（(）)]$/;          // 括弧は進み幅が狭い（実測で通常の6割ほど）
 const MAX_JOIN = 40;                   // これより長くなる並びは言葉ではないと見る
@@ -33,6 +34,9 @@ const UNIT_MAX_MULTI = 0.6;            // 2文字の断片から始まる並び�
 const PITCH_TOL = 0.35;                // 間隔のばらつきの許容（進み幅の割合）
 const SKIP_TOL = 0.2;                  // 空きマスを越える時の許容（通常より厳しく。2マス分に近い時だけ）
 const MAX_SKIPS = 2;                   // 空白の空きマスを越える回数の上限
+
+/* 2文字の言葉だけの並びで、別々の札と見る物：縦に並んだ物（縦書きは1文字ずつ下へ進む）と、部屋の名前どうし（「WC」と「洗面」） */
+export const apartWords = (run, vertical) => run.length >= 2 && run.every(t => cpLen(t.t) >= 2 && !DIGITS_ONLY.test(t.t)) && (vertical || run.length === 2 && run.every(t => WHOLE.test(t.t)));
 
 /* 1方向のつなぎ。items: [{t,x,y,k,len}]（候補だけ）、axis: 'x'（横書き）|'y'（縦書き）。
  * 戻り：[{pieces:[item…], t}]（pieces は読み順）。使った item の k は used に入れる */
@@ -56,8 +60,9 @@ function chainAxis(items, axis, used) {
         const s = run.map(t => t.t).join('');
         /* 数字だけの並びと、同じ2文字の繰り返し（並んだ札）は言葉にしない。
            数字の断片と英字だけの断片の混ざり（「0」と「fm」のような、表の隣の欄どうし）もつながない */
+        const apart = apartWords(run, axis === 'y');
         const mixed = run.some(t => /\d/.test(t.t) && DIGITS_ONLY.test(t.t)) && run.some(t => ASCII_ONLY.test(t.t));
-        if (!DIGITS_ONLY.test(s) && !mixed && !(run[0].len >= 2 && run.every(t => t.t === run[0].t))) {
+        if (!DIGITS_ONLY.test(s) && !mixed && !apart && !(run[0].len >= 2 && run.every(t => t.t === run[0].t))) {
           run.forEach(t => used.add(t.k));
           runs.push({ pieces: run, t: s });
         }

@@ -9,6 +9,7 @@
  * 元の区画は split に覚える（「分ける」で戻せる）。レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from, add }], split } */
 import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
+import { liveOpen } from './openkeys.js';
 
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
 const pArea = P => Math.abs(sArea(P));
@@ -35,7 +36,7 @@ export function edgeFill({ faces = [], segs = [], open = {}, fixtures = [], cs =
   const named = f => !!String(f.name || '').trim();
   const bb = new Map(F.map(f => [f, bbOf(f.poly)]));
   const isSmall = f => !f.hand && !named(f) && f.area <= 1.5;
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   let next = Math.max(0, ...F.map(f => f.i)) + 1;
   for (const B of F.filter(f => !f.hand && f.area >= 20).sort((a, b) => b.area - a.area)) {
     if (taken.has(B)) continue;

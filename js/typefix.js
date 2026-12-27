@@ -38,6 +38,7 @@
 
 import { wrapsMany } from './sheets.js';
 import { textLabels } from './textlabel.js';
+import { innards } from './fixextra.js';
 
 /* 参照基準の寸法帯（mm、描画実測ベース。REFERENCE.md / TOILET_JWW.md） */
 const BASIN_ASK_LONG = 400;    /* 手洗器のうち、洗面台かどうかを人に聞く大きさ（長い辺 mm。ルール18） */
@@ -361,7 +362,8 @@ export function tableChecker(segs, f = 1, boxes = []) {
   return (b, k) => { if (!b) return false; const x0 = Math.min(b[0], b[2]) - g, x1 = Math.max(b[0], b[2]) + g, y0 = Math.min(b[1], b[3]) - g, y1 = Math.max(b[1], b[3]) + g;
     /* 帯に掛かるほかの器具の箱だけを渡す（点ごとに全部の箱を見ない） */
     const near = boxes.filter((o, j) => o && j !== k && Math.max(o[0], o[2]) >= x0 && Math.min(o[0], o[2]) <= x1 && Math.max(o[1], o[3]) >= y0 && Math.min(o[1], o[3]) <= y1);
-    const sc = sideCurves(b, segs, f, near); return Math.max(Math.min(sc[0], sc[1]), Math.min(sc[2], sc[3])) >= 10; };
+    const sc = sideCurves(b, segs, f, near); if (Math.max(Math.min(sc[0], sc[1]), Math.min(sc[2], sc[3])) < 10) return false;
+    return !innards(b, segs, f).pairs; };   // 中に排水と水栓の丸が組である物は、洗面台（向こう側の部屋の器具の曲線を、椅子と見ていた・2026-12-26）
 }
 
 /* 柱のルール（ルール9）を掛ける種類：便器・洗面台・流し・ステンレス流し・キッチン・浴槽（小便器・SK・判定保留・器具ではない物には掛けない） */

@@ -54,6 +54,27 @@ function rectangles(H, V, minLen) {
   return out;
 }
 
+const within = (r, o) => o.box[0] <= r.box[0] + 0.02 && o.box[1] <= r.box[1] + 0.02 && o.box[2] >= r.box[2] - 0.02 && o.box[3] >= r.box[3] - 0.02;
+/* 仕上げ表：「床」「壁」「天井」の見出しが横に並び、その3つをまたぐ同じ幅の横線が4本以上（すき間 1.5m まで）重なっている所。
+ * 図枠が無くても・図枠から外れていても表と分かる（0530 の仕上げ表の「応接室」の見出しの段が、18㎡ の部屋になっていた・2026-12-27）。
+ * 中に器具・扉がある所は表と見ない。戻り [{ box, lines }] */
+const HEAD = [/^床(仕上げ?|材)?$/, /^壁(仕上げ?|材)?$/, /^天井(仕上げ?|材)?$/];
+export function finishTables(segs, texts, pts = []) {
+  const T = (texts || []).map(t => ({ t: String(t.t || '').normalize('NFKC').replace(/\s+/g, ''), x: +t.x, y: +t.y })).filter(t => t.t.length <= 5), out = [];
+  const F = T.filter(t => HEAD[0].test(t.t)), W = T.filter(t => HEAD[1].test(t.t)), C = T.filter(t => HEAD[2].test(t.t)); if (!F.length || !W.length || !C.length) return out;
+  const H = longSpans(segs, 0, 1.5);
+  F.forEach(f => {
+    const row = q => Math.abs(q.y - f.y) < 0.2, w = W.filter(q => row(q) && q.x > f.x && q.x - f.x < 8).sort((p, q) => p.x - q.x)[0], c = w && C.filter(q => row(q) && q.x > w.x && q.x - w.x < 8).sort((p, q) => p.x - q.x)[0]; if (!c) return;
+    const near = H.filter(l => l.a < f.x && l.b > c.x && l.b - l.a < (c.x - f.x) * 4).sort((p, q) => Math.abs(p.c - f.y) - Math.abs(q.c - f.y))[0]; if (!near || Math.abs(near.c - f.y) > 1.5) return;
+    const L = H.filter(l => Math.abs(l.a - near.a) <= 0.05 && Math.abs(l.b - near.b) <= 0.05).map(l => l.c).sort((p, q) => p - q), k = L.findIndex(v => Math.abs(v - near.c) < 0.02);
+    let i = k, j = k; while (i > 0 && L[i] - L[i - 1] <= 1.5) i--; while (j < L.length - 1 && L[j + 1] - L[j] <= 1.5) j++;
+    if (j - i < 3) return;
+    const box = [near.a, L[i], near.b, L[j]]; if (pts.some(q => inBox(q[0], q[1], box)) || out.some(o => within({ box }, o))) return;
+    out.push({ box, lines: j - i + 1 });
+  });
+  return out;
+}
+
 export function analyze({ segs = [], faces = [], texts = [], fixtures = [], doors = [], late = false } = {}) {
   const regions = [], marks = {};
   const F = faces.filter(f => f && f.poly && f.poly.length >= 3).map(f => { const box = boxOf(f.poly); return { f, box, bw: box[2] - box[0], bh: box[3] - box[1], cx: f.poly.reduce((s, q) => s + q[0], 0) / f.poly.length, cy: f.poly.reduce((s, q) => s + q[1], 0) / f.poly.length }; });
@@ -100,7 +121,6 @@ export function analyze({ segs = [], faces = [], texts = [], fixtures = [], door
   R.forEach(r => { if (r.open) { r.ok = r.h >= (y1 - y0) * 0.9 && r.twin && r.why.some(w => w.startsWith('縦横の比')) && r.inside >= 3 && R.some(o => o !== r && o.open && Math.abs(o.box[1] - r.box[1]) <= 0.05 && Math.abs(o.w - r.w) <= r.w * 0.01 && Math.abs(o.h - r.h) <= r.h * 0.01 && (o.box[0] > r.box[2] - 0.01 || o.box[2] < r.box[0] + 0.01)); if (r.ok) r.why.push('左右の縦線は無く、上下の横線だけの枠'); } });
   let frames = R.filter(r => r.score >= 3 && (r.title || r.twin) && (!r.open || r.ok));
   /* 図枠の中の長方形（表の罫線・図の区切り）は図枠ではない。大きい順に見て、もう決まった図枠の中にある物は外す */
-  const within = (r, o) => o.box[0] <= r.box[0] + 0.02 && o.box[1] <= r.box[1] + 0.02 && o.box[2] >= r.box[2] - 0.02 && o.box[3] >= r.box[3] - 0.02;
   const acc = [];
   frames.sort((p, q) => q.w * q.h - p.w * p.h).forEach(r => { if (!acc.some(o => within(r, o))) acc.push(r); });
   frames = acc;
@@ -171,6 +191,15 @@ export function analyze({ segs = [], faces = [], texts = [], fixtures = [], door
         });
       });
     });
+  });
+
+  /* ---- 仕上げ表：「床・壁・天井」の見出しがある、同じ幅の横線の並び ---- */
+  finishTables(segs, T, [...FX, ...DR]).forEach(t => {
+    if (regions.some(q => q.type === 'table' && within(t, q))) return;
+    const why = ['「床・壁・天井」の見出しが横に並んでいる', `同じ幅の罫線が ${t.lines} 本そろって引いてある`, '中に器具・ドアが無い'];
+    regions.push({ type: 'table', box: t.box.map(r3), conf: 4, why });
+    F.forEach(a => { if (!inBox(a.cx, a.cy, t.box) || a.box[0] < t.box[0] - 0.1 || a.box[2] > t.box[2] + 0.1 || a.box[1] < t.box[1] - 0.1 || a.box[3] > t.box[3] + 0.1) return;
+      mark(a, 'out', 'table', `仕上げ表の中の区画です（${why.join('／')}）${a.roomish.length ? `。中の文字（${[...new Set(a.roomish.map(q => q.t))].slice(0, 3).join('・')}）は表の項目と見ています` : ''}`); });
   });
 
   /* ---- 表題欄：図枠の辺に付いた細い帯（長い線2本の間）に、表題欄の文字が2種類以上ある所 ---- */

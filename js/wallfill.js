@@ -12,6 +12,7 @@
  * レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from }], split } */
 import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 /* マスの真ん中が形 P の中にあるマスを、行ごとにまとめて回す（pip と同じ式で交わりを出すので、1マスずつ pip で調べたのと同じ結果。速さのため・2026-12-22） */
@@ -62,7 +63,7 @@ export function wallFill({ faces = [], segs = [], open = {}, fixtures = [], furn
   const bb = new Map(F.map(f => [f, bbOf(f.poly)]));
   const keep = f => f.hand || f.roomClose || named(f) || hasWc(f) || f.area > 200;   /* roomClose：線と扉で閉じた部屋（js/roomclose.js） */
   const doors = []; Object.values(open || {}).forEach(rs => (rs || []).forEach(r => { if (r && r.ty === 'd' && r.a && r.b) doors.push([r.a[0], r.a[1], r.b[0], r.b[1]]); }));
-  const taken = new Set(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   let next = Math.max(0, ...F.map(f => f.i)) + 1;
   for (const W of [...F].sort((a, b) => b.area - a.area)) {
     if (taken.has(W) || W.hand || W.area < 100 || W.area > 600) continue;   /* 机の並ぶ広い所だけ（更衣室の奥のシャワー室などをまとめない）。広い区画の中の「便器」は椅子の見間違いのことがある（N2）ので見ない */

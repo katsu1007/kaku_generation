@@ -11,6 +11,7 @@
  * レイヤー名・案件名・区画の番号・座標では決めない。
  * 返す物：{ faces, open, merged: [{ i, from, cut }], split } */
 import { loopsOf, bridge, keepEdgeRuns } from './floorfill.js';
+import { liveOpen } from './openkeys.js';
 
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const sArea = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
@@ -55,7 +56,7 @@ export function closeRooms({ faces = [], segs = [], open = {}, doors = [], fixtu
   /* 扉の羽根（開いた時と閉じた時の線） */
   (doors || []).forEach(d => { if (!d || !Array.isArray(d.c) || !Array.isArray(d.m)) return; const r = +d.r || 0; if (!(r >= 0.45 && r <= 1.3)) return;
     const a0 = Math.atan2(d.m[1] - d.c[1], d.m[0] - d.c[0]); for (const s of [-1, 1]) { const a = a0 + s * Math.PI / 4; LL.push([d.c[0], d.c[1], d.c[0] + r * Math.cos(a), d.c[1] + r * Math.sin(a)]); } });
-  const taken = new Set(), tried = new Set(), cutF = new Map(), out = [], merged = [], split = {}, op = { ...open };
+  const taken = new Set(), tried = new Set(), cutF = new Map(), out = [], merged = [], split = {}, op = liveOpen(faces, open);
   let next = Math.max(0, ...F.map(f => f.i)) + 1;
   const small = F.filter(f => !f.hand && !named(f) && f.area < 10).sort((a, b) => a.area - b.area);
   for (const S0 of small) {
