@@ -3,7 +3,7 @@ import { floorShapeOf, recognizeFloor } from './floor-shape.js';
 import { wallGaps, passBoxes, floorGapOf, edgeObjects, gapAddArea } from './wallgap.js';
 import { textLabels } from './textlabel.js';
 /* 案件の画面：① 現場 → ② 部屋 → ③ 工事 → ④ 確認 → ⑤ 書類 */
-import { state, registerView, setTop, go, touch, opts, findProject, masterItems, categories, removeProject, restoreProject, newProject, flush, trackUndo, paintUndo, stepUndo, rebaseUndo, resetUndo } from './app.js';
+import { state, registerView, setTop, go, render, touch, opts, findProject, masterItems, categories, removeProject, restoreProject, newProject, flush, trackUndo, paintUndo, stepUndo, rebaseUndo, resetUndo } from './app.js';
 import { lineSource, SOURCE_LABEL, roomGeom, lineQty, netQty, totals, check, MEASURES, KINDS, isRoomBased, hatsuCalc, hatsuItem, cutItem, ZANDO_F, wallGroup, lineBasis, okState, okMark, hasCode, missingWaste, isDemoArea, wasteRows } from './calc.js';
 import { workChecks } from './workcheck.js';
 import { makerLinks } from './makers.js';
@@ -177,6 +177,9 @@ registerView('project', async (el, route) => {
 });
 
 function refresh(p, step) {
+  /* 図面を読んでいる間に別の案件・別の画面へ移っていたら、そこに前の案件の名前や金額を書かない */
+  if (state.route.name !== 'project' || state.route.id !== p.id || !$('#steps')) return;
+  step = Math.min(5, Math.max(1, state.route.step));
   const o = opts();
   const t = totals(p, o);
   const set = (k, v) => $$(`[data-out="${k}"]`).forEach(e => { e.innerHTML = v; });
@@ -2166,6 +2169,7 @@ function stepRooms(ctx) {
     toast((od + og ? `${n} 部屋を作りました。図面のドア ${od} か所・開口 ${og} か所を壁の面積から引きました` : `${n} 部屋を作りました`) + '。続けて次の区画を選べます', { ms: 6000, action: '仕上げを決める', onAction: fin });
   };
   const draw = () => {
+    if (!body.isConnected) return;   // 読んでいる間に別の画面へ移った（ボタンを、開いている別の案件の画面に付けない）
     /* 解析の作りを直した後に開いた図面は、覚えておいた文字・線から解析を作り直す（読み直さなくても図の分け方・工事名称が出る） */
     { const d = p.drawing; if (d && d.plan && d.analysis && d.src2 && d.analysis.ver !== R2VER) { try {
       const mk = (faces, shapes) => analyzeFrame({ segs: d.src2.segs.length ? d.src2.segs : d.plan.segs, faces, texts: d.src2.texts, fixtures: d.fixtures || [], doors: d.src2.doors || [], shapes, late: true });
@@ -2729,7 +2733,9 @@ function stepRooms(ctx) {
         if (cad && p.drawing.open) { try { const W2 = dropWallGaps(p.drawing.open, p.drawing.plan.segs || []); if (W2.n) { p.drawing.open = W2.open; p.drawing.openWall = { n: W2.n, len: W2.len }; } } catch (e2) { console.warn('壁に沿った開口を見直せませんでした', e2); } }
         if (cad && unitF) p.drawing.unitForce = unitF;
         sel.clear(); touch(p); draw();
-        toast(`区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました`);
+        const moved = !body.isConnected;
+        if (moved && state.route.name === 'project' && state.route.id === p.id && [2, 3].includes(+state.route.step)) render();   // 同じ案件の別の番号へ移っていたら、読んだ図面を出す
+        toast(`${moved ? `「${p.name || '名前のない案件'}」に図面を入れました。` : ''}区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました`);
       } catch (err) {
         if (st) st.textContent = '読み込めませんでした：' + err.message;
         /* 図面がとても大きく読める時は、単位の書き間違い（cm・mm で描いてあるのに m と書いてある等）のことがある。人が選んで読み直せるように、小さく出す */
