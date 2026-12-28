@@ -19,6 +19,13 @@ for (const N of [50, 100, 80]) { const r = dimScale(dims(N, L10)); assert.ok(r, 
 // 寸法が 8 か所より少ない時は決めない
 assert.equal(dimScale(dims(50, L10.slice(0, 6))), null);
 
+// 図面に書いてある縮尺と食い違う時は、数字が少なくても（5か所以上・ぴったり合う時だけ）気づく。合っている時・決め手の無い時は何も言わない（2026-12-27）
+{ const v = dims(50, L10.slice(0, 6)); assert.equal(dimScale(v, 80).N, 50); assert.equal(dimScale(v, 50).N, 50);
+  assert.equal(dimScale(dims(50, L10.slice(0, 4)), 80), null);                                                   // 4か所では足りない
+  assert.equal(dimScale(dims(50, L10.slice(0, 6).map(q => [910, ...q.slice(1)])), 80), null);                     // 同じ数字ばかり
+  const w = dims(50, L10.slice(0, 6)); w.texts.forEach((t, i) => { if (i % 2) t.t = String(+t.t * 2); }); assert.equal(dimScale(w, 80), null);   // 半分は別の縮尺
+  const z = dims(50, L10.slice(0, 6)); z.texts.forEach(t => { t.t = String(Math.round(+t.t * 1.02)); }); assert.equal(dimScale(z, 80), null); }   // ぴったりでない
+
 // 寸法線とは関係の無い線（文字から遠い線・向きの違う線）は使わない
 { const v = dims(50, L10, [[0, 0, 1000, 0, 'PDF_C7_W1', false], [60, 40, 60, 300, 'PDF_C7_W1', false]]); assert.equal(dimScale(v).N, 50); }
 
