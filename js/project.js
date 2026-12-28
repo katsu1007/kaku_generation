@@ -120,6 +120,9 @@ import { uid } from './store.js';
 import { openElec, elecLines } from './elec.js';
 import { groupsOf, LABOR, COLORS, areaPts, linePts, placePts, placeCounts, symText } from './place.js';
 import { open3D, applyWin3d } from './view3d.js';
+import { finBar, openDrawingFin, drawingFinishes } from './findraw.js';
+import { namesFromBoxes } from './finread.js';
+import { headNames, toiletNames } from './headname.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
 import { pdfVectors, pdfScale, dimScale, vectorsToDxf, texturesOf, isVectorPdf, penOf, PDF_SCALES } from './pdfvec.js';
@@ -1727,6 +1730,18 @@ function roomFaceExcluded(d, id) {
   const mark = d.analysis?.marks?.[id];
   return !!d.faceOff?.[id] || (mark?.s === 'out' && (mark.type === 'title' || mark.type === 'table'));
 }
+/* 名前の候補（f.guess）・天井高（f.ch）・部屋の候補の名前（zones）。もう名前・天井高がある所は変えない */
+function guessNames(d) {
+  const A = d.analysis || {}, base = () => ({ faces: d.plan.faces, zones: d.zones || [], off: d.faceOff || {}, marks: A.marks || null, names: A.names || {} });
+  const put = (r, over) => { if (!Object.keys(r.faces).length && !Object.keys(r.zones).length) return;
+    d.plan = { ...d.plan, faces: d.plan.faces.map(f => { const o = f && r.faces[f.i]; return o ? { ...f, ...(o.guess && (over || !f.guess) ? { guess: o.guess } : {}), ...(o.ch && !(+f.ch > 0) ? { ch: o.ch } : {}) } : f; }) };
+    if (Object.keys(r.zones).length) d.zones = (d.zones || []).map((z, k) => (r.zones[k] && !z.name ? { ...z, name: r.zones[k] } : z)); };
+  const T = (d.src2 && d.src2.texts) || [];
+  put(headNames({ ...base(), texts: T }));
+  const B = namesFromBoxes(drawingFinishes(d), d.plan.faces, { off: d.faceOff || {}, names: A.names || {}, sheets: A.sheets || [], marks: A.marks || null });
+  put({ faces: Object.fromEntries(Object.entries(B).map(([i, n]) => [i, { guess: n }])), zones: {} }, true);
+  put(toiletNames({ ...base(), fixtures: shownFixtures(d) || [] }));
+}
 /* 区画1つ（とそこへまとめた区画）から部屋を1つ作る（③工事で、まだ部屋にしていない区画をタップして工事を決めた時） */
 function planRoomOf(p, i) {
   if (roomFaceExcluded(p.drawing, i)) return null;
@@ -2289,7 +2304,7 @@ function stepRooms(ctx) {
       if (d.reader === 'v2' && d.v1) { d.analysis = mk(d.plan.faces, true); d.v1.analysis = mk(d.v1.faces, false); }
       else { d.analysis = mk(d.plan.faces, false); if (d.v2 && d.v2.faces) d.v2.analysis = mk(d.v2.faces, true); }
       touch(p); rebaseUndo(p); } catch (e) { console.warn('解析を作り直せませんでした', e); } } }   // 自動で直しただけなので、元に戻すの控えには積まない
-    body.innerHTML = drawingCard(p) + `<div class="rooms">${p.rooms.map((r, i) => roomCard(r, i, p)).join('') || `<div class="card empty"><b>まだ部屋がありません</b>下のボタンで部屋を足してください。</div>`}</div>
+    body.innerHTML = drawingCard(p) + finBar(p) + `<div class="rooms">${p.rooms.map((r, i) => roomCard(r, i, p)).join('') || `<div class="card empty"><b>まだ部屋がありません</b>下のボタンで部屋を足してください。</div>`}</div>
       <div class="addbar" style="margin-top:12px"><button class="btn primary" id="addRoom">${icon('plus')}部屋を足す</button>
       </div>`;
     const keepV = view && view.keep ? view.keep() : keep0; keep0 = null;   // 描き直しても拡大・位置をそのままに（かつ「戻す・進むを押すと全体に戻る」）
@@ -2956,6 +2971,8 @@ function stepRooms(ctx) {
             mk((d.analysis || {}).marks); mk(outOfScope({ faces: d.plan.faces, texts: s2.texts || res.texts || [], fixtures: fx, segs: d.plan.segs || [], off, open: d.open || {}, doors: s2.doors || [] }));
             const L = loneFaces({ faces: d.plan.faces, segs: d.plan.segs || [], fixtures: [...fx, ...(d.fixtures || [])], open: d.open || {}, off }).filter(i => !(d.faceOff || {})[i]);
             if (L.length) { d.faceOff = { ...(d.faceOff || {}) }; d.offAuto = { ...(d.offAuto || {}) }; L.forEach(i => { d.faceOff[i] = true; d.offAuto[i] = true; }); } } catch (e2) { console.warn('取り残された小さい区画を見分けられませんでした', e2); } }
+        /* 名前の無い区画に、名前の候補と天井高を付ける（図の見出し・仕上げの箱・便器のある所。js/headname.js・js/finread.js。2026-12-28）。区画の形・広さ・器具は変えない */
+        if (cad && p.drawing.plan && p.drawing.plan.faces) { try { guessNames(p.drawing); res.plan = p.drawing.plan; } catch (e2) { console.warn('名前の候補を付けられませんでした', e2); } }
         if (cad && unitF) p.drawing.unitForce = unitF;
         sel.clear(); touch(p); draw();
         const moved = !body.isConnected;
@@ -2974,6 +2991,7 @@ function stepRooms(ctx) {
         toast('図面を読み込めませんでした：' + err.message, { bad: true });
       }
     };
+    { const fa = $('#finAll', body); if (fa) fa.onclick = () => openDrawingFin(p, { onDone: () => { syncWaste(p); touch(p); draw(); } }); }
     $('#addRoom').onclick = () => {
       p.rooms.push({ id: uid('r'), name: `部屋 ${String(p.rooms.length + 1).padStart(2, '0')}`, shape: 'rect', w: '', d: '', h: '', qty: 1, doors: 1, winCount: 1, windows: [] });   // 前のKAKUと同じ：手で作る部屋はドア1・窓1から（壁から 3.2㎡ 引く）。無い部屋は 0 に直す
       touch(p); draw(); refresh();

@@ -688,3 +688,13 @@ button { border-radius: 0; }
 /* 幅の狭い端末（iPhone SE など）：上の帯のボタンが画面の外へ出ないように、すき間を詰める（2026-12-27） */
 @media (max-width: 385px) { .top { gap: 4px; padding-left: 12px; padding-right: 12px; } }
 @media (max-width: 335px) { .top .word { display: none; } }
+
+/* 図面に書いてある仕上げ（js/findraw.js） */
+.finbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; border-top: 1.5px solid var(--text); padding: 10px 0; margin-top: 12px; font-size: 14px; }
+.finbox { border: 1px solid var(--line); padding: 10px 12px; margin-bottom: 12px; }
+.finsec { border-top: 1px solid var(--line2); padding: 10px 0; }
+.finr { display: grid; grid-template-columns: 22px 2.6em 1fr; gap: 8px; align-items: start; padding: 8px 0; min-height: 44px; cursor: pointer; }
+.finr input { width: 20px; height: 20px; margin: 1px 0 0; }
+.finr.off { cursor: default; } .finr.off b { color: var(--muted); }
+.finr-t, .finr-i, .finr-n { display: block; }
+.finr-i { font-size: 12.5px; } .finr-n { font-size: 12.5px; color: var(--muted); }
