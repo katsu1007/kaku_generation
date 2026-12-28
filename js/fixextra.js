@@ -56,6 +56,26 @@ export function findTroughs({ segs = [], fixtures = [], scale = 1 } = {}) {
   return keep.map(a => { const hit = (fixtures || []).map((x, k) => [x, k]).filter(([x]) => x && x.b && x.t !== 'other' && lap(box(x.b), a.b) > 0.5); return { ...a, over: hit.map(([, k]) => k) }; });
 }
 
+/* 浴槽：入れ子の四角（ふちと内側。すき間 2〜20cm がどの辺にもある）で、長さ 1.0〜2.1m・幅 0.6〜1.2m の物（2026-12-28）。
+ * 四角の1辺は、35cm まで途切れていてもよい（中の段・排水口の絵が線をまたぐ）。戻り：いちばん外の四角 [x0, y0, x1, y1] の並び */
+export function nestedTubs(segs = [], scale = 1) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1, T2 = 0.02 * sc, line = u => { const v = 1 - u, L = (segs || []).filter(s => s && Math.abs(s[v] - s[v + 2]) <= TOL / 4 && Math.abs(s[u] - s[u + 2]) >= 0.1 * sc && Math.abs(s[u] - s[u + 2]) <= 3 * sc).map(s => [Math.min(s[u], s[u + 2]), Math.max(s[u], s[u + 2]), (s[v] + s[v + 2]) / 2]).sort((a, b) => a[2] - b[2] || a[0] - b[0]);
+    const out = []; for (let i = 0; i < L.length;) { let j = i; while (j < L.length && L[j][2] - L[i][2] <= TOL / 4) j++; const G = L.slice(i, j).sort((a, b) => a[0] - b[0]); i = j; out.push(...G); for (let p = 0; p < G.length; p++) for (let q = p + 1; q < G.length; q++) { const g = G[q][0] - G[p][1]; if (g > 0.05 * sc && g <= 0.35 * sc) out.push([G[p][0], G[q][1], G[p][2]]); } }
+    return out; };
+  const H = line(0).filter(h => h[1] - h[0] >= 0.5 * sc && h[1] - h[0] <= 2.2 * sc), V = line(1).filter(h => h[1] - h[0] >= 0.5 * sc && h[1] - h[0] <= 2.2 * sc), R = [], VB = new Map(), k = v => Math.round(v / 0.05); V.forEach(v => { if (!VB.has(k(v[2]))) VB.set(k(v[2]), []); VB.get(k(v[2])).push(v); });
+  const vert = (x, y0, y1) => [-1, 0, 1].some(d => (VB.get(k(x) + d) || []).some(v => Math.abs(v[2] - x) <= T2 && Math.abs(v[0] - y0) <= T2 && Math.abs(v[1] - y1) <= T2)), HB = new Map(); H.forEach(h => { const q = k(h[0]); if (!HB.has(q)) HB.set(q, []); HB.get(q).push(h); });
+  H.forEach(a => [-1, 0, 1].forEach(d => (HB.get(k(a[0]) + d) || []).forEach(b => { const w = a[1] - a[0], h = b[2] - a[2]; if (h < 0.5 * sc || h > 2.2 * sc || Math.abs(a[0] - b[0]) > T2 || Math.abs(a[1] - b[1]) > T2 || Math.min(w, h) > 1.25 * sc) return; if (vert(a[0], a[2], b[2]) && vert(a[1], a[2], b[2]) && !R.some(r => Math.abs(r[0] - a[0]) + Math.abs(r[1] - a[2]) + Math.abs(r[2] - a[1]) + Math.abs(r[3] - b[2]) < 0.01)) R.push([a[0], a[2], a[1], b[2]]); })));
+  const inR = (o, q) => [q[0] - o[0], q[1] - o[1], o[2] - q[2], o[3] - q[3]].every(v => v >= 0.02 * sc && v <= 0.2 * sc), ok = r => { const w = (r[2] - r[0]) / sc, h = (r[3] - r[1]) / sc, S = Math.min(w, h), L = Math.max(w, h); return L >= 1 && L <= 2.1 && S >= 0.6 && S <= 1.2 && L / S >= 1.15; };
+  const T = R.filter(r => ok(r) && R.some(q => q !== r && inR(r, q))); return T.filter(r => !T.some(o => o !== r && inR(o, r)));
+}
+const BATHROOM = /浴室|風呂|浴場|温泉|露天|ユニットバス|^UB$|[(（]UB[)）]|^bath/i;
+/* 「浴室」などの字の近く（2.5m）にある、入れ子の四角の浴槽で、まだ器具に無い物 */
+export function findTubs({ segs = [], texts = [], fixtures = [], scale = 1 } = {}) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1, L = (texts || []).filter(t => t && BATHROOM.test(nk(t.t)) && nk(t.t).length <= 12); if (!L.length) return [];
+  const near = b => L.some(t => Math.hypot(Math.max(b[0] - t.x, t.x - b[2], 0), Math.max(b[1] - t.y, t.y - b[3], 0)) <= 2.5 * sc), S = segs.filter(s => s && near([Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])]));
+  return nestedTubs(S, sc).filter(b => near(b) && !(fixtures || []).some(x => x && x.b && x.t === 'bath' && lap(box(x.b), b) > 0.3)).map(b => ({ t: 'bath', b: b.map(v => Math.round(v * 1000) / 1000) }));
+}
+
 /* 名前 → 種類と、箱の大きさの帯（短い辺・長い辺 m） */
 const LABELS = [
   ['urinal', /^(小便器|URINAL)$/i, 0.25, 0.6, 0.3, 0.8], ['toilet', /^(便器|大便器|洋便器|洋式便器|洋式|和式便器|和便器|WC|W\.C\.?|TOILET)$/i, 0.3, 0.7, 0.45, 1.0],

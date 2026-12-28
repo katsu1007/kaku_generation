@@ -51,3 +51,15 @@ test('角形鋼管の柱：肉厚の分だけ離れた二重の正方形で中�
   assert.equal(tubeColumn(b, [...sq(0, 0, 0.4, 0.4), ...sq(0.016, 0.016, 0.384, 0.36, 0.016)]), false, '片側だけ厚い（水栓の台がある流し）');
   assert.equal(tubeColumn([0, 0, 0.5, 0.4], [...sq(0, 0, 0.5, 0.4), ...sq(0.016, 0.016, 0.484, 0.384, 0.016)]), false, '長方形');
 });
+
+test('浴槽の拾い足し：「浴室」の字のそばの入れ子の四角。1重の四角・字の無い所・もう拾えている物は足さない', async () => {
+  const { findTubs } = await import('../js/fixextra.js');
+  const sq = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]], bath = [{ t: '浴室(UB)', x: 0.8, y: 1.8 }];
+  const two = [...sq(0, 0, 1.7, 1), ...sq(0.06, 0.06, 1.64, 0.94)];
+  assert.deepEqual(findTubs({ segs: two, texts: bath }), [{ t: 'bath', b: [0, 0, 1.7, 1] }]);
+  assert.equal(findTubs({ segs: [...sq(0, 0, 1.7, 1), [0.06, 0.06, 1.64, 0.06], [1.64, 0.06, 1.64, 0.94], [0.06, 0.94, 0.06, 0.06], [0.06, 0.94, 0.7, 0.94], [1, 0.94, 1.64, 0.94]], texts: bath }).length, 1, '1辺が 30cm 途切れていても浴槽');
+  assert.equal(findTubs({ segs: sq(0, 0, 1.7, 1), texts: bath }).length, 0);
+  assert.equal(findTubs({ segs: two, texts: [{ t: '寝室', x: 0.8, y: 1.8 }] }).length, 0);
+  assert.equal(findTubs({ segs: two, texts: [{ t: '浴室', x: 9, y: 9 }] }).length, 0);
+  assert.equal(findTubs({ segs: two, texts: bath, fixtures: [{ t: 'bath', b: [0, 0, 1.7, 1] }] }).length, 0);
+});

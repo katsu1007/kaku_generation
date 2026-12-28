@@ -4,6 +4,7 @@
  * 前のKAKUの保存場所には、作業用の案件と図面を残さない（読み終わったら消す）。 */
 import { furnitureComponents } from './lineroles.js';
 import { stitchTexts } from './textstitch.js';
+import { dropTwins, twinNames } from './reader2/text.js';
 import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
 import { autoLines } from './reader2/autolines.js';
 import { rebuildBooths } from './boothlines.js';
@@ -329,6 +330,8 @@ export async function readWithFixtures(file, opt = {}) {
         if (st.parts) { out.rawTexts = out.texts; out.texts = st.texts; out.stitch = { joined: st.joined, parts: st.parts }; }
       } catch (e) { console.warn('文字のつなぎに失敗', e); }
     }
+    /* 英語と日本語で二重に書いた部屋の名前は、日本語の方だけを名前に使う（js/reader2/text.js の dropTwins・2026-12-28） */
+    if (out.texts && out.texts.length) { try { const D = dropTwins(out.texts); if (D.pairs.length) { out.texts = D.texts; for (const P of [out.plan, out.v2]) { if (!P || !P.faces) continue; const N = twinNames(P.faces, D.pairs); P.faces = P.faces.map(f => (f && f.i in N ? { ...f, name: N[f.i] } : f)); } } } catch (e) { console.warn('二重の名前をそろえられませんでした', e); } }
     return out;
   } finally {
     /* 作業用の案件と、その図面の保存を消す（前のKAKUの案件一覧に残さない） */

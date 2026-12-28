@@ -219,3 +219,13 @@ test('探し直した区画の印：外まわりの輪と細い帯は保留。�
   const M = shapeMarks([box(0, 0, 0, 10, 8), box(1, 1, 1, 9, 7), box(2, 1.2, 5.5, 2.4, 7), box(3, 2.6, 5.5, 3.8, 7), box(4, 0, 9, 6, 9.3)]);
   assert.equal(M[0].type, 'ring'); assert.equal(M[4].type, 'strip'); assert.equal(M[1], undefined); assert.equal(M[2], undefined);
 });
+
+test('英語と日本語で二重に書いた部屋の名前は、日本語の方だけを使う', async () => {
+  const { dropTwins, twinNames } = await import('../js/reader2/text.js');
+  const T = [{ t: 'Bedroom', x: 1, y: 1 }, { t: '寝室', x: 1.1, y: 1.2 }, { t: 'WC', x: 5, y: 1 }, { t: 'Kitchen', x: 9, y: 1 }, { t: 'リビング', x: 9, y: 1.2 }], D = dropTwins(T);
+  assert.deepEqual(D.texts.map(t => t.t), ['寝室', 'WC', 'Kitchen', 'リビング'], '意味の合わない組・相手の無い英語は残す');
+  assert.deepEqual(D.pairs.map(p => [p.en, p.ja]), [['Bedroom', '寝室']]);
+  const only = [{ t: 'WC', x: 1, y: 1 }]; assert.equal(dropTwins(only).texts, only, '組が無ければ元の並びのまま');
+  const sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
+  assert.deepEqual(twinNames([{ i: 1, name: 'Bedroom', poly: sq(0, 0, 3, 3) }, { i: 2, name: 'Bedroom・廊下', poly: sq(3, 0, 6, 3) }, { i: 3, name: 'WC', poly: sq(6, 0, 9, 3) }], D.pairs), { 1: '寝室', 2: '廊下' });
+});
