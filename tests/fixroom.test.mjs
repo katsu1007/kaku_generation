@@ -120,3 +120,41 @@ test('同じ部屋に鉢や水栓を描いた洗面台があるのに、中が�
   assert.equal(go([{ t: 'counter', b: drawn }, { t: 'sink', b: bare, lock: true }])[1], null, '人が決めた器具');
   assert.equal(go([{ t: 'sink', b: bare }])[0], null, '比べる物が無い');
 });
+
+test('区画に名前が無い所は、いちばん近い部屋の名前の字で見る：テラスの椅子・湯につかる人・便所の字が無いリビングの椅子。便所の便器は残す', () => {
+  const at = (t, b, texts, f = {}) => roomTypes([{ t, b, ...f }], { faces: [], zones: [], texts })[0];
+  const b = [2, 2, 2.4, 2.65];
+  assert.equal(at('toilet', b, [{ t: '屋外テラス', x: 3, y: 3 }]).shown, 'other');
+  assert.equal(at('urinal', b, [{ t: '屋外温泉', x: 3, y: 3 }]).shown, 'other');
+  assert.equal(at('toilet', b, [{ t: 'リビング', x: 3, y: 3 }, { t: 'トイレ', x: 15, y: 4 }]).shown, 'other');
+  assert.equal(at('toilet', b, [{ t: 'リビング', x: 3, y: 3 }]), null, '便所の字が1つも無い図面では決めつけない');
+  assert.equal(at('toilet', b, [{ t: '廊下', x: 3, y: 3 }, { t: 'トイレ', x: 15, y: 4 }]), null, '廊下のそばの、名前の無いユニットバス');
+  assert.equal(at('toilet', b, [{ t: 'リビング', x: 3, y: 3 }, { t: 'トイレ', x: 5, y: 4 }]), null, 'まわりに便所の字がある');
+  assert.equal(at('toilet', b, [{ t: '便所', x: 3, y: 3 }]), null);
+  assert.equal(at('urinal', b, [{ t: '男子トイレ', x: 3, y: 3 }]), null);
+  assert.equal(at('toilet', b, []), null, '字が無い時は何もしない');
+  assert.equal(at('toilet', b, [{ t: '屋外テラス', x: 12, y: 3 }]), null, '遠い字は使わない');
+  assert.equal(at('toilet', b, [{ t: '屋外テラス', x: 3, y: 3 }], { lock: true }), null, '人が決めた物は変えない');
+  assert.ok(at('toilet', b, [{ t: '屋外テラス', x: 3, y: 3 }]).confirm, '理由と確認の印を付ける');
+});
+
+test('廊下とつながって見えるユニットバスの浴槽・便器は残し、廊下・玄関の排水の無い台だけ外す', () => {
+  const segs = box4(0, 0, 1.2, 0.4);
+  assert.equal(one('廊下', 'bath', [0, 0, 1.4, 0.75]), null);
+  assert.equal(one('廊下', 'toilet', [0, 0, 0.4, 0.7]), null);
+  assert.equal(one('玄関', 'counter', [0, 0, 1.2, 0.4], { segs }).shown, 'other');
+});
+
+test('テレビ台：「65inch」の字がそばにあり、中が空の「浴槽」。字が無ければ浴槽のまま', () => {
+  const b = [0, 0, 0.8, 1.3], segs = box4(0, 0, 0.8, 1.3), at = texts => roomTypes([{ t: 'bath', b }], { faces: [], zones: [], texts, segs })[0];
+  assert.equal(at([{ t: '65inch', x: 0.9, y: 0.6 }]).shown, 'other');
+  assert.equal(at([{ t: '1650', x: 0.9, y: 0.6 }]), null);
+});
+
+test('入れ子の四角の浴槽がある浴室：そばの人の絵の「浴槽」と、浴槽の中の小さい器具だけ外す', () => {
+  const tub = [0, 0, 1.7, 1], segs = [...box4(0, 0, 1.7, 1), ...box4(0.06, 0.06, 1.64, 0.94)];
+  const R = roomTypes([{ t: 'bath', b: tub, how: 'tub' }, { t: 'bath', b: [0.2, 1.5, 1, 2.6] }, { t: 'sink', b: [0.7, 0.6, 1, 0.9] }, { t: 'counter', b: [0, 3.2, 1.2, 3.7] }], { faces: [], zones: [], texts: [], segs });
+  assert.deepEqual(R.map(r => r && r.shown), [null, 'other', 'other', null]);
+  const two = roomTypes([{ t: 'bath', b: tub, how: 'tub' }, { t: 'bath', b: [2, 0, 3.7, 1] }], { faces: [], zones: [], texts: [], segs: [...segs, ...box4(2, 0, 3.7, 1), ...box4(2.06, 0.06, 3.64, 0.94)] });
+  assert.equal(two[1], null, '隣の浴槽も入れ子の四角なら残す');
+});

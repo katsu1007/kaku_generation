@@ -218,3 +218,19 @@ export function sheetTitles(texts = [], frames = [], titles = []) {
     return { box: fb, title, kind: kindOf(title) };
   });
 }
+
+/* 英語と日本語で二重に書いた部屋の名前（「Bedroom」と「寝室」が上下に並ぶ・2026-12-28）は、日本語の方だけを使う。両方を名前と見ると、1つの部屋に名前が2つあることになり、余った方が隣の区画に付く。
+ * 組にするのは、英語の意味が合っていて、上下に 35cm・左右に 80cm までの所に並んだ物だけ。戻り：英語の方を外した字の並び */
+const TWIN = [[/^(?:main|master)?\s*bed\s?room/i, /寝室|客室/], [/^living/i, /リビング|居間/], [/^dining/i, /ダイニング|食堂/], [/^kitchen/i, /キッチン|台所|厨房/], [/^(?:walk[- ]?in\s*)?closet/i, /クロ|収納|納戸/], [/^(?:entrance|foyer|hall|genkan)/i, /玄関|ホール|エントランス/], [/^corridor|^hallway/i, /廊下|通路/], [/^terrace|^balcony|^veranda|^deck/i, /テラス|バルコニー|ベランダ|デッキ/],
+  [/^(?:outdoor\s*)?(?:onsen|spa)/i, /温泉|露天/], [/^bath\s?room|^bath$|^shower/i, /浴|風呂|シャワー/], [/^(?:w\.?c\.?|toilet|lavatory|rest\s?room)$/i, /便所|トイレ|化粧室|手洗/], [/^(?:vanity|powder)/i, /洗面(?:室|所)|化粧室|脱衣/], [/^office/i, /事務/], [/^meeting/i, /会議|打合/], [/^storage|^store$/i, /倉庫|収納|物入/], [/^lobby/i, /ロビー/], [/^lounge/i, /ラウンジ/], [/^stairs?/i, /階段/], [/^reception/i, /受付/]];
+export function dropTwins(texts = []) {
+  const T = (texts || []).map(t => ({ t, n: String((t && t.t) || '').normalize('NFKC').trim() })), J = T.filter(q => /[ぁ-んァ-ヶ一-龠]/.test(q.n) && q.n.length <= 14), pairs = [];
+  const out = T.filter(q => { if (!/^[A-Za-z][A-Za-z .\-]*$/.test(q.n)) return true; const w = TWIN.find(([e]) => e.test(q.n)), j = w && J.find(j => w[1].test(j.n) && Math.abs(j.t.y - q.t.y) <= 0.35 && Math.abs(j.t.y - q.t.y) >= 0.02 && Math.abs(j.t.x - q.t.x) <= 0.8); if (!j) return true; pairs.push({ en: q.n, ja: j.n, x: +q.t.x, y: +q.t.y }); return false; });
+  return { texts: pairs.length ? out.map(q => q.t) : texts, pairs };
+}
+/* 区画の名前（「廊下・Corridor」「WC」）も日本語の方にそろえる。その英語の字が中に無い区画に付いた英語の名前（隣の部屋の字）は外す。変えた区画だけ { 番号: 名前 } で返す */
+export function twinNames(faces = [], pairs = []) {
+  const r = {}; if (!pairs.length) return r; const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  (faces || []).forEach(f => { if (!f || !f.name || !f.poly) return; const L = String(f.name).split('・').map(n => n.trim()), o = []; L.forEach(n => { const P = pairs.filter(p => p.en === n.normalize('NFKC')); if (!P.length) { o.push(n); return; } const p = P.find(p => pip(p.x, p.y, f.poly)); if (p) o.push(p.ja); }); const v = [...new Set(o)].join('・'); if (v !== f.name) r[f.i] = v; });
+  return r;
+}

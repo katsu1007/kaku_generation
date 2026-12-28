@@ -60,7 +60,7 @@ import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
 import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
 import { roomTypes } from './fixroom.js';
-import { findTroughs, findLabelled, curvesOf } from './fixextra.js';
+import { findTroughs, findLabelled, findTubs, curvesOf } from './fixextra.js';
 import { mergeBowls, bowlNote } from './bowltable.js';
 import { fixFloor } from './fixfloor.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
@@ -2824,7 +2824,8 @@ function stepRooms(ctx) {
           const ssE = symScaleFor(p.drawing), I = { segs: [...(res.plan.segs || []), ...(res.plan.ignSegs || [])], texts: res.texts || [], fixtures: allFixtures, scale: (ssE && ssE.factor > 0) ? ssE.factor : 1 };
           const tr = findTroughs(I).filter(q => !q.over.length).map(q => ({ t: 'trough', b: q.b, src: 'extra', how: 'taps', taps: q.taps }));
           const lb = findLabelled({ ...I, fixtures: [...allFixtures, ...tr] }).map(q => ({ t: q.t, b: q.b, src: 'extra', how: 'label', label: q.label }));
-          if (tr.length || lb.length) { allFixtures = [...allFixtures, ...tr, ...lb]; p.drawing.fixtures = allFixtures; }
+          const tb = findTubs({ ...I, fixtures: [...allFixtures, ...tr, ...lb] }).map(q => ({ t: 'bath', b: q.b, src: 'extra', how: 'tub' }));   // 浴室の、入れ子の四角の浴槽
+          if (tr.length || lb.length || tb.length) { allFixtures = [...allFixtures, ...tr, ...lb, ...tb]; p.drawing.fixtures = allFixtures; }
         } catch (e2) { console.warn('器具の拾い足しに失敗', e2); } }
         /* 1つの台に並んだボウルは、洗面台1台にまとめる（js/bowltable.js。かつが確かめた図面の1階：ボウルが2つの洗面化粧台1台） */
         if (cad) { try { const ssB = symScaleFor(p.drawing), B = mergeBowls(allFixtures, [...(res.plan.segs || []), ...(res.plan.ignSegs || [])], (ssB && ssB.factor > 0) ? ssB.factor : 1); if (B.n) { allFixtures = B.fixtures; p.drawing.fixtures = allFixtures; } } catch (e2) { console.warn('並んだボウルをまとめられませんでした', e2); } }

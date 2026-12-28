@@ -10,20 +10,25 @@
  *   E. 部屋に関係なく、箱の中の形で：真ん中に長い線が通る台（収納・ベビーシート）・枕のある寝台・ふちの直線が無い物（会社のマーク・いす）は器具ではない。丸い形が無く、排水と水栓の丸が組である「便器・浴槽」は洗面台
  *      （2026-12-27 に足した物：直径 52cm 以上の丸だけの箱＝洗濯機・照明、辺が開いた扉の板の線の箱、四辺がそろわない箱＝机といすの重なり、肉厚の分だけ離れた二重の正方形で中が空の箱＝角形鋼管の柱）
  *   F. 同じ部屋に、鉢・水栓・排水を描いた洗面台・流しがあるのに、その箱の中には何も描いていない洗面台・手洗い・SK（ごみ箱・ベビーチェア・おむつ替え台・手の乾燥機など・2026-12-27）は器具ではない
- * 直した物には理由を付け、C・D・E・F は要確認の印も付ける（黙って消さない）。人が決めた器具（edited・added）・図面の線の形で決めた器具（how。A は除く）には掛けない。
+ *   G. 名前の無い所（部屋の名前が分からない時）は、いちばん近い部屋の名前の字で見る（2026-12-28）：テラス・バルコニーの「便器・小便器」（椅子）、浴室・温泉の「小便器」（湯につかる人の絵）、
+ *      図面に便所の字があるのに、まわり 4m には無く、リビングなどがいちばん近い「便器」（椅子）、浴室の字が図面にあるのに 2.5m より遠い、中が空の四角の「浴槽」（テレビ台・棚）
+ *   H. 入れ子の四角の浴槽（js/fixextra.js の findTubs）が見つかった部屋の、ほかの「浴槽」（洗い場の人の絵）と、浴槽の中にある小さい器具（段・排水口）
+ * 直した物には理由を付け、C 〜 H は要確認の印も付ける（黙って消さない）。人が決めた器具（edited・added）・図面の線の形で決めた器具（how。A は除く）には掛けない。
  * 部屋の名前が無い・分からない時は何もしない */
 
-import { slopShape, innards, midLine, isBed, noTableEdge, tubeColumn } from './fixextra.js';
+import { isRoomName } from './reader2/text.js';
+import { slopShape, innards, midLine, isBed, noTableEdge, tubeColumn, nestedTubs } from './fixextra.js';
 
 const nk = t => String(t || '').normalize('NFKC').replace(/\s+/g, '');
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-const WET = /便所|トイレ|WC|洗面|手洗|脱衣|浴|風呂|シャワー|化粧室|パウダー|toilet|restroom|lavatory|bath|サニタリ/i;
+const WET = /便所|トイレ|WC|洗面|手洗|脱衣|浴|風呂|シャワー|化粧室|パウダー|toilet|restroom|lavatory|bath|サニタリ|vanity|温泉|露天/i;
 const COOK = /キッチン|台所|厨房|調理|給湯|湯沸|パントリー|配膳|LDK|DK|休憩|食堂|カフェ|調乳|スタッフ|STAFF|kitchen|pantry/i;
-const DRY = /寝室|洋室|和室|洋間|子供室|子ども室|居室|居間|客間|書斎|リビング|LDK|DK|ダイニング|事務|会議|応接|打合|商談|執務|役員|社長|診察|相談|面談|待合|受付|教室|保育|遊戯|売場|客席|休憩|食堂|スタッフ|STAFF|ラウンジ|ホール|WIC|クロー?ゼット|納戸|倉庫|物入|押入/i;
+const DRY = /寝室|洋室|和室|洋間|子供室|子ども室|居室|居間|客間|書斎|リビング|LDK|DK|ダイニング|事務|会議|応接|打合|商談|執務|役員|社長|診察|相談|面談|待合|受付|教室|保育|遊戯|売場|客席|休憩|食堂|スタッフ|STAFF|ラウンジ|ホール|WIC|クロー?ゼット|納戸|倉庫|物入|押入|テラス|バルコニー|ベランダ|デッキ/i;
 const GALLEY = /給湯|湯沸|厨房|調理|台所|パントリー|^(ミニ|システム)?キッチン$|^kitchen$|^pantry$/i;
 const REST = /寝室|子供室|子ども室|待合|会議|応接|客席|リビング|LDK/;   // 手洗いがあれば必ず排水・水栓の丸を描く部屋（丸いだけの物は、照明・いす・机）
 const MOP = /掃除|用具|清掃|SK|汚物|洗濯場/i;
 const SHAMPOO = /シャンプー|サロン|美容|理容/;
+const OUTDOOR = /テラス|バルコニー|ベランダ|デッキ|terrace|balcony/i, BATHROOM = /浴室|風呂|浴場|温泉|露天|ユニットバス|^UB$|[(（]UB[)）]|^bath/i, TOILET = /便所|トイレ|WC|化粧室|toilet|restroom|lavatory/i;
 const LAUNDRY = /ランドリー|洗濯室|洗濯場|乾燥室|laundry/i;
 
 /* 器具のまわりの部屋を探す：箱の外 8・20cm の所の区画を、候補（ゾーン）の名前で数えて、一番多い部屋。区画の中の文字も名前に足す。
@@ -63,6 +68,18 @@ function raggedBox(b0, segs, f) {
 export function roomTypes(items = [], { faces = [], zones = [], texts = [], segs = [], doors = [], scale = 1 } = {}) {
   const f = Number(scale) > 0 ? Number(scale) : 1, find = roomFinder({ faces, zones, texts, max: 300 * f * f }), sk = (texts || []).filter(t => t && /^S\.?K\.?$/i.test(nk(t.t)));
   const mm = v => Math.round(v * 1000);
+  const known = n => WET.test(n) || DRY.test(n) || COOK.test(n) || MOP.test(n) || SHAMPOO.test(n) || LAUNDRY.test(n) || isRoomName(n);
+  let labs = null; const labels = () => labs || (labs = (texts || []).filter(t => t && isFinite(t.x) && isFinite(t.y)).map(t => ({ n: nk(t.t), x: +t.x, y: +t.y })).filter(t => t.n.length >= 2 && t.n.length <= 12 && known(t.n)));
+  const far = (t, b) => Math.hypot(Math.max(Math.min(b[0], b[2]) - t.x, t.x - Math.max(b[0], b[2]), 0), Math.max(Math.min(b[1], b[3]) - t.y, t.y - Math.max(b[1], b[3]), 0)) / f;
+  const byLabel = (a, q, r) => {
+    const L = labels().map(t => ({ n: t.n, d: far(t, a.b) })).sort((p, o) => p.d - o.d), n0 = L[0] && L[0].d <= 4 ? L[0].n : '', other = why => ({ shown: 'other', rule: 'label-not-fixture', confirm: true, reason: `${why}ため、器具ではない物として表示` });
+    if (a.t === 'bath') { const B = L.filter(o => BATHROOM.test(o.n)); return B.length && B[0].d > 2.5 && q && segs.length && !q.curves && !q.dots.length && !q.inner.length ? other('「' + B[0].n + '」から離れた所にある、中に何も描いていない四角の') : null; }
+    if (a.t === 'sink') return n0 && (/温泉|露天/.test(n0) || OUTDOOR.test(n0)) && q && segs.length && !q.dots.length ? other(`「${n0}」のそばにあり、排水や水栓の丸が無く、湯口などと見られる`) : null;
+    if (!n0 || (a.t !== 'toilet' && a.t !== 'urinal')) return null;
+    if (OUTDOOR.test(n0)) return other(`「${n0}」のそばにあり、椅子などと見られる`);
+    if (a.t === 'urinal') return BATHROOM.test(n0) ? other(`「${n0}」のそばにあり、湯につかる人の絵などと見られる`) : null;
+    return DRY.test(n0) && L.some(o => TOILET.test(o.n)) && !L.some(o => o.d <= 4 && WET.test(o.n)) && !(r && r.area / (f * f) <= 3.5) ? other(`いちばん近い部屋の名前が「${n0}」で、まわりに便所の字が無く、椅子などと見られる`) : null;
+  };
   const R = (items || []).map(a => {
     if (!a || !a.b || a.lock || a.t === 'other' || a.t === 'unknown') return null;
     const w = Math.abs(a.b[2] - a.b[0]) / f, h = Math.abs(a.b[3] - a.b[1]) / f, S = Math.min(w, h), L = Math.max(w, h);
@@ -81,7 +98,10 @@ export function roomTypes(items = [], { faces = [], zones = [], texts = [], segs
       if ((a.t === 'counter' || a.t === 'bath') && isBed(q, segs)) return { shown: 'other', rule: 'shape-bed', confirm: true, reason: '長さ 2m 前後の台の片方の端だけに枕の形があるため、寝台（診察台・ベッド）として、器具ではない物として表示' };
       if ((a.t === 'toilet' || a.t === 'bath') && q.pairs > 0 && q.top && (a.t === 'toilet' || q.span <= 0.5) && q.S >= 0.28) return { shown: 'counter', rule: 'shape-basin', confirm: true, reason: `${a.t === 'toilet' ? '外側が四角い台で' : '浴槽の内側の形が無く'}、排水と水栓の丸が組であるため、洗面台と表示` };
     }
-    const r = find(a.b); if (!r || !r.names.length || r.area / (f * f) > 300) return null;
+    const r = find(a.b);
+    /* G：部屋の名前が分からない所 */
+    if (!a.how && !(r && r.names.some(known))) { const g = byLabel(a, q, r); if (g) return g; }
+    if (!r || !r.names.length || r.area / (f * f) > 300) return null;
     const is = re => r.names.some(n => re.test(n)), nm = re => r.names.find(n => re.test(n)), wet = is(WET);
     const only = !wet && is(GALLEY);   // 流し台しか置かない部屋（給湯室・厨房）：大きさを問わない
     if (a.t === 'counter' && !wet && (only ? L >= 0.4 && S >= 0.3 && S <= 0.8 : L >= 1.1 && S >= 0.55 && S <= 0.76 && is(COOK))) return { shown: 'kitchen', rule: 'room-kitchen', confirm: false, reason: `「${nm(only ? GALLEY : COOK)}」にある長さ ${mm(L)}mm・奥行 ${mm(S)}mm の台なので、キッチン（流し台）と表示` };
@@ -89,8 +109,10 @@ export function roomTypes(items = [], { faces = [], zones = [], texts = [], segs
     if (a.t === 'sink' && S >= 0.42 && L <= 0.75 && is(MOP) && !wet) return { shown: 'slop', rule: 'room-sk', confirm: false, reason: `「${nm(MOP)}」にある ${mm(S)}×${mm(L)}mm の流しなので、SK（掃除流し）と表示` };
     if (a.t === 'bath' && L < 0.75 && is(/便所|トイレ|WC/i)) return { shown: 'toilet', rule: 'room-small-toilet', confirm: true, reason: `「${nm(/便所|トイレ|WC/i)}」にあり、浴槽にしては小さい（${mm(S)}×${mm(L)}mm）ため、幼児用などの便器として表示` };
     if (a.t === 'counter' && !q.pairs && is(LAUNDRY) && !is(/洗面|脱衣/)) return { shown: 'other', rule: 'room-not-fixture', confirm: true, reason: `「${nm(LAUNDRY)}」にあり、排水と水栓の丸が組で無いため、洗濯機・乾燥機など器具ではない物として表示` };
+    if (a.t === 'urinal' && is(BATHROOM) && !is(TOILET)) return { shown: 'other', rule: 'room-not-fixture', confirm: true, reason: `「${nm(BATHROOM)}」にあるため、小便器ではなく人の絵・椅子など、器具ではない物として表示` };
     if (wet) return null;
     if (a.t === 'urinal' && is(SHAMPOO)) return { shown: 'other', rule: 'room-not-fixture', confirm: true, reason: `「${nm(SHAMPOO)}」にあるため、小便器ではなくシャンプー台など、器具ではない物として表示` };
+    if (segs.length && a.t === 'counter' && q && !q.dots.length && is(/玄関|廊下/) && !is(COOK)) return { shown: 'other', rule: 'room-not-fixture', confirm: true, reason: `「${nm(/玄関|廊下/)}」にあり、排水や水栓の丸が無いため、靴箱・棚など器具ではない物として表示` };
     if (!is(DRY)) return null;
     const why = `「${nm(DRY)}」にあり`;
     if (a.t === 'bath') return { shown: 'other', rule: 'room-not-fixture', confirm: true, reason: `${why}、浴槽のある部屋ではないため、机・食卓など器具ではない物として表示` };
@@ -99,6 +121,18 @@ export function roomTypes(items = [], { faces = [], zones = [], texts = [], segs
     return null;
   });
   if (!segs.length) return R;
+  /* テレビ：「65inch」「TV」の字がそばにあり、中に何も描いていない「浴槽」は、テレビの台 */
+  const tv = (texts || []).filter(t => t && /^(?:TV|テレビ|(?:[3-9]\d|1\d\d)(?:inch|インチ|型|")(?:TV|テレビ)?)$/i.test(nk(t.t)));
+  if (tv.length) (items || []).forEach((a, k) => { if (!a || !a.b || a.lock || a.how || a.t !== 'bath' || R[k] || !tv.some(t => far(t, a.b) <= 0.5)) return; const q = innards(a.b, segs, f); if (!q.curves && !q.dots.length && !q.inner.length) R[k] = { shown: 'other', rule: 'tv', confirm: true, reason: 'そばに「' + nk(tv.find(t => far(t, a.b) <= 0.5).t) + '」の字があり、中に何も描いていないため、テレビの台など器具ではない物として表示' }; });
+  /* 同じ絵（裏返しも）：字のそばで椅子と分かった「便器・小便器」と、大きさも曲線の数も同じで、便所と名前の付いた部屋に無い物は、同じ椅子 */
+  const G1 = (items || []).map((a, k) => k).filter(k => R[k] && /^(label|room)-not-fixture$/.test(R[k].rule) && /^(toilet|urinal)$/.test(items[k].t) && OUTDOOR.test(R[k].reason));
+  if (G1.length) { const sig = b => { const q = innards(b, segs, f); return [q.S, q.L, q.curves]; }, K = G1.map(k => sig(items[k].b)); (items || []).forEach((a, k) => { if (!a || !a.b || a.lock || a.how || R[k] || !/^(toilet|urinal)$/.test(a.t)) return; const o = find(a.b); if (o && o.names.some(n => WET.test(n))) return; const g = sig(a.b); if (g[2] >= 8 && K.some(z => Math.abs(z[0] - g[0]) <= 0.01 && Math.abs(z[1] - g[1]) <= 0.01 && Math.abs(z[2] - g[2]) <= 0.05 * g[2])) R[k] = { shown: 'other', rule: 'same-as-chair', confirm: true, reason: '屋外にある椅子などと同じ絵のため、器具ではない物として表示' }; }); }
+  /* H：入れ子の四角の浴槽がある浴室。すぐそば（1.5m）の、入れ子の四角でない「浴槽」と、浴槽の中の小さい器具 */
+  (items || []).forEach(t => { if (!t || !t.b || t.t !== 'bath' || !t.how) return; const B = [Math.min(t.b[0], t.b[2]), Math.min(t.b[1], t.b[3]), Math.max(t.b[0], t.b[2]), Math.max(t.b[1], t.b[3])], size = b => Math.abs((b[2] - b[0]) * (b[3] - b[1]));
+    items.forEach((a, k) => { if (!a || a === t || !a.b || a.lock || a.how || (R[k] && R[k].shown === 'other')) return; const b = a.b, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+      if (/^(toilet|urinal|sink|counter|slop)$/.test(a.t) && cx > B[0] && cx < B[2] && cy > B[1] && cy < B[3] && size(b) <= size(B) * 0.3) R[k] = { shown: 'other', rule: 'in-tub', confirm: true, reason: '浴槽の中にある小さい形のため、段・排水口など器具ではない物として表示' };
+      else if (a.t === 'bath') { const g = Math.hypot(Math.max(B[0] - Math.max(b[0], b[2]), Math.min(b[0], b[2]) - B[2], 0), Math.max(B[1] - Math.max(b[1], b[3]), Math.min(b[1], b[3]) - B[3], 0)) / f, m = 0.1 * f;
+        if (g > 0 && g <= 1.5 && !nestedTubs(segs.filter(s => Math.min(s[0], s[2]) >= Math.min(b[0], b[2]) - m && Math.max(s[0], s[2]) <= Math.max(b[0], b[2]) + m && Math.min(s[1], s[3]) >= Math.min(b[1], b[3]) - m && Math.max(s[1], s[3]) <= Math.max(b[1], b[3]) + m), f).length) R[k] = { shown: 'other', rule: 'beside-tub', confirm: true, reason: 'すぐそばに浴槽の形（入れ子の四角）があり、この箱はその形でないため、洗い場の人の絵・椅子など器具ではない物として表示' }; } }); });
   /* F：同じ部屋の洗面台・流しどうしで、描き方を比べる。1つでも中を描いてある部屋で、中が空の箱は器具ではない（図面全体が箱だけで描いてある時は、比べる相手が無いので何もしない） */
   const T = (items || []).map((a, k) => (a && a.b && a.t !== 'other' && a.t !== 'unknown' ? (R[k] && R[k].shown) || a.t : '')), rooms = new Map();
   T.forEach((t, k) => { if (!/^(counter|sink|slop|trough|kitchen)$/.test(t)) return; const r = find(items[k].b); if (!r) return; const q = innards(items[k].b, segs, f), zi = (zones || []).findIndex(z => (z.faces || []).includes(r.face.i)), key = zi >= 0 ? 'z' + zi : 'f' + r.face.i;
