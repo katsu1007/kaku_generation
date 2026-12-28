@@ -35,6 +35,7 @@ import { closeRooms } from './roomclose.js';
 import { splitByNames, rezoneCut } from './namesplit.js';
 import { cutThroughWalls } from './wallcut.js';
 import { edgeFill } from './edgefill.js';
+import { cutFill } from './cutfill.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -2853,6 +2854,9 @@ function stepRooms(ctx) {
             /* 梁の線・天井の見切りの線1本で2つに切れた部屋（工場の2階の廊下） */
             const TH = mergeThrough({ faces: D.plan.faces, open: D.open || {}, segs: D.plan.segs || [], fixtures: SX, texts: tx, off: D.faceOff || {}, marks: mk2 });
             if (TH.merged.length) { reZone(TH.merged); D.plan = { ...D.plan, faces: TH.faces, split: { ...(D.plan.split || {}), ...TH.split } }; D.open = TH.open; } }
+          /* 線の無い所でまっすぐ切れている部屋を、その先の壁まで延ばす（ソファと敷物のまわりの床が抜けていた。js/cutfill.js・2026-12-28）。元は split に覚える */
+          { const mk3 = (D.analysis && D.analysis.marks) || {}, KF = cutFill({ faces: D.plan.faces, segs: D.plan.segs || [], ign: D.plan.ignSegs || [], open: D.open || {}, fixtures: SX, texts: tx, skip: i => !!(D.faceOff || {})[i] || (mk3[i] && mk3[i].s === 'out') });
+            if (KF.merged.length) { reZone(KF.merged); D.plan = { ...D.plan, faces: KF.faces, split: { ...(D.plan.split || {}), ...KF.split } }; D.open = KF.open; } }
           res.plan = D.plan;
         } catch (e2) { console.warn('区画の仕上げに失敗', e2); } }
         /* 疎な小記号の候補化（js/sparsecand.js、Manus吸収・第1弾）：現況図のように

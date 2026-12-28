@@ -163,6 +163,12 @@ export function analyze({ segs = [], faces = [], texts = [], fixtures = [], door
         else if (clean(box)) { score += 1; why.push('中に器具・ドア・部屋らしい名前が無い'); }
         else { tries.push({ box: box.map(r3), lines, stop: [FX.filter(q => inBox(q[0], q[1], box)).length + ' 器具', DR.filter(q => inBox(q[0], q[1], box, 0.1)).length + ' ドア', [...new Set(T.filter(t => inBox(t.x, t.y, box) && t.t.length <= 16 && ROOMISH_RE.test(t.t)).map(t => t.t))].slice(0, 4).join('・')] }); return; }   // 部屋の並び（器具・ドア・部屋名がある）は表と見ない
         const edge = Math.abs(box[0] - fr.box[0]) <= fr.w * 0.03 || Math.abs(box[2] - fr.box[2]) <= fr.w * 0.03 || Math.abs(box[1] - fr.box[1]) <= fr.h * 0.03 || Math.abs(box[3] - fr.box[3]) <= fr.h * 0.03;
+        /* 部屋の壁を何本もの線で描いた所（仕上げの線を重ねた PDF の図面。2026-12-28）：段の幅がばらばら（一番広い段が真ん中の値の6倍以上）で、字が入っている段が半分未満で、中に部屋の名前がある。
+         * 表なら、段の幅はだいたいそろい、ほとんどの段に字が入る。図枠の辺に付いた物は仕様表かもしれないので今まで通り */
+        if (!edge) { const Q = [...new Set(g.flatMap(o => [o.box[b0], o.box[b1]]))].sort((p, q) => p - q), IN = T.filter(t => inBox(t.x, t.y, box)), name = IN.find(t => t.t.length <= 16 && ROOMISH_RE.test(t.t));
+          const full = Q.slice(1).filter((q, i) => IN.some(t => { const v = b0 ? t.y : t.x; return v > Q[i] && v < q; })).length;
+          const gap = Q.slice(1).map((q, i) => q - Q[i]).sort((p, q) => p - q), uneven = gap[gap.length - 1] >= 6 * gap[Math.floor(gap.length / 2)];
+          if (name && uneven && full < (Q.length - 1) * 0.5) { tries.push({ box: box.map(r3), lines, stop: [`罫線の間 ${Q.length - 1} のうち、字があるのは ${full}`, name.t] }); return; } }
         if (edge) { score += 1; why.push('図枠の辺に付いている'); }
         if (T.filter(t => inBox(t.x, t.y, box) && TITLE_RE.test(t.t)).length >= 2) { score += 1; why.push('表題欄の文字がある'); }
         if (regions.some(q => q.type.startsWith('table') && q.box[0] <= box[0] + 0.05 && q.box[1] <= box[1] + 0.05 && q.box[2] >= box[2] - 0.05 && q.box[3] >= box[3] - 0.05)) return;
