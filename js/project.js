@@ -89,7 +89,7 @@ async function pdfAsDxf(file) {
   if (!isVectorPdf(v)) return null;
   let N = pdfScale(v.texts);
   /* 寸法の数字と寸法線の長さからも縮尺を見る（縮尺の欄が空いた図面・書いてある縮尺と紙が合わない図面があった。2026-12-22） */
-  let dim = null; try { dim = dimScale(v); } catch (e) { console.warn('寸法から縮尺を見られませんでした', e); }
+  let dim = null; try { dim = dimScale(v, N); } catch (e) { console.warn('寸法から縮尺を見られませんでした', e); }
   const clash = N && dim && dim.N !== N, rec = clash ? null : (dim ? dim.N : null);
   if (!N || clash) {
     const msg = clash ? `図面に書いてある縮尺は 1/${N} ですが、寸法の数字と線の長さからは 1/${dim.N} に見えます。どちらか選んでください。`
@@ -110,8 +110,9 @@ async function pdfAsDxf(file) {
   }
   /* 床の模様（木目・石目）の線は、部屋の区切りや家具と見間違えるので、読み取りには渡さず、画面に薄く出すだけにする */
   const k = 25.4 / 72 * N / 1000; let pat = new Set(); try { pat = patternLines(v.segs, k); } catch (e) { console.warn('床の模様を見分けられませんでした', e); }
-  const out = new File([vectorsToDxf(v, N, pat)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
-  out.pdfView = { pen: penOf(v), pat: [...pat].slice(0, 20000).map(i => v.segs[i].slice(0, 4).map(x => Math.round(x * k * 1000) / 1000)) };
+  let tex = null; try { tex = texturesOf(v, N, pat); } catch (e) { console.warn('床の柄の線を見分けられませんでした', e); }
+  const out = new File([vectorsToDxf(v, N, pat, tex)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
+  out.pdfView = { pen: penOf(v), pat: [...pat, ...(tex ? v.segs.map((s, i) => i).filter(i => tex.has(v.segs[i][4]) && !pat.has(i)) : [])].slice(0, 30000).map(i => v.segs[i].slice(0, 4).map(x => Math.round(x * k * 1000) / 1000)) };
   return out;
 }
 const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
@@ -124,7 +125,7 @@ import { namesFromBoxes } from './finread.js';
 import { headNames, toiletNames } from './headname.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
-import { pdfVectors, pdfScale, dimScale, vectorsToDxf, isVectorPdf, penOf, PDF_SCALES } from './pdfvec.js';
+import { pdfVectors, pdfScale, dimScale, vectorsToDxf, texturesOf, isVectorPdf, penOf, PDF_SCALES } from './pdfvec.js';
 import { patternLines } from './pdfpattern.js';
 import { toPlan as sketchPlan, geomOf } from './sketch.js';
 import { jww as jwwBytes, dxf as dxfBytes } from './cad.js';
