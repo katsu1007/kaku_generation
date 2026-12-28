@@ -5,6 +5,7 @@ import { masterItems } from './app.js';
 import { uid } from './store.js';
 import { lineCodeFor, lineCodeIs, codesOfItem, CODE_CATS } from './hinban.js';
 import { modal, esc, yen, toast } from './ui.js';
+import { mountFinBox } from './findraw.js';
 import { loadPreset, savePreset, clearPreset, presetFinFor, mergeInitial, isEmptyFin } from './finpreset.js';
 
 export const SLOTS = [
@@ -111,6 +112,7 @@ export function openRoomFin(p, rooms, { title, onDone, usePreset } = {}) {
   const m = modal({
     title: title || '部屋の仕上げを決める', wide: true,
     body: `<p class="small muted" style="margin-top:0">${esc(names.slice(0, 4).join('・'))}${names.length > 4 ? ` ほか${names.length - 4}部屋` : ''}。選んだ物は③工事に入り、数量は部屋の面積・長さから自動で出ます。仕上げの材料は、品番（色・柄）も選べます。</p>
+      <div data-finbox></div>
       ${lastFin ? `<button class="btn sm" data-same style="margin-bottom:8px">前の部屋と同じにする</button>` : ''}
       <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${pFin ? `<button class="btn sm" data-preset-use>標準の仕上げを入れる</button>` : ''}<button class="btn sm" data-preset-save>${preset ? 'この仕上げで標準を上書き' : 'この仕上げを標準にする'}</button>${preset ? `<button class="btn sm ghost danger" data-preset-clear>標準を消す</button>` : ''}</div>
       ${fromPreset ? `<p class="small muted" style="margin-top:0">自社の「標準の仕上げ」を入れてあります。そのまま変えられます。</p>` : ''}
@@ -151,6 +153,8 @@ export function openRoomFin(p, rooms, { title, onDone, usePreset } = {}) {
   m.el.querySelectorAll('[data-slot]').forEach(sel => sel.addEventListener('change', () => { const k = sel.dataset.slot; if (m.el.querySelector(`[data-codebox="${k}"]`)) setCodeSel(k, sel.value === first[k] ? curCodes[k] : ''); }));
   /* 品番を持てない品目（材料でない物）は品番を渡さない＝今まで通り品目だけで行を探す */
   const getCodes = () => { const o = {}; SLOTS.filter(codeSlot).forEach(s => { const sel = m.el.querySelector(`[data-slot="${s.k}"]`); const it = sel ? M.find(i => i.id === sel.value) : null; const cs = codeSel[s.k]; o[s.k] = it && lineCodeFor(it, 'x') ? (cs ? (String(cs.free || '').trim() || cs.pick || '') : '') : undefined; }); return o; };
+  /* 図面に書いてある仕上げ（js/findraw.js）：チェックした枠だけを替える。ほかの枠はそのまま */
+  mountFinBox(p, rooms, m.el.querySelector('[data-finbox]'), o => { Object.entries(o).forEach(([k, id]) => { const e = m.el.querySelector(`[data-slot="${k}"]`); if (e && [...e.options].some(q => q.value === id)) { e.value = id; e.dispatchEvent(new Event('change', { bubbles: true })); } }); toast('下の欄に入れました。決定で③工事に入ります'); });
   const same = m.el.querySelector('[data-same]');
   if (same) same.onclick = () => { m.el.querySelectorAll('[data-slot]').forEach(e => { e.value = lastFin[e.dataset.slot] || ''; }); refreshCodes(true); toast('前の部屋と同じにしました。決定で入ります'); };
   const pUse = m.el.querySelector('[data-preset-use]');
