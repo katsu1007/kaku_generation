@@ -15,8 +15,9 @@ const wc = [rect(-0.22, 0, 0.22, 0.18), arc(0, 0.43, 0.185, 0.27)];
 test('便器：タンクと丸い便座がそろい、壁を背にした物', () => {
   const T = toiletsOf([...wall, ...wc]); assert.equal(T.length, 1); assert.equal(T[0].t, 'toilet');
   const b = T[0].b; assert.ok(Math.abs(b[1]) < 0.03 && Math.abs(b[3] - 0.7) < 0.02 && Math.abs(b[2] - b[0] - 0.44) < 0.03);
-  /* 向きが違っても・線が細かく切れていても同じ */
-  for (const f of [q => [q[0], -q[1]], q => [q[1], q[0]], q => [-q[1], q[0]]]) assert.equal(toiletsOf(move([...wall, ...wc], f)).length, 1);
+  /* 向きが違っても・線が細かく切れていても同じ。back は背中（タンク側）の向き */
+  assert.equal(T[0].back, 'S');
+  for (const [f, back] of [[q => [q[0], -q[1]], 'N'], [q => [q[1], q[0]], 'W'], [q => [-q[1], q[0]], 'E']]) { const R = toiletsOf(move([...wall, ...wc], f)); assert.equal(R.length, 1); assert.equal(R[0].back, back); }
   assert.equal(toiletsOf([...wall, ...wc].flatMap(burst)).length, 1);
   /* 便座の内側の線があっても1つ */
   assert.equal(toiletsOf([...wall, ...wc, arc(0, 0.43, 0.15, 0.22)]).length, 1);
@@ -54,10 +55,15 @@ test('今ある器具と重なる物は足さない。便器の形なのに洗�
   const items = [...wall, ...wc];
   assert.equal(findByForm({ items }).add.length, 1);
   assert.deepEqual(findByForm({ items, fixtures: [{ t: 'toilet', b: [-0.2, 0, 0.2, 0.5] }] }), { add: [], fix: [] });
-  const f = findByForm({ items, fixtures: [{ t: 'sink', b: [5, 5, 5.4, 5.4] }, { t: 'counter', b: [-0.22, 0, 0.22, 0.6] }] }); assert.equal(f.add.length, 0); assert.deepEqual(f.fix.map(x => [x.i, x.t]), [[1, 'toilet']]);
+  const f = findByForm({ items, fixtures: [{ t: 'sink', b: [5, 5, 5.4, 5.4] }, { t: 'counter', b: [-0.22, 0, 0.22, 0.6] }] }); assert.equal(f.add.length, 0); assert.deepEqual(f.fix.map(x => [x.i, x.t, x.back]), [[1, 'toilet', 'S']]);
   /* 「器具ではない」と決めた物は、今ある器具と見ない。表題欄・表の中は探さない */
   assert.equal(findByForm({ items, fixtures: [{ t: 'other', b: [-1, 0, 1, 0.6] }] }).add.length, 1);
   /* 同じ所の「器具ではない」と外した物は、2つ重ねずにそれを直す */
   const g = findByForm({ items, fixtures: [{ t: 'other', b: [-0.22, 0, 0.22, 0.7] }] }); assert.equal(g.add.length, 0); assert.deepEqual(g.fix.map(x => [x.i, x.t]), [[0, 'toilet']]);
   assert.equal(findByForm({ items, skip: [[-1, -1, 1, 1]] }).add.length, 0);
+});
+test('流し台の中の鉢・こんろを別の器具と数えている物は、流し台1つにまとめる', () => {
+  const items = [rect(0, 0, 2.4, 0.65), rect(0.2, 0.1, 0.9, 0.5), arc(0.5, 0.3, 0.03, 0.03), arc(1.6, 0.3, 0.1, 0.1), arc(2, 0.3, 0.1, 0.1)];
+  const f = findByForm({ items, fixtures: [{ t: 'counter', b: [0.2, 0.1, 0.9, 0.5] }, { t: 'sink', b: [1.5, 0.2, 1.7, 0.4] }] });
+  assert.equal(f.add.length, 0); assert.deepEqual(f.fix.map(x => [x.i, x.t]), [[0, 'kitchen'], [1, 'other']]);
 });

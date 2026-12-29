@@ -91,7 +91,7 @@ export function toiletsOf(items, sc = 1, dbg = null) {   // dbg に配列を渡�
     /* タンクの線が無い、一体の便器：先から壁ぎわまで同じ幅で続く 48〜75cm の形で、中に同じ向きの便座の丸い先がもう1つある（小便器は浅いので当たらない） */
     if (!best) { const nx = [0.2, 0.26].every(h => pairs(h).some(a => a >= 0.08 && a <= w - 0.025)) && !pairs(0.012).some(a => a <= w && a < pairs(0.012)[0] - 0.02); if (nx) for (const b of X) { if (!b.even || b.h < 0.47 || b.h > 0.76 || b.hi < 0.72 * w || b.hi > 1.25 * w) continue; const wall = walls.find(x => x.h >= b.h - 0.012 && x.h <= b.h + 0.1); if (!wall) continue; let ok = true; for (let h = 0.2; h < b.h - 0.02; h += 0.03) if (side(h) < 0.72 * w || side(h) > 1.35 * w) ok = false; if (ok) best = { b, wall, wide: Math.max(b.hi, w), one: 1 }; } }
     if (!best) { dbg && dbg.push([q, '組無し', X.map(x => x.h.toFixed(2) + ':' + x.lo.toFixed(2) + '/' + x.hi.toFixed(2)).join(' ')]); continue; } const L = best.b.h * sc, H = best.wide * sc, B = u ? [q[0] - H, g > 0 ? q[1] - L : q[1], q[0] + H, g > 0 ? q[1] : q[1] + L] : [g > 0 ? q[0] - L : q[0], q[1] - H, g > 0 ? q[0] : q[0] + L, q[1] + H];
-    out.push({ t: 'toilet', b: B.map(x => Math.round(x * 1000) / 1000), how: 'form', form: best.one ? 'one' : 'tank', nose: n, best }); }
+    out.push({ t: 'toilet', b: B.map(x => Math.round(x * 1000) / 1000), how: 'form', form: best.one ? 'one' : 'tank', back: u ? (g > 0 ? 'S' : 'N') : (g > 0 ? 'W' : 'E'), nose: n, best }); }   // back：背中（壁側）の向き
   /* 便座の内側の線からも同じ便器が出るので、大きい方だけ残す */
   const lap = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), y = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return x > 0 && y > 0 ? x * y / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) : 0; }, ar = b => (b[2] - b[0]) * (b[3] - b[1]);
   return out.sort((a, b) => ar(b.b) - ar(a.b)).filter((o, i, A) => !A.slice(0, i).some(p => lap(p.b, o.b) > 0.5));
@@ -130,16 +130,16 @@ export function basinsOf(L, sc = 1) {
 
 /* 図面に足す・直す器具を決める。
  * items：図面の全部の線（[{ p:[[x,y],…] }]・m）。fixtures：今ある器具（画面に出る種類 t・箱 b）。skip：表題欄・表の箱
- * 戻り：{ add:[{ t, b, how, form }], fix:[{ i, t, b }] }（fix：形がはっきり違う種類になっている物の直し。t が 'other' の物は、流し台・浴槽の中の鉢を別に数えていた物） */
+ * 戻り：{ add:[{ t, b, how, form, back? }], fix:[{ i, t, b, back? }] }（fix：形がはっきり違う種類になっている物の直し。t が 'other' の物は、流し台・浴槽の中の鉢を別に数えていた物なので、呼び出す側で1つにまとめる） */
 export function findByForm({ items = [], fixtures = [], scale = 1, skip = [] } = {}) {
   const sc = Number(scale) > 0 ? Number(scale) : 1, I = items.filter(e => e && e.p && e.p.length > 1 && !e.dash), add = [], fix = [];
   const box = b => [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], area = b => (b[2] - b[0]) * (b[3] - b[1]), cross = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), y = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return x > 0 && y > 0 ? x * y : 0; };
   const has = (a, x, y) => x > a[0] && x < a[2] && y > a[1] && y < a[3], F = fixtures.map((x, i) => ({ i, t: x && x.t, b: x && x.b ? box(x.b) : null, how: x && x.how })).filter(x => x.b && x.t !== 'other');
   const T = toiletsOf(I, sc), B = basinsOf(loopsOf(I, 2.4 * sc), sc);
-  const turn = (x, c) => { fix.push({ i: x.i, t: c.t, b: c.b }); x.t = c.t; x.b = c.b; };
+  const turn = (x, c) => { fix.push({ i: x.i, t: c.t, b: c.b, ...(c.back ? { back: c.back } : {}) }); x.t = c.t; x.b = c.b; };
   /* 「器具ではない」と外していた物が同じ所にあれば、2つ重ねずにそれを直す（まわりに器具が増えると、外す決まりが解けて、同じ所に2つ出ることがある） */
   const O = fixtures.map((x, i) => ({ i, t: 'other', b: x && x.b && x.t === 'other' ? box(x.b) : null })).filter(x => x.b);
-  const put = c => { if (add.some(a => cross(a.b, c.b) > 0.15 * Math.min(area(a.b), area(c.b)))) return; const o = O.find(x => x.t === 'other' && cross(x.b, c.b) >= 0.6 * Math.max(area(x.b), area(c.b))); if (o) { turn(o, c); F.push(o); } else add.push({ t: c.t, b: c.b, how: 'form', form: c.form }); };
+  const put = c => { if (add.some(a => cross(a.b, c.b) > 0.15 * Math.min(area(a.b), area(c.b)))) return; const o = O.find(x => x.t === 'other' && cross(x.b, c.b) >= 0.6 * Math.max(area(x.b), area(c.b))); if (o) { turn(o, c); F.push(o); } else add.push({ t: c.t, b: c.b, how: 'form', form: c.form, ...(c.back ? { back: c.back } : {}) }); };
   const drop = x => { fix.push({ i: x.i, t: 'other', b: x.b }); x.t = 'other'; };
   for (const c of [...T, ...B]) { const b = c.b, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, me = area(b); if (skip.some(r => has(box(r), cx, cy))) continue;
     const hit = F.filter(x => x.t !== 'other' && cross(x.b, b) > 0.15 * Math.min(area(x.b), me)); if (!hit.length) { put(c); continue; }
