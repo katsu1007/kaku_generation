@@ -229,3 +229,11 @@ test('英語と日本語で二重に書いた部屋の名前は、日本語の�
   const sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
   assert.deepEqual(twinNames([{ i: 1, name: 'Bedroom', poly: sq(0, 0, 3, 3) }, { i: 2, name: 'Bedroom・廊下', poly: sq(3, 0, 6, 3) }, { i: 3, name: 'WC', poly: sq(6, 0, 9, 3) }], D.pairs), { 1: '寝室', 2: '廊下' });
 });
+
+test('表：壁を何本もの線で描いた部屋（段の幅がばらばらで、字の無い段が多い）は、表と見ない', () => {
+  const d = sheet(), at = [2.6, 2.65, 2.73, 5.11, 5.37, 6.96, 8.28, 8.31, 8.35, 8.45].map(y => 5 + y * 2), y0 = at[0], y1 = at[9];
+  at.forEach(y => d.segs.push([24, y, 32.4, y])); d.segs.push([24, y0, 24, y1], [32.4, y0, 32.4, y1]);
+  d.faces.push(face(10, 24, y0, 32.4, y1)); d.texts.push({ t: 'リビング', x: 26, y: 17 }, { t: 'ダイニング', x: 26, y: 13 });
+  const A = analyze(d);
+  assert.equal(A.stats.tables, 0); assert.equal(A.marks[10], undefined);
+});
