@@ -359,3 +359,9 @@ test('浴室文脈：ホテルの客室（ツインなど）は浴槽が付き�
   assert.equal(hasBathContext([{ t: '客室階 平面図 (12F)' }], []), true);
   assert.equal(hasBathContext([{ t: '事務室' }, { t: '会議室' }], []), false);
 });
+
+test('ルール21 形の証拠が無い印（bare。PDFだけに付く）：器具ではない＋要確認にする。人が直した器具・線の形で決めた器具は外さない', () => {
+  const [a, b, c, d] = run([fx('bath', 1.2, 0.7, 0, 0, { bare: true }), fx('bath', 1.2, 0.7, 5, 0, { bare: true, edited: true }), fx('toilet', 0.4, 0.7, 10, 0, { bare: true, how: 'form' }), fx('toilet', 0.4, 0.7, 15, 0)], [unk, unk, unk, unk]);
+  assert.deepEqual([a.shown, a.rule, a.confirm], ['other', 'no-form', true]);
+  assert.equal(b, null); assert.equal(c, null); assert.ok(!d || d.rule !== 'no-form');
+});

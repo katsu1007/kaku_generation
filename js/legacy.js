@@ -185,7 +185,7 @@ export async function readWithFixtures(file, opt = {}) {
     out.rescue = null;
     try {
       await step('器具の取りこぼしが無いか調べています');
-      G(`window.__kxRescue='__pending';window.__kxDoorArcs='__pending';(async()=>{try{
+      G(`window.__kxRescue='__pending';window.__kxDoorArcs='__pending';window.__kxForm=null;(async()=>{try{
         const inp=document.getElementById('file'),file=inp&&inp.files&&inp.files[0];
         if(!file){window.__kxRescue='null';window.__kxDoorArcs='null';return}
         const nm=(file.name||'').toLowerCase();let R=null;
@@ -218,6 +218,8 @@ export async function readWithFixtures(file, opt = {}) {
           if(e.k==='arc'){const rr=e.r*fac,sww=Math.abs(e.sweep||0);if(rr>=.30&&rr<=1.45&&sww>=65&&sww<=115&&!KF_SKIP.test(e.ly||'')&&e.c&&m.length>=2)doorArcs.push({c:KF_G([e.c[0]*fac,e.c[1]*fac],rot).map(q3),r:q3(rr),a:KF_G(m[0],rot).map(q3),b:KF_G(m[m.length-1],rot).map(q3)})}
           L.push(e)});
         window.__kxDoorArcs=JSON.stringify(doorArcs);
+        /* 形で器具を探す部品（js/fixform.js）の材料：字・寸法・電気などのレイヤーを除いた全部の線を、折れ線（m・図面の向き）で渡す */
+        window.__kxForm=L.filter(e=>!KF_SKIP.test(e.ly||'')).map(e=>{let p;if(e.k==='line')p=[e.a,e.b];else if(e.k==='poly')p=e.closed&&e.pts.length>2?[...e.pts,e.pts[0]]:e.pts;else if(e.k==='circle'){p=e.ell||null;if(!p){const r=e.r,nn=r*fac<.05?12:32;p=Array.from({length:nn+1},(_,k)=>[e.c[0]+r*Math.cos(k*2*Math.PI/nn),e.c[1]+r*Math.sin(k*2*Math.PI/nn)])}}else p=e.pts||[];return{ly:e.ly||'',dash:!!e.dash,p:p.map(v=>KF_G([v[0]*fac,v[1]*fac],rot))}});
         const FURN=/家具|什器|備品|データ|デスク|FURN|DATA/i;
         const cand=new Set(Object.keys(st).filter(ly=>{const s=st[ly];return s.n>=6&&s.t>0&&s.l/s.t>=.6&&doorLy.has(ly)&&!KF_SKIP.test(ly)&&!FURN.test(ly)}));
         if(!cand.size){window.__kxRescue='null';return}
@@ -232,6 +234,7 @@ export async function readWithFixtures(file, opt = {}) {
       }catch(e){window.__kxRescue='null';window.__kxDoorArcs='null'}})()`);
       const rj = await wait(() => { const v = G('window.__kxRescue'); return (typeof v === 'string' && v !== '__pending') ? v : null; }, 90000);
       if (rj && rj !== 'null') { try { out.rescue = JSON.parse(rj); } catch (e) { out.rescue = null; } }
+      const fm = G('window.__kxForm'); if (Array.isArray(fm)) out.form = fm;   // 案件には覚えない（読み込みの間だけ使う）
     } catch (e) { console.warn('器具の救済の材料を取れませんでした', e); out.rescue = null; }
     /* ドア円弧のペア化（親子ドア・両開き）：救済の材料取りのついでに集めた円弧からペアを作り、
      * openScan のドアランをペア全幅に広げる（js/doorpair.js）。小さい扉（375〜400mm）は

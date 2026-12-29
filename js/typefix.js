@@ -376,7 +376,7 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
   const F = (fixtures || []).map((x, i) => {
     if (!x || !x.b) return null;
     const w = Math.abs(x.b[2] - x.b[0]) * 1000 / f, h = Math.abs(x.b[3] - x.b[1]) * 1000 / f;
-    return { i, t: x.t, b: x.b, edited: !!x.edited, howLock: !!x.howLock, how: !!x.how, bowl: !!(x.sf && x.sf.innerClosed), c: ctr(x.b), short: Math.min(w, h), long: Math.max(w, h), v: verdicts[i] || null };
+    return { i, t: x.t, b: x.b, edited: !!x.edited, howLock: !!x.howLock, how: !!x.how, bare: !!x.bare, bowl: !!(x.sf && x.sf.innerClosed), c: ctr(x.b), short: Math.min(w, h), long: Math.max(w, h), v: verdicts[i] || null };
   });
   /* 幾何（ボウル数・タンク帯・槽の内形）は要る器具だけ遅延計算する。
    * hasFaces は「面が取れている図面か」の印（ルール4 が、面が無い時に
@@ -428,6 +428,10 @@ export function correctFixtureTypes(fixtures = [], { verdicts = [], texts = [], 
     if (!a.how && TABLE_TYPES.has(a.t) && isTable(a.b, a.i)) return { shown: 'other', rule: 'table', confirm: true,
         reason: '向かい合う両側に椅子のような曲線が並んでいるため、机・テーブルとして器具ではない物として表示' };
     if (a.edited) return null;
+    /* ルール21 形の証拠が無い（bare。PDF だけ。読み込む時に js/fixform.js が付ける）：便座・鉢と排水・槽の形がどこにも無い箱。人の絵・食卓・収納・扉・壁の角を、
+       浴槽・洗面台・便器と数えていた（ホテルAのPDF・かつの指摘・2026-12-29） */
+    if (!a.how && a.bare) return { shown: 'other', rule: 'no-form', confirm: true,
+      reason: '便座・洗面の鉢・浴槽のふちなど、器具の形の線が見つからないため、器具ではない物として表示' };
     /* ルール20 引き出し（ワゴン）は器具ではない：箱いっぱいに渡る平行な線が細かく並ぶ物（教習所Aの受付の机の下・かつ：器具ではない・2026-12-06）。
        前は「部屋の外」の決まり（ルール17）でたまたま外れていたが、家具の下の床をまとめると部屋の中になって残った */
     if (!a.how && TABLE_TYPES.has(a.t) && isDrawer(a.b)) return { shown: 'other', rule: 'drawer', confirm: true,

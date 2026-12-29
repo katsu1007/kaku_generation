@@ -63,6 +63,7 @@ import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, sc
 import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
 import { roomTypes } from './fixroom.js';
 import { findTroughs, findLabelled, findTubs, curvesOf } from './fixextra.js';
+import { findByForm } from './fixform.js';
 import { mergeBowls, bowlNote } from './bowltable.js';
 import { fixFloor } from './fixfloor.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
@@ -660,7 +661,7 @@ export function symList(d) {
    * 器具の救済が線の形で決めた器具（how）は、それより先に救済の判定を出す（拾い方と符の表示を揃える。2026-11-22）。
    * 表・表題欄の中の器具は、図面にも出さないので一覧にも並べない（fixturesInRegions＋むぎの sw.52 の titleRegionFlags） */
   const HOW = { jbowl: '和式便器', detail: '洋式大便器', sk: '流し・SK', bowlrow: '洗面器', bowls: '洗面器', basin: '洗面器', taps: '長い手洗い流し' };
-  const howCat = x => x.how === 'label' ? (FIX_NAMES[x.t] || '') : HOW[x.how];   // label：図面に器具の名前が書いてある箱（js/fixextra.js）
+  const howCat = x => x.how === 'label' || x.how === 'form' ? (FIX_NAMES[x.t] || '') : HOW[x.how];   // label：図面に器具の名前が書いてある箱（js/fixextra.js）。form：線の形で見つけた器具（js/fixform.js）
   const inReg = fixturesInRegions(d);
   const isCol = columnChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1);
   const isTab = tableChecker((d.plan && d.plan.segs) || null, scale > 0 ? scale : 1, fx.map(x => x && x.b));   /* 机・テーブル（種類の直しのルール10と同じ見方） */
@@ -689,9 +690,12 @@ export function symList(d) {
   let ctxs = [];
   try { ctxs = buildChairContexts(fu, baseFu, { zones: d.zones || [], faces, fixtures: fx, texts: (src2 && src2.texts) || [] }, scale); } catch (e) { ctxs = []; }
   const bkey = b => b.map(v => Math.round(v * 1000)).join(','), promoBox = new Set(fx.filter(x => x && x.b && (x.how === 'promote' || x.how === 'taps' || x.how === 'label') && x.t !== 'other').map(x => bkey(x.b)));
+  /* 線の形で見つけた器具（js/fixform.js）の線のかたまりは、家具の一覧に二重に出さない（人が「器具ではない」にした時は、家具側に戻る） */
+  const formBox = fx.filter(x => x && x.b && x.how === 'form' && x.t !== 'other').map(x => x.b), onForm = b => formBox.some(f => { const w = Math.min(b[2], f[2]) - Math.max(b[0], f[0]), h = Math.min(b[3], f[3]) - Math.max(b[1], f[1]); return w > 0 && h > 0 && w * h >= 0.7 * (b[2] - b[0]) * (b[3] - b[1]); });
   fu.forEach((x, j) => {
     if (!x || !x.b) return;
     if (x.promoted && promoBox.has(bkey(x.b))) return; /* 器具に昇格した家具（js/fixpromote.js）は器具側に出す（器具が消された・「器具ではない」にされた時は家具側に戻す） */
+    if (formBox.length && onForm(x.b)) return;
     if (x.door || x.sub) return; /* 人の絵にくっついた机の天板（sub）は机と椅子の見分けだけが使う。ドアのそばのかたまり（器具への昇格の材料だけ。js/furndetect.js）は家具の一覧に出さない */
     if (exclFlags[j]) return; /* 層B：物ではない物は一覧に出さない */
     const r = ctxs[j] ? classifyCluster(x, mine, ctxs[j], scale, bareFlags[j]) : baseFu[j];
@@ -791,7 +795,7 @@ export function typeFixMap(d) {
   const fx = (d && d.fixtures) || [];
   if (!fx.length) return [];
   const S = symList(d);
-  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}:${x.added ? 1 : 0}:${x.b ? x.b.map(v => Math.round(v * 100)).join('/') : ''}`).join(',');   // 位置も入れる（便所の外・階段のルールは場所で決まる）
+  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}:${x.bare ? 1 : 0}:${x.added ? 1 : 0}:${x.b ? x.b.map(v => Math.round(v * 100)).join('/') : ''}`).join(',');   // 位置も入れる（便所の外・階段のルールは場所で決まる）
   const zsig = (d.zones || []).map(z => `${z.name || ''}|${(z.faces || []).join(',')}`).join(';');
   const c = tfCache.get(d);
   if (c && c.S === S && c.tsig === tsig && c.zsig === zsig && c.psegs === ((d.plan && d.plan.segs) || null) && c.pfaces === ((d.plan && d.plan.faces) || null) && c.src2 === (d.src2 || null)) return c.map;
@@ -2840,6 +2844,14 @@ function stepRooms(ctx) {
           const tb = findTubs({ ...I, fixtures: [...allFixtures, ...tr, ...lb] }).map(q => ({ t: 'bath', b: q.b, src: 'extra', how: 'tub' }));   // 浴室の、入れ子の四角の浴槽
           if (tr.length || lb.length || tb.length) { allFixtures = [...allFixtures, ...tr, ...lb, ...tb]; p.drawing.fixtures = allFixtures; }
         } catch (e2) { console.warn('器具の拾い足しに失敗', e2); } }
+        /* 形で見つけた器具（レイヤーを見ない）を足す。壁も器具も1つのレイヤーに描いた図面・PDF で、丸ごと抜けていた便器・手洗いなど（js/fixform.js・2026-12-29） */
+        if (cad && res.form && res.form.length) { try {
+          const ssF = symScaleFor(p.drawing), cur = shownFixtures(p.drawing), seen = cur.length === allFixtures.length ? cur.map((x, i) => ({ ...x, raw: allFixtures[i].t, ...(allFixtures[i].how ? { how: allFixtures[i].how } : {}) })) : allFixtures, A = p.drawing.analysis || {};
+          const FF = findByForm({ items: res.form, strict: files.some(f => f && f.pdfView), fixtures: seen, scale: (ssF && ssF.factor > 0) ? ssF.factor : 1, skip: (A.regions || []).filter(r => r && r.box && (r.type === 'title' || r.type === 'table')).map(r => r.box) });
+          /* PDF（レイヤーが無い図面）：便座・鉢と排水・槽のどれも見つからない物は「器具ではない」で出し、要確認の印を付ける（人の絵・机・収納・壁の角を、浴槽や洗面台と数えていた。かつの指摘・2026-12-29） */
+          if (FF.bare.length) { const z = new Set(FF.bare); allFixtures = allFixtures.map((x, i) => (z.has(i) ? { ...x, bare: true } : x)); p.drawing.fixtures = allFixtures; }
+          if (FF.add.length || FF.fix.length) { const m = new Map(FF.fix.map(x => [x.i, x])); allFixtures = [...allFixtures.map((x, i) => (m.has(i) ? (m.get(i).t === 'other' ? null : { ...(({ back, out, sf, ...y }) => y)(x), ...(({ i, ...y }) => y)(m.get(i)), how: 'form', formFrom: x.t }) : x)).filter(Boolean), ...FF.add.map(x => ({ ...x, src: 'extra' }))]; p.drawing.fixtures = allFixtures; }
+        } catch (e2) { console.warn('形で器具を探せませんでした', e2); } }
         /* 1つの台に並んだボウルは、洗面台1台にまとめる（js/bowltable.js。かつが確かめた図面の1階：ボウルが2つの洗面化粧台1台） */
         if (cad) { try { const ssB = symScaleFor(p.drawing), B = mergeBowls(allFixtures, [...(res.plan.segs || []), ...(res.plan.ignSegs || [])], (ssB && ssB.factor > 0) ? ssB.factor : 1); if (B.n) { allFixtures = B.fixtures; p.drawing.fixtures = allFixtures; } } catch (e2) { console.warn('並んだボウルをまとめられませんでした', e2); } }
         /* 区画の仕上げ。器具が全部決まった後（まとめる段・候補の名前は、もう済んでいる）：
