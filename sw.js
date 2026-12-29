@@ -96,6 +96,8 @@ const CORE = [
   "./js/planview.js",
   "./js/sheetpic.js",
   "./js/legacy.js",
+  "./js/legend.js",
+  "./js/legendui.js",
   "./js/pdfvec.js",
   "./js/pdfsee.js",
   "./js/pdfpattern.js",
