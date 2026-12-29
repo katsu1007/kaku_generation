@@ -102,7 +102,7 @@ export function toiletsOf(items, sc = 1, dbg = null) {   // dbg に配列を渡�
  *   洗面台：長い台に同じ大きさの鉢が2つ以上並ぶ（台で1つ）・60cm 以上の台に鉢が1つ
  *   浴槽  ：幅 60〜100cm・長さ 1.05〜1.9m の四角の内側に、ふちが 2〜16cm の槽がもう1つあり、槽の中の端に排水の丸が1つだけ
  *   小便器：背中が平らで前が丸い、幅と奥行が同じくらいの物が、同じ壁ぎわに2つ以上並ぶ */
-export function basinsOf(L, sc = 1) {
+export function basinsOf(L, sc = 1, Q = null) {
   const near = grid(L), out = [], dot = o => o.L <= 0.095 * sc && o.S >= 0.015 * sc && o.L / o.S <= 1.3, rect = o => o.fill >= 0.93, ar = o => o.w * o.h, D0 = [];
   for (const o of L) { if (o.S < 0.19 * sc || o.L > 3.8 * sc || o.fill < 0.6) continue; const I = near(o.b, 0.02).filter(q => q !== o && inside(q, o) && !same(q.b, o.b)), D = I.filter(dot), B = I.filter(q => !dot(q) && q.S >= 0.11 * sc && q.fill >= 0.6);
     if (!B.length) continue; const S = o.S / sc, M = o.L / sc, hz = o.w >= o.h, top = B.filter(q => !B.some(p => p !== q && inside(q, p) && ar(p) < 0.9 * ar(o)));
@@ -127,12 +127,21 @@ export function basinsOf(L, sc = 1) {
   const S0 = L.filter(o => o.S >= 0.012 * sc && o.S <= 0.035 * sc && o.L >= 0.07 * sc && o.L <= 0.22 * sc && o.L / o.S >= 3.5 && o.cv >= 3 && o.open);   // 両端が丸い細長い穴（椅子の座面の持ち手）は使わない
   S0.forEach(p => { const v = p.h > p.w, C = near(p.b, 0.02).filter(o => o.fill >= 0.93 && o.S >= 0.2 * sc && o.S <= 0.62 * sc && o.L <= 0.85 * sc && !o.open).filter(o => { const lo = v ? o.b[0] : o.b[1], len = v ? o.w : o.h, c = v ? p.x : p.y, a0 = v ? o.b[1] : o.b[0], a1 = v ? o.b[3] : o.b[2], q0 = v ? p.b[1] : p.b[0], q1 = v ? p.b[3] : p.b[2];
       if (Math.abs(c - lo - len / 2) > 0.12 * len || q1 < a0 || q0 > a1) return false; const e = p.end[v ? 1 : 0], lowSide = e - (q0 + q1) / 2 < 0; return Math.abs(e - (q0 + q1) / 2) > 0.3 * (q1 - q0) && (lowSide ? e - a0 : a1 - e) <= 0.2 * sc && (lowSide ? a1 - q1 : q0 - a0) >= 0.1 * sc; }).sort((a, b) => ar(a) - ar(b))[0];
-    if (C && !out.some(x => inside(C, x.o, 0.02 * sc) || inside(x.o, C, 0.02 * sc))) out.push({ t: 'sink', o: C, tap: 1 }); });
+    if (C && !out.some(x => inside(C, x.o, 0.02 * sc) || inside(x.o, C, 0.02 * sc))) out.push({ t: 'sink', o: C, tap: 1 }); else if (!C && Q) { const o = sidesOf(p, Q, sc); if (o && !out.some(x => inside(o, x.o, 0.02 * sc) || inside(x.o, o, 0.02 * sc))) out.push({ t: 'sink', o, tap: 1 }); } });
   /* 同じ物が二重の線で出た時・台の中の鉢が別に出た時は、大きい方だけ */
   out.sort((a, b) => ar(b.o) - ar(a.o)); const kept = out.filter((x, i) => !out.slice(0, i).some(y => inside(x.o, y.o, 0.02 * sc)));
   return kept.map(x => ({ t: x.t, b: x.o.b.map(v => Math.round(v * 1000) / 1000), how: 'form', form: 'basin', ...(x.bowls ? { bowls: x.bowls } : {}) }));
 }
 
+/* 手前のふちが描いていない鉢（輪にならない）：蛇口の口の先の所で、左右に同じ距離（8〜30cm）・同じ長さ・同じ端のふちの線がある物。一番外の組を鉢の大きさにする */
+function sidesOf(p, Q, sc) {
+  const v = p.h > p.w, u = v ? 0 : 1, w = 1 - u, ax = v ? p.x : p.y, e = p.end[w], tip = p.b[w] + p.b[w + 2] - e, g = 0.31 * sc, W = v ? Q.box(ax - g, tip - 0.6 * sc, ax + g, tip + 0.6 * sc) : Q.box(tip - 0.6 * sc, ax - g, tip + 0.6 * sc, ax + g), M = new Map();
+  for (const s of W) { if (Math.abs(s[u] - s[u + 2]) > 0.003 * sc || s[4] > 0.9 * sc) continue; const d = s[u] - ax; if (Math.abs(d) < 0.08 * sc || Math.abs(d) > 0.3 * sc) continue; const k = Math.round(d / (0.004 * sc)); if (!M.has(k)) M.set(k, []); M.get(k).push([Math.min(s[w], s[w + 2]), Math.max(s[w], s[w + 2])]); }
+  /* 同じ所に続く線をつなぎ、蛇口の先を通る1本にする */
+  const run = a => { a.sort((x, y) => x[0] - y[0]); let c = null; for (const q of a) { if (c && q[0] <= c[1] + 0.015 * sc) c[1] = Math.max(c[1], q[1]); else { if (c && c[0] <= tip && c[1] >= tip) return c; c = q.slice(); } } return c && c[0] <= tip && c[1] >= tip ? c : null; };
+  let best = null; for (const [k, a] of M) { if (k < 0) continue; const x = run(a), y = [-k, -k - 1, -k + 1].map(j => M.get(j)).filter(Boolean).map(run).find(Boolean); if (!x || !y || Math.abs(x[0] - y[0]) > 0.01 * sc || Math.abs(x[1] - y[1]) > 0.01 * sc) continue; const l = x[1] - x[0]; if (l < 0.24 * sc || l > 0.65 * sc) continue; if (!best || k > best.k) best = { k, x }; }
+  if (!best) return null; const d = best.k * 0.004 * sc, q = v ? [ax - d, best.x[0], ax + d, best.x[1]] : [best.x[0], ax - d, best.x[1], ax + d]; return { b: q, w: q[2] - q[0], h: q[3] - q[1], x: (q[0] + q[2]) / 2, y: (q[1] + q[3]) / 2 };
+}
 /* 器具の形の証拠が1つも無い物の番号。証拠：便器の形・便座や小便器の丸い先・台と鉢・鉢と排水や水栓の丸・浴槽の二重のふち。
  * レイヤーのある図面では使わない（証拠が描いていない本物の器具もあり、そこはレイヤーの名前で分かるため） */
 function bareOf(I, LL, T, B, F, sc) {
@@ -178,7 +187,7 @@ export function findByForm({ items = [], fixtures = [], scale = 1, skip = [], st
   const sc = Number(scale) > 0 ? Number(scale) : 1, I = items.filter(e => e && e.p && e.p.length > 1 && !e.dash), add = [], fix = [];
   const box = b => [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], area = b => (b[2] - b[0]) * (b[3] - b[1]), cross = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), y = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return x > 0 && y > 0 ? x * y : 0; };
   const has = (a, x, y) => x > a[0] && x < a[2] && y > a[1] && y < a[3], F = fixtures.map((x, i) => ({ i, t: x && x.t, b: x && x.b ? box(x.b) : null, how: x && x.how })).filter(x => x.b && x.t !== 'other');
-  const T = toiletsOf(I, sc), LL = loopsOf(I, 2.4 * sc), B = basinsOf(LL, sc);
+  const T = toiletsOf(I, sc), LL = loopsOf(I, 2.4 * sc), B = basinsOf(LL, sc, segGrid(I, 0.2 * sc, 3 * sc));
   /* 今は別の決まりで「器具ではない」になっている物（raw＝元の種類）も見る。近くに器具が増えると、その決まりが解けて戻ってくることがある */
   const bare = strict ? bareOf(I, LL, T, B, [...F, ...fixtures.map((x, i) => ({ i, t: x && x.raw, b: x && x.b ? box(x.b) : null, how: x && x.how })).filter(x => x.b && x.t && x.t !== 'other' && fixtures[x.i].t === 'other')], sc) : [], none = new Set(bare); F.forEach(x => { if (none.has(x.i)) x.t = 'other'; });
   const turn = (x, c) => { fix.push({ i: x.i, t: c.t, b: c.b, ...(c.back ? { back: c.back } : {}) }); x.t = c.t; x.b = c.b; };
