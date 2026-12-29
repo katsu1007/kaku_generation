@@ -4,6 +4,7 @@ import argparse, glob, json, os
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+import room_split  # 部屋の「広さ」と「分け方」を別々に採点する（tests/room_split.py）
 H0=os.environ.get('KAKU_TESTS','../gaisan/kaku-tests')  # 非公開の gaisan リポジトリの kaku-tests（図面と正解はここには入れない）
 URL=os.environ.get('KAKU_URL','http://localhost:8765/')  # 新しいKAKUを置いたローカルのサーバー
 parser = argparse.ArgumentParser(description='既存の正解付き図面を通常の画面から読み込む回帰テスト')
@@ -63,7 +64,7 @@ with sync_playwright() as p:
         r={'faces':len(areas),'fxc':{},'open':round(sum(x['len'] for v in d['open'].values() for x in v),2)}
         for x in d['fx']: r['fxc'][x['t']]=r['fxc'].get(x['t'],0)+1
         if A.get('fixtures') is not None and key!='__jww__':
-            det=[{'t':x['t'],'b':x['b'],'back':x['back']} for x in d['fx']]
+            det=[{'t':x['t'],'b':x['b'],'back':x.get('back')} for x in d['fx']]
             fx=A.get('fixtures',[]);used=set();h=t=bk=0
             for a in fx:
                 ab=a.get('bbox') or a.get('bbox_mm');cx=(ab[0]+ab[2])/2;cy=(ab[1]+ab[3])/2
@@ -80,13 +81,15 @@ with sync_playwright() as p:
                 m=[i for i,v in enumerate(areas) if i not in used and ar and abs(v-ar)<=max(.3,ar*.15)]
                 if m:used.add(m[0]);hr+=1
             r['room']=hr;r['rooms']=len(A['rooms'])
+            # 上の room は「広さの近い区画があるか」だけで、場所も分け方も見ていない。部屋の形を重ねた点も付ける
+            r['split']=room_split.measure(A,pg.evaluate(room_split.ROOMS_JS,pid))
         res[key] = r
         if not args.summary_only: print('  読んだ', key, r['faces'], r['fxc'], flush=True)
     b.close()
 
 if args.scores:
     args.scores.write_text(json.dumps(res, ensure_ascii=False))
-bad = []
+bad, hint = [], []   # hint＝不合格にはしない、見ておく事
 if base is not None and args.against and res.keys() != base.keys():
     bad.append('比較する図面セットが一致しません')
 for index, (k, r) in enumerate(res.items(), start=1):
@@ -112,15 +115,41 @@ for index, (k, r) in enumerate(res.items(), start=1):
             bad.append(f"{label} {metric}: {o[metric]} → {r.get(metric, 0)}")
     if r.get('extra', 0) > o.get('extra', 0):
         bad.append(f"{label} extra: {o.get('extra', 0)} → {r['extra']}")
+    # 分け方：合計の広さが合っていても、部屋がくっついた・分かれた・抜けたら知らせる（前の採点に無ければ比べない）
+    for level, now in (r.get('split') or {}).items():
+        was = (o.get('split') or {}).get(level)
+        if was and now['match'] < was['match']:
+            bad.append(f"{label} 部屋の分け方（{level}）1対1で合う部屋: {was['match']} → {now['match']}（正解 {now['answers']}）")
+        elif was and now.get('f1', 1) < was.get('f1', 1) - 1e-9:
+            bad.append(f"{label} 部屋の分け方（{level}）点: {was['f1']} → {now['f1']}（余り {was['spare']} → {now['spare']}、正解の外 {was['outside']} → {now['outside']}）")
+        elif was and now.get('tight', 0) < was.get('tight', 0):
+            bad.append(f"{label} 部屋の分け方（{level}）{'広さも近い' if level == 'points' else '形もきっちり合う'}部屋: {was['tight']} → {now['tight']}")
+        elif was and level != 'points' and now['double'] > was.get('double', 0):
+            bad.append(f"{label} 部屋の分け方（{level}）同じ床を二度数えた部屋: {was.get('double', 0)} → {now['double']}")
+        elif was and now.get('one', 0) > was.get('one', 0):
+            hint.append(f"{label} 部屋の分け方（{level}）まとめた数え方か1区画ずつの、片方でしか合わない部屋: {was.get('one', 0)} → {now['one']}")
+        elif was and was.get('fit') and len(was['fit']) == len(now.get('fit') or []) and max(p - q for p, q in zip(was['fit'], now['fit'])) > 0.05:
+            p, q = max(zip(was['fit'], now['fit']), key=lambda v: v[0] - v[1])
+            hint.append(f"{label} 部屋の分け方（{level}）重なり具合が下がった部屋があります: {p} → {q}")   # 不合格にはしない
     if r['faces'] != o['faces']:
         bad.append(f"{label} faces: {o['faces']} → {r['faces']}")
     if not args.summary_only:
         print(label, {m: r[m] for m in ('faces', 'hit', 'type', 'back', 'extra', 'room', 'open') if m in r})
 
+for level, word in (('zone', '名前でまとめた部屋'), ('room', '1区画ずつの部屋'), ('points', '点だけの正解')):
+    S = [r['split'][level] for r in res.values() if r.get('split') and level in r['split']]
+    if S and level != 'points':
+        T = room_split.total(S)
+        print(f"{word}（{len(S)} 枚）: 分け方の点 {T['f1']}（正解 {T['answers']}・合う {T['match']}（うち形もきっちり {T['tight']}）・くっつき {T['joined']}・対象外にした {T['off']}・取れていない {T['lost']}・余り {T['spare']}（うち同じ床の2重 {T['double']}）・正解の外 {T['outside']}）／広さの合計の差 {T['area_diff']:+}%・図面ごとの差の平均 {T['area_diff_mean']}%")
+    elif S:
+        T = {k: sum(x[k] for x in S) for k in S[0]}
+        print(f"{word}（{len(S)} 枚。部屋の場所のずれは分からない）: 正解 {T['answers']}・合う {T['match']}（うち広さも近い {T['tight']}、点のすぐ横で見つけた {T['near']}、片方の数え方だけ {T['one']}）・くっつき {T['joined']}・対象外にした {T['off']}・取れていない {T['lost']}")
+
 if errs:
     bad.append(f'ブラウザのJavaScriptエラー {len(errs)}件')
     if not args.summary_only: print(*errs[:3], sep='\n')
 print(f'正解付きDXF {len(files)} 枚、読み取り成功 {sum("err" not in res[k] for k, _, _ in items if k != "__jww__")} 枚')
+if hint: print('参考：', *hint, sep='\n')
 if bad:
     print(*bad, sep='\n')
     raise SystemExit(1)
