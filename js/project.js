@@ -63,6 +63,7 @@ import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, sc
 import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
 import { roomTypes } from './fixroom.js';
 import { findTroughs, findLabelled, findTubs, curvesOf } from './fixextra.js';
+import { findByForm } from './fixform.js';
 import { mergeBowls, bowlNote } from './bowltable.js';
 import { fixFloor } from './fixfloor.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
@@ -2840,6 +2841,12 @@ function stepRooms(ctx) {
           const tb = findTubs({ ...I, fixtures: [...allFixtures, ...tr, ...lb] }).map(q => ({ t: 'bath', b: q.b, src: 'extra', how: 'tub' }));   // 浴室の、入れ子の四角の浴槽
           if (tr.length || lb.length || tb.length) { allFixtures = [...allFixtures, ...tr, ...lb, ...tb]; p.drawing.fixtures = allFixtures; }
         } catch (e2) { console.warn('器具の拾い足しに失敗', e2); } }
+        /* 形で見つけた器具（レイヤーを見ない）を足す。壁も器具も1つのレイヤーに描いた図面・PDF で、丸ごと抜けていた便器・手洗いなど（js/fixform.js・2026-12-29） */
+        if (cad && res.form && res.form.length) { try {
+          const ssF = symScaleFor(p.drawing), cur = shownFixtures(p.drawing), seen = cur.length === allFixtures.length ? cur : allFixtures, A = p.drawing.analysis || {};
+          const FF = findByForm({ items: res.form, fixtures: seen, scale: (ssF && ssF.factor > 0) ? ssF.factor : 1, skip: (A.regions || []).filter(r => r && r.box && (r.type === 'title' || r.type === 'table')).map(r => r.box) });
+          if (FF.add.length || FF.fix.length) { const m = new Map(FF.fix.map(x => [x.i, x])); allFixtures = [...allFixtures.map((x, i) => (m.has(i) ? { ...x, t: m.get(i).t, b: m.get(i).b, how: 'form', formFrom: x.t } : x)), ...FF.add.map(x => ({ ...x, src: 'extra' }))]; p.drawing.fixtures = allFixtures; }
+        } catch (e2) { console.warn('形で器具を探せませんでした', e2); } }
         /* 1つの台に並んだボウルは、洗面台1台にまとめる（js/bowltable.js。かつが確かめた図面の1階：ボウルが2つの洗面化粧台1台） */
         if (cad) { try { const ssB = symScaleFor(p.drawing), B = mergeBowls(allFixtures, [...(res.plan.segs || []), ...(res.plan.ignSegs || [])], (ssB && ssB.factor > 0) ? ssB.factor : 1); if (B.n) { allFixtures = B.fixtures; p.drawing.fixtures = allFixtures; } } catch (e2) { console.warn('並んだボウルをまとめられませんでした', e2); } }
         /* 区画の仕上げ。器具が全部決まった後（まとめる段・候補の名前は、もう済んでいる）：
