@@ -7,6 +7,7 @@
 import { DEFAULTS, isRoomBased, lineQty, hasCode } from './calc.js';
 import { fixturesInUse } from './sheets.js';
 import { legendCount } from './legend.js';
+import { roomFixtureGaps } from './roomcheck.js';
 
 const FIX = {
   toilet: ['便器', ['便器', 'トイレ']], urinal: ['小便器', ['小便器']], counter: ['洗面台', ['洗面']], sink: ['手洗器・流し', ['手洗', '流し']],
@@ -15,7 +16,9 @@ const FIX = {
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const has = (lines, re) => lines.some(l => re.test(`${l.name || ''} ${l.spec || ''}`));
 
-export function workChecks(project, opt = DEFAULTS) {
+/* counted：図面の器具を、見積もりに数える時の種類で並べた物（js/project.js の countedFixtures）。種類の直し（机・椅子を外すなど）を通した数で見るために渡す。
+ * 渡さない時は、保存してある種類で数える */
+export function workChecks(project, opt = DEFAULTS, counted = null) {
   const o = { ...DEFAULTS, ...opt };
   const p = project, rooms = p.rooms || [], lines = p.lines || [], d = p.drawing || {};
   const out = [];
@@ -67,10 +70,11 @@ export function workChecks(project, opt = DEFAULTS) {
   });
 
   /* 図面の器具 */
-  const fx = d.fixtures || [], cnt = {}, use = fixturesInUse(d);   // 使わない図・表・表題欄の中の器具は数えない
-  /* 確認の流れ（js/review.js）で却下した器具は数えない・採用で決めた種類で数える */
-  const RV = (d.review && d.review.fx) || {};
-  fx.forEach((x, k) => { if (!use[k]) return; const rec = RV[k]; if (rec && rec.d === 'reject') return; const t = (rec && rec.d === 'adopt' && rec.t) || x.t; cnt[t] = (cnt[t] || 0) + 1; });
+  const cnt = {};
+  /* 使わない図・表・表題欄の中の器具は数えない（off）。確認の流れ（js/review.js）で却下した器具は数えない・採用で決めた種類で数える */
+  const FX = counted && counted.length === (d.fixtures || []).length ? counted : (() => { const use = fixturesInUse(d), RV = (d.review && d.review.fx) || {};
+    return (d.fixtures || []).map((x, k) => { const rec = RV[k]; return !x || (rec && rec.d === 'reject') ? null : { t: (rec && rec.d === 'adopt' && rec.t) || x.t, b: x.b, off: !use[k] }; }); })();
+  FX.forEach(x => { if (x && !x.off) cnt[x.t] = (cnt[x.t] || 0) + 1; });
   if (cnt.unknown) add('fxUnknown', 'warn', `図面に「判定保留」の器具が ${cnt.unknown} 個あります。図面で種類を決めてください。`, { step: 2 });
   Object.keys(FIX).forEach(t => {
     const [label, words] = FIX[t];
@@ -89,6 +93,17 @@ export function workChecks(project, opt = DEFAULTS) {
   });
   if (cnt.toilet || cnt.urinal || cnt.counter || cnt.sink || cnt.slop || cnt.trough || cnt.bath || cnt.kitchen) {
     if (lines.some(l => l.fromFix) && !lines.some(l => l.pipe || /^(pipe|spipe)$/.test(l.cat || ''))) add('fxPipe', 'tip', '設備の器具が入っていますが、給排水の配管の行がありません。配管もやり替える工事なら入れてください。', { step: 3 });
+  }
+
+  /* 部屋の名前と器具の食い違い：「男子トイレ」なのに便器が1つも数に入っていない、など（js/roomcheck.js）。同じ器具の行を手で入れてある案件では言わない */
+  if (d.plan && Array.isArray(d.plan.faces) && Array.isArray(d.fixtures)) {
+    const byHand = { toilet: /便器/, bath: /浴槽|ユニットバス/, basin: /洗面|手洗/, kitchen: /キッチン|流し台/ };
+    const hand = kind => lines.some(l => !l.fromFix && num(lineQty(l, rooms, o, lines)) > 0 && !/^demo/.test(l.cat || '') && !/解体|撤去|処分/.test(l.name || '') && byHand[kind].test(l.name || ''));
+    /* 同じ器具の部屋は1行にまとめる。「要らない」にした後で別の部屋も無くなった時は、また出す（部屋の id を key に入れる） */
+    const G = new Map(); roomFixtureGaps({ rooms: rooms.filter(r => r.src === 'plan'), faces: d.plan.faces, fixtures: FX.filter(Boolean), zones: d.zones || [] }).filter(g => !hand(g.kind)).forEach(g => { const k = g.kind + (g.off ? ':off' : ''); if (!G.has(k)) G.set(k, []); G.get(k).push(g); });
+    G.forEach((L, k) => { const R = L.map(g => g.room), c = {}; R.forEach(r => { c[r.name] = (c[r.name] || 0) + 1; }); const N = Object.keys(c), who = N.slice(0, 4).map(n => `「${n}」${c[n] > 1 ? `（${c[n]}部屋）` : ''}`).join('') + (N.length > 4 ? ` ほか${N.slice(4).reduce((s, n) => s + c[n], 0)}部屋` : '');
+      add(`roomFx:${k}:${R.map(r => r.id).sort().join(',')}`, 'tip', L[0].off ? `${who}の${L[0].label}は、使わない図などの中にあるので、数に入っていません。工事をする部屋なら、使う図の選び方を確かめてください。`
+        : `${who}に、${L[0].label}が1つも数に入っていません。図面に描いていないか、読み取れていないかもしれません。図面か現場で、数を確かめてください。`, { step: 2, roomId: R[0].id }); });
   }
 
   /* 照明・コンセント */
@@ -145,4 +160,4 @@ export function workChecks(project, opt = DEFAULTS) {
 }
 
 /* 画面に出す分（「この案件では要らない」にした物を除く） */
-export const openChecks = (project, opt) => workChecks(project, opt).filter(x => !x.off);
+export const openChecks = (project, opt, counted) => workChecks(project, opt, counted).filter(x => !x.off);

@@ -143,3 +143,36 @@ test('仕上げの行に入っていない部屋（一部だけ抜けている�
 test('空の案件でも落ちない', () => {
   assert.deepEqual(workChecks({}).map(x => x.key), ['customer', 'pname']);
 });
+
+test('部屋の名前と器具の食い違い：便所なのに便器が1つも数に入っていない', () => {
+  const sq = (i, x) => ({ i, area: 4, poly: [[x, 0], [x + 2, 0], [x + 2, 2], [x, 2]] });
+  const mk = (over = {}) => { const p = base(); p.rooms = [{ id: 'a', name: '男子トイレ', src: 'plan', faces: [1], w: 2, d: 2, h: 2.5, qty: 1 }, { id: 'b', name: '事務室', src: 'plan', faces: [2], w: 2, d: 2, h: 2.5, qty: 1 }];
+    p.drawing = { plan: { faces: [sq(1, 0), sq(2, 3)] }, fixtures: [], ...over }; return p; };
+  const rf = (p, counted) => openChecks(p, undefined, counted).filter(x => x.key.startsWith('roomFx:'));
+  const [x, ...rest] = rf(mk()); assert.deepEqual(rest, []);
+  assert.deepEqual([x.key, x.level, x.roomId, x.step], ['roomFx:toilet:a', 'tip', 'a', 2]); assert.match(x.msg, /「男子トイレ」に、便器が1つも数に入っていません/);
+  /* 部屋の中に便器があれば言わない。隣の部屋の便器では消えない */
+  assert.equal(rf(mk({ fixtures: [{ t: 'toilet', b: [0.5, 0.5, 0.9, 1.2] }] })).length, 0);
+  assert.equal(rf(mk({ fixtures: [{ t: 'toilet', b: [3.5, 0.5, 3.9, 1.2] }] })).length, 1);
+  /* 器具を読んでいない図面（なぞって作った間取りなど）・手で作った部屋では言わない */
+  assert.equal(rf(mk({ fixtures: undefined })).length, 0);
+  { const p = mk(); p.rooms[0].src = 'sketch'; assert.equal(rf(p).length, 0); }
+  /* 便器の行を手で入れてある時は言わない。解体の行・トイレブースの行では消えない */
+  const line = (name, cat = 'fix') => { const p = mk(); p.lines.push({ id: 'h', name, cat, kind: 'mat', price: 1, qty: 1 }); return rf(p).length; };
+  assert.deepEqual([line('洋風便器'), line('便器の撤去', 'demo'), line('トイレブース')], [0, 1, 1]);
+  /* 使わない図の中にある時は、そう書く */
+  const p = mk({ fixtures: [{ t: 'toilet', b: [0.5, 0.5, 0.9, 1.2] }] });
+  assert.match(rf(p, [{ t: 'toilet', b: [0.5, 0.5, 0.9, 1.2], off: true }])[0].msg, /使わない図などの中/);
+  /* 同じ器具の部屋は1行にまとまる */
+  { const q = mk(); q.rooms[1].name = '女子トイレ'; q.rooms.push({ ...q.rooms[1], id: 'c' }); const r = rf(q); assert.equal(r.length, 1); assert.match(r[0].msg, /^「男子トイレ」「女子トイレ」（2部屋）に、便器が/); }
+  /* 「この案件では要らない」で消せる */
+  { const q = mk(); q.checksOff = { 'roomFx:toilet:a': true }; assert.equal(rf(q).length, 0); }
+});
+
+test('器具の数は、種類の直しを通した数で見る（渡した時）', () => {
+  const p = base(); p.drawing = { plan: { faces: [] }, fixtures: [{ t: 'toilet', b: [0, 0, 1, 1] }, { t: 'toilet', b: [2, 0, 3, 1] }, { t: 'bath', b: [4, 0, 5, 1] }] };
+  p.lines.push({ id: 'f', name: '洋風便器', cat: 'fix', kind: 'mat', price: 1, qty: 1, fromFix: 'toilet' });
+  const k = c => openChecks(p, undefined, c).filter(x => x.key.startsWith('fx') && x.key !== 'fxPipe').map(x => x.key);
+  assert.deepEqual(k(), ['fxN:toilet', 'fx:bath']);   // 保存してある種類のまま：便器2・浴槽1
+  assert.deepEqual(k([{ t: 'toilet', b: [0, 0, 1, 1] }, { t: 'other', b: [2, 0, 3, 1] }, { t: 'other', b: [4, 0, 5, 1] }]), []);   // 画面と同じ：便器1
+});
