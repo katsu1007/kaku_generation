@@ -48,6 +48,22 @@ test('点と㎡だけの正解：1つの部屋に点が2つ入っていれば、
 test('アプリが対象外にした部屋（階段・PS）は、取れていない・くっつきと分けて数える。ブースは、まとめても1つずつでも合い', () => {
   const s = run({ answers: A, rooms: A.slice(1), off: A[0] }); assert.equal(s.off, 1); assert.equal(s.lost, 0); assert.ok(s.f1 < 1, '点は付かない');
   const P = [[1, 1, 12], [4, 1, 12], [7, 1, 8], [1, 5, 16]];
-  assert.deepEqual(run({ points: P, rooms: A.slice(1), off: A[0] }), { answers: 4, match: 3, joined: 0, off: 1, lost: 0 });
+  assert.deepEqual(run({ points: P, rooms: A.slice(1), off: A[0] }), { answers: 4, match: 3, joined: 0, off: 1, lost: 0, tight: 3, near: 0, one: 0 });
   assert.equal(run({ points: P, rooms: [[box(0, 0, 6.1, 4)], A[2], A[3]], fine: A }).match, 4);
+  assert.equal(run({ points: P, rooms: [[box(0, 0, 6.1, 4)], A[2], A[3]], fine: A }).one, 2, '片方の数え方だけで合った数も出す');
+});
+
+test('同じ床を二度数えた部屋は、余りの中で分けて数える。まとまりが2重でも分かる', () => {
+  const s = run({ answers: A, rooms: [...A, A[1]] }); assert.equal(s.spare, 1); assert.equal(s.double, 1); assert.ok(s.f1 < 1);
+  assert.equal(run({ answers: A, rooms: [A[0], A[1], A[2], [box(0, 4.1, 2.4, 8.1)], [box(2.4, 4.1, 4, 8.1)]] }).double, 0, '分かれただけの部屋は2重ではない');
+});
+
+test('点だけの正解でも、半分に分かれた部屋は「広さも近い」が減る。点のすぐ横で見つけた数も出す', () => {
+  const P = [[1, 1, 12], [4, 1, 12], [7, 1, 8], [0.5, 5, 16]], s = run({ points: P, rooms: [A[0], A[1], A[2], [box(0, 4.1, 2.1, 8.1)], [box(2.1, 4.1, 4, 8.1)]] });
+  assert.equal(s.match, 4); assert.equal(s.tight, 3);
+  assert.equal(run({ points: [[3.05, 1, 12]], rooms: [A[0]] }).near, 1);
+});
+
+test('正解の部屋ごとの重なり具合が出る（ずれを見つける参考）', () => {
+  const s = run({ answers: A, rooms: [A[0], A[1], A[2], [box(0.6, 4.1, 4.6, 8.1)]] }); assert.equal(s.match, 4); assert.deepEqual(s.fit.slice(0, 3), [1, 1, 1]); assert.ok(s.fit[3] > 0.7 && s.fit[3] < 0.8);
 });

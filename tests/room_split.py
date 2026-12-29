@@ -93,6 +93,7 @@ def score(answers, rooms, off=None):
     joined = [i for i in na if i not in pair and any(i in v and len(v) > 1 for v in covers.values())]
     skipped = [i for i in na if i not in pair and i not in joined and off and common(answers[i], off) >= a[i] * 0.5]
     spare = [j for j in inside if j not in used]                                  # 正解の部屋の中で、余っている部屋
+    double = [j for j in spare if any(k != j and common(rooms[j], rooms[k]) >= b[j] * 0.5 for k in nb)]   # 余りのうち、ほかの部屋と同じ床
     n, m = len(pair), len(a) + len(b)
     return {
         'answers': len(a), 'rooms': len(b), 'match': n,
@@ -101,9 +102,11 @@ def score(answers, rooms, off=None):
         'off': len(skipped),                            # アプリが対象外にした正解の部屋（階段・PS など。点は付かない）
         'lost': len(a) - n - len(joined) - len(skipped),   # 取れていない・形が大きく違う正解の部屋
         'spare': len(spare),                            # 分かれすぎ・2重（正解の部屋の中で余っている部屋）
+        'double': len(double),                          # 余りのうち、同じ床を二度数えている物
         'outside': len(b) - len(inside),                # 正解の部屋が無い所を部屋にしている
         'f1': round(2 * n / m, 4) if m else 1.0,
         'overlap': round(sum(v for _, v in pair.values()) / n, 3) if n else 0.0,   # 対になった部屋の重なり具合
+        'fit': [round(pair[i][1], 3) if i in pair else 0.0 for i in na],   # 正解の部屋ごとの重なり具合（対になっていない部屋は0。参考）
         'answer_area': round(sum(a), 2), 'area': round(sum(b), 2),
     }
 
@@ -111,14 +114,16 @@ def score(answers, rooms, off=None):
 def score_points(points, rooms, fine=None, off=None):
     """points＝[(x, y, ㎡), …]。正解が部屋の中の点と㎡だけの図面用（余りは分からない）。
     fine＝1区画ずつの部屋。まとめ方（rooms）と 1区画ずつ（fine）の、どちらかで1部屋に取れていれば合い
-    （便所のブースを、便所にまとめて数えるか 1つずつ数えるかは、正解によって違うため）"""
+    （便所のブースを、便所にまとめて数えるか 1つずつ数えるかは、正解によって違うため）。
+    tight＝合いの中で広さも近い（0.3㎡か15%以内）、near＝点の真下に部屋が無く、すぐ横（80cmまで）で見つけた、one＝片方の数え方だけで合い。
+    部屋の形の正解が無いので、部屋の場所がずれた事には気づけない（形のある図面で見る）"""
     around = [(0, 0)] + [(r * u, r * v) for r in (0.1, 0.2, 0.3, 0.45, 0.6, 0.8) for u, v in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7))]
 
     def look(group):
-        b, own = [size(s) for s in group], []
+        b, own, near = [size(s) for s in group], [], []
         for x, y, _ in points:   # 点が家具の上に乗っていたら、すぐ横を見る
             v = None
-            for u, w in around:
+            for k, (u, w) in enumerate(around):
                 h = [j for j, s in enumerate(group) if b[j] >= TINY and has(s, x + u, y + w)]
                 if h:
                     v = min(h, key=lambda j: b[j])
@@ -127,22 +132,26 @@ def score_points(points, rooms, fine=None, off=None):
                     v = 'off'
                     break
             own.append(v)
-        return ['off' if j == 'off' else 'lost' if j is None else 'joined' if own.count(j) > 1
+            near.append(k > 0 and v not in (None, 'off'))
+        said = ['off' if j == 'off' else 'lost' if j is None else 'joined' if own.count(j) > 1
                 else 'match' if min(b[j], p[2]) >= MATCH * max(b[j], p[2]) else 'lost' for j, p in zip(own, points)]
+        return [(v, v == 'match' and abs(b[j] - p[2]) <= max(0.3, p[2] * 0.15), q) for v, j, p, q in zip(said, own, points, near)]
 
     A = look(rooms)
     B = look(fine) if fine is not None else A
-    best = [next(k for k in ('match', 'off', 'lost', 'joined') if k in q) for q in zip(A, B)]
-    return {'answers': len(points), **{k: best.count(k) for k in ('match', 'joined', 'off', 'lost')}}
+    best = [next(k for k in ('match', 'off', 'lost', 'joined') if k in (p[0], q[0])) for p, q in zip(A, B)]
+    hit = [[x for x in q if x[0] == 'match'] for q in zip(A, B)]
+    return {'answers': len(points), **{k: best.count(k) for k in ('match', 'joined', 'off', 'lost')},
+            'tight': sum(any(x[1] for x in h) for h in hit), 'near': sum(bool(h) and all(x[2] for x in h) for h in hit), 'one': sum(len(h) == 1 for h in hit)}
 
 
 def total(scores):
-    """図面ごとの点を足す。広さは、足りない図面と多い図面で打ち消し合うので、図面ごとの差の平均も出す"""
-    S = [s for s in scores if s]
-    keys = ('answers', 'rooms', 'match', 'tight', 'joined', 'off', 'lost', 'spare', 'outside')
+    """図面ごとの点を足す（部屋の形の正解がある図面だけ。点だけの正解は、アプリの部屋の数が分からないので f1 を出せない）。広さは、足りない図面と多い図面で打ち消し合うので、図面ごとの差の平均も出す"""
+    S = [s for s in scores if s and 'rooms' in s]
+    keys = ('answers', 'rooms', 'match', 'tight', 'joined', 'off', 'lost', 'spare', 'double', 'outside')
     T = {k: sum(s.get(k, 0) for s in S) for k in keys}
     m = T['answers'] + T['rooms']
-    T['f1'] = round(2 * T['match'] / m, 4) if m else 1.0
+    T['f1'] = round(2 * T['match'] / m, 4) if m else None
     A = [(s['area'], s['answer_area']) for s in S if s.get('answer_area')]
     T['area_diff'] = round((sum(x for x, _ in A) / sum(y for _, y in A) - 1) * 100, 2) if A else 0.0
     T['area_diff_mean'] = round(sum(abs(x / y - 1) for x, y in A) / len(A) * 100, 2) if A else 0.0
