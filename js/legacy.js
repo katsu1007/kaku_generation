@@ -139,6 +139,8 @@ export async function readWithFixtures(file, opt = {}) {
           return JSON.stringify({o,pat:P.pat.map(s=>{const a=KAKU_rerot([s[0],s[1]],M),b=KAKU_rerot([s[2],s[3]],M);return [q(a[0]),q(a[1]),q(b[0]),q(b[1])]})})})()`)); delete E.__kxPV;
         out.plan.pen = out.plan.segs.map(s => M2.o[s.join()] ?? M2.o[[s[2], s[3], s[0], s[1]].join()] ?? 1).join('');
         if (M2.pat.length) out.plan.patSegs = M2.pat;
+        /* 凡例の色の見本と同じ色の所：図の向きを直した時は、位置も同じように直す */
+        if (file.pdfView.legend) { E.__kxLG = file.pdfView.legend.map(e => e.marks.map(m => m.q)); const Q = JSON.parse(E.eval('(()=>{const M=rgM(),q=v=>Math.round(v*1000)/1000;return JSON.stringify(window.__kxLG.map(e=>e.map(m=>m.map(p=>KAKU_rerot(p,M).map(q)))))})()')); delete E.__kxLG; out.plan.legend = file.pdfView.legend.map((e, i) => ({ ...e, marks: e.marks.map((m, j) => ({ ...m, q: Q[i][j] })) })); }
       } catch (e2) { console.warn('PDF の線の濃さをもらえませんでした', e2); } }
       try { E.eval('delete window.__kxUO'); } catch (e2) { /* 次の読み込みに持ち越さない */ }
     } catch (e) { console.warn('図面の線を全部もらえませんでした（間引いた線で続けます）', e); }
