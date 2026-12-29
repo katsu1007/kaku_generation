@@ -97,3 +97,17 @@ test('PDF（strict）：器具の形が1つも見つからない物は bare に�
   /* 箱と同じ所に器具の形があれば、外さずにその種類へ直す */
   const f = findByForm({ items, fixtures: [{ t: 'slop', b: [-0.22, 0, 0.22, 0.7] }], strict: true }); assert.deepEqual([f.bare, f.fix.map(x => [x.i, x.t]), f.add], [[], [[0, 'toilet']], []]);
 });
+test('丸い鉢の小さい流し：鉢・排水の丸・外から排水へ伸びる蛇口の口がそろった物だけ', () => {
+  const add = I => findByForm({ items: [...wall, ...I], fixtures: [] }).add.map(x => [x.t, x.b.map(v => Math.round(v * 100) / 100).join()].join(' '));
+  const bowl = arc(1, 1, 0.105, 0.105, 0, 360, 24), drain = arc(1, 1, 0.02, 0.02, 0, 360, 16), rod = [L([1.005, 1.012], [1.13, 1.137]), L([1.012, 1.005], [1.137, 1.13])], cross = [L([0.895, 1], [1.105, 1]), L([1, 0.895], [1, 1.105])];
+  assert.deepEqual(add([bowl, drain, ...cross, ...rod]), ['sink 0.9,0.9,1.1,1.1']);
+  /* 排水の丸が弧に切れていてもよい */
+  assert.deepEqual(add([bowl, ...[0, 90, 180, 270].map(a => arc(1, 1, 0.02, 0.02, a, a + 90, 5)), ...rod]), ['sink 0.9,0.9,1.1,1.1']);
+  /* 照明・床の排水（口が無い）、線1本だけ、鉢が無い物は使わない */
+  assert.deepEqual(add([bowl, drain, ...cross]), []); assert.deepEqual(add([bowl, drain, rod[0]]), []); assert.deepEqual(add([drain, ...rod]), []);
+  /* PDF：小さい丸い流しの付いた台（ミニバー）は、洗面台ではなく流しで数える */
+  const f = findByForm({ items: [...wall, rect(0.6, 0.6, 1.25, 2.05), bowl, drain, ...rod], fixtures: [{ t: 'counter', b: [0.6, 0.6, 1.25, 2.05] }], strict: true });
+  assert.deepEqual([f.bare, f.add.map(x => x.t), f.add.some(x => 'mini' in x)], [[0], ['sink'], false]);
+  /* 引き戸の丸いつまみなど、外で止まる線は使わない */
+  assert.deepEqual(add([bowl, drain, L([1.1, 1.107], [1.2, 1.207]), L([1.107, 1.1], [1.207, 1.2])]), []);
+});
