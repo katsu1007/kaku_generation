@@ -698,3 +698,11 @@ button { border-radius: 0; }
 .finr.off { cursor: default; } .finr.off b { color: var(--muted); }
 .finr-t, .finr-i, .finr-n { display: block; }
 .finr-i { font-size: 12.5px; } .finr-n { font-size: 12.5px; color: var(--muted); }
+/* 凡例の色から見つけた所（js/legendui.js） */
+.lgd-c { display: inline-block; width: 22px; height: 14px; border: 1px solid var(--line); vertical-align: -2px; margin-right: 6px; flex: none; }
+.lgd-h1 { display: flex; align-items: flex-start; font-size: 14px; } .lgd-h1 .lgd-c { margin-top: 3px; }
+.lgd-ms { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 0 12px; margin: 8px 0; }
+.lgd-m { display: grid; grid-template-columns: 20px 1.4em 1fr; gap: 8px; align-items: center; min-height: 40px; cursor: pointer; } .lgd-m input, .lgd-w input { width: 20px; height: 20px; margin: 0; }
+.lgd-m:has(small) { grid-column: 1 / -1; } .lgd-m b { color: var(--bad); } .lgd-m.off, .lgd-m.off b { color: var(--muted); } .lgd-m small { display: block; font-size: 12.5px; }
+.lgd-sum { font-size: 14px; } .in.lgd-h { display: inline-block; width: 5em; min-height: 40px; padding: 4px 6px; }
+.lgd-w { display: flex; gap: 8px; align-items: center; min-height: 40px; font-size: 14px; cursor: pointer; }

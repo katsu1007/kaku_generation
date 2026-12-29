@@ -115,6 +115,8 @@ async function pdfAsDxf(file) {
   let tex = null; try { tex = texturesOf(v, N, pat); } catch (e) { console.warn('床の柄の線を見分けられませんでした', e); }
   const out = new File([vectorsToDxf(v, N, pat, tex)], file.name.replace(/\.pdf$/i, '') + '（PDF 1／' + N + '）.dxf', { type: 'application/dxf' });
   out.pdfView = { pen: penOf(v), pat: [...pat, ...(tex ? v.segs.map((s, i) => i).filter(i => tex.has(v.segs[i][4]) && !pat.has(i)) : [])].slice(0, 30000).map(i => v.segs[i].slice(0, 4).map(x => Math.round(x * k * 1000) / 1000)) };
+  /* 凡例の色の見本と、同じ色の所（js/legend.js） */
+  try { const L = legendColors(v, N); if (L.length) out.pdfView.legend = L; } catch (e) { console.warn('凡例の色を読めませんでした', e); }
   return out;
 }
 const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
@@ -129,6 +131,8 @@ import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoo
 import { openSketch } from './sketchui.js';
 import { pdfVectors, pdfScale, dimScale, vectorsToDxf, texturesOf, isVectorPdf, penOf, PDF_SCALES } from './pdfvec.js';
 import { patternLines } from './pdfpattern.js';
+import { legendColors } from './legend.js';
+import { legendRow, legendMarks, legendLines, bindLegend } from './legendui.js';
 import { toPlan as sketchPlan, geomOf } from './sketch.js';
 import { jww as jwwBytes, dxf as dxfBytes } from './cad.js';
 import { icon, esc, yen, fmt, pct, toast, modal, ask, matchItem, showError, share, $, $$ } from './ui.js';
@@ -396,7 +400,7 @@ function drawingCard(p) {
     <div id="dwgEdit" class="${dwgFs ? 'dwg-fs' : ''}"><div class="dwg-fs-head"><b class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name || '図面')}</b><button class="btn sm" data-act="dwgFs">${icon('shrink')}全画面をやめる</button></div>
     ${dwgFs ? '' : `<button class="btn fs-open" data-act="dwgFs">${icon('full')}図面を画面いっぱいにして編集する</button>`}
     <div class="seg" id="dwgMode" style="margin-bottom:8px">${dwgFs ? `<button class="fs-exit" data-act="dwgFs" title="全画面をやめる">${icon('shrink')}戻る</button>` : ''}<button data-mode="room">部屋を作る</button><button data-mode="fix">器具を直す</button><button data-mode="wall">壁の解体・仕上げ</button><button data-mode="cut">カッター</button><button data-mode="light">照明・配線</button><button data-mode="place">器具を置く</button><button data-mode="meas">測る</button><button data-mode="lineoff">線を外す・対象外</button></div>
-    ${oldReadRow(d)}${sheetRow(d)}<div id="dwgView"></div>${sheetNotes(d)}${autoLinesRow(d)}${titleRow(p)}
+    ${oldReadRow(d)}${sheetRow(d)}<div id="dwgView"></div>${sheetNotes(d)}<div id="dwgLegend" class="dwg-fs-hide">${legendRow(p)}</div>${autoLinesRow(d)}${titleRow(p)}
     <div class="addbar" style="margin-top:10px" id="dwgBar"></div></div>
     <div id="dwgDemo"></div>
     <div id="dwgFix">${fixSummary(d, p.lines)}</div><div id="dwgSym">${symSummary(d)}</div><div id="dwgRoom">${roomSummary(d)}</div><div id="dwgDim">${dimSummary(d)}</div><div id="dwgReview">${reviewBlock(p)}</div>${elecRow(p)}
@@ -1396,11 +1400,11 @@ function openScaleEditor(p, onDone) {
   const input = m.el.querySelector('#scaleCoef');
   m.el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { input.value = b.dataset.k; input.focus(); });
   const autoBtn = m.el.querySelector('[data-auto]');
-  if (autoBtn) autoBtn.onclick = () => { delete d.scaleUser; delete d.symScale; touch(p); m.close(); onDone && onDone(); toast('換算係数を自動の値に戻しました'); };
+  if (autoBtn) autoBtn.onclick = () => { delete d.scaleUser; delete d.symScale; legendSync(p); touch(p); m.close(); onDone && onDone(); toast('換算係数を自動の値に戻しました'); };
   m.el.querySelector('[data-save]').onclick = () => {
     const v = parseFloat(input.value);
     if (!(Number.isFinite(v) && v > 0 && v <= 100000)) { toast('係数は 0 より大きい数字で入れてください', { bad: true }); return; }
-    d.scaleUser = v; delete d.symScale;
+    d.scaleUser = v; delete d.symScale; legendSync(p);
     touch(p); m.close(); onDone && onDone();
     toast(`換算係数を ×${fmtFactor(v)} にしました（手入力）`);
   };
@@ -1513,6 +1517,8 @@ export function syncWaste(p) {
   return add.length;
 }
 
+/* 凡例の色の行（js/legendui.js）は、縮尺・使わない図・工事対象外の範囲を変えた時に数量が変わるので、作り直す */
+const legendSync = p => { if (p.drawing && p.drawing.legendUse) syncDemoLines(p); };
 /* 図面の壁の解体・カッターから、明細の行を作り直す（単価を変えていた行は単価を引き継ぐ） */
 export function syncDemoLines(p) {
   const items = masterItems(), it = id => items.find(i => i.id === id);
@@ -1554,6 +1560,8 @@ export function syncDemoLines(p) {
     add('h|zando', 'w-zando', sum.zando, `掘った量×${ZANDO_F}`);
     add('h|back', 'w-ume', sum.back, '掘った所を埋め戻す量');
   }
+  /* 凡例の色から見つけて、人が入れると決めた物 */
+  legendLines(d, add);
   /* 電気の図面から数えた物 */
   elecLines(p, add, it);
   /* 図面に置いた器具（1個ずつ・並べた物）：品目の数と取付手間 */
@@ -1879,7 +1887,7 @@ function stepRooms(ctx) {
   const outOf = (F) => planOut(p, F);
   const setGeo = (r) => { const g = geoOf(r.faces, r.name); r.area = r.noHoles && g.holes ? Math.round((g.area - g.holes.area) * 100) / 100 : g.area; r.perim = g.perim; if (g.objs) r.objs = g.objs; else delete r.objs; if (g.holes) r.holes = g.holes; else delete r.holes; if (g.out) r.out = g.out; else delete r.out; };
   const regeo = (r) => { setGeo(r); if (p.drawing.open) r.openRuns = openRunsOf(p, r.faces); };
-  const outRegeo = () => { p.rooms.forEach(r => { if (r.src === 'plan' && r.faces && r.faces.length) setGeo(r); }); };
+  const outRegeo = () => { p.rooms.forEach(r => { if (r.src === 'plan' && r.faces && r.faces.length) setGeo(r); }); legendSync(p); };
   /* ある区画の隣の区画（接している長さがいちばん長い物）。辺の両側 20cm の点を調べる */
   /* ほかの区画を2つ以上中に含む区画（図枠の内側・建物の外まわり）。まとめ先にしない */
   const wrapsF = (f, F) => { if (!f.poly || f.poly.length < 3) return false; let k = 0; for (const o of F) { if (o !== f && o.area < f.area && pip(o.cx, o.cy, f.poly) && ++k >= 2) return true; } return false; };
@@ -2009,7 +2017,7 @@ function stepRooms(ctx) {
     if (mode === 'room' && sel.size) { const key = [...sel].sort((a, b) => a - b).join(',') + '|' + (userCoef(p.drawing) || ''); if (key !== selGeoKey) { selGeoKey = key; selGeo = geoOf(withJoined([...sel])); }
       if (selGeo && selGeo.holes && holesOn) { const cs = selGeo.holes.cs; selHoles = `<path d="${selGeo.holes.runs.map(q => `M${q[0]} ${-(q[2] + cs)}H${q[1]}V${-q[2]}H${q[0]}Z`).join('')}" fill="var(--pick)" fill-opacity=".35" stroke="none" pointer-events="none"/>`; } }
     else { selGeoKey = ''; selGeo = null; }
-    if (view) { view.paint(); view.overlay(selHoles + sheetOverlay(p.drawing, view.lw, allTexts(), sheetZoom) + demoOverlay() + placeOverlay() + loOverlay() + (mode === 'meas' || addAt ? measOverlay() : '')); if (view.mask) view.mask(sheetMask(p.drawing, sheetZoom)); }
+    if (view) { view.paint(); view.overlay(selHoles + sheetOverlay(p.drawing, view.lw, allTexts(), sheetZoom) + demoOverlay() + placeOverlay() + loOverlay() + legendMarks(p, view.lw) + (mode === 'meas' || addAt ? measOverlay() : '')); if (view.mask) view.mask(sheetMask(p.drawing, sheetZoom)); }
     const demoBox = body.querySelector('#dwgDemo'); if (demoBox) demoBox.innerHTML = demoList();
     const fxBox = body.querySelector('#dwgFix'); if (fxBox) fxBox.innerHTML = fixSummary(p.drawing, p.lines);
     const symBox = body.querySelector('#dwgSym'); if (symBox) symBox.innerHTML = symSummary(p.drawing, symSel);
@@ -2483,6 +2491,7 @@ function stepRooms(ctx) {
       const cad0 = files.find(f => /\.(jww|jwc|dxf)$/i.test(f.name)); if (cad0) cadFiles.set(p.id, files);
       /* 同じ図面を読み直す時は、外した線・工事対象外の範囲を引き継ぐ */
       const sameFile = !!(cad0 && p.drawing && p.drawing.fileName === cad0.name), keepLO = sameFile ? (p.drawing.lineOff || null) : null, keepOut = sameFile ? (p.drawing.outZones || null) : null;
+      const keepLG = sameFile && p.drawing.legendUse && p.drawing.plan ? { list: p.drawing.plan.legend, use: p.drawing.legendUse } : null;
       /* 「区画ではない」にした所も、同じ図面を読み直した時は引き継ぐ（区画の番号は変わるので、区画の中の点と広さで覚える。かつ・2026-11-25） */
       const keepOff = sameFile && p.drawing.faceOff && p.drawing.plan ? (p.drawing.plan.faces || []).filter(f => p.drawing.faceOff[f.i] && f.poly && f.poly.length > 2).map(f => ({ pt: faceInPt(f.poly), area: f.area, auto: !!(p.drawing.offAuto || {})[f.i] })) : [];
       /* 単位を人が選んで読み直す時（「とても大きく読めます」の後のボタン）。同じ図面の読み直しは前に選んだ単位を引き継ぐ */
@@ -2581,6 +2590,8 @@ function stepRooms(ctx) {
         p.drawing = { fileName: (cad ? [cad] : files).map(f => f.name).join('、'), at: Date.now(), plan: res.plan, fixtures: cad ? res.fixtures : null, open: cad ? res.open : null, doors: cad ? (res.doorList || []) : [], doorPairs: cad ? (res.doorPairs || []) : [], fixG: cad ? res.fixG : '', fixGd: cad ? res.fixGd : '', dims, dimCheck, unitEst, ...(cad && res.autoLines ? { autoLines: res.autoLines } : {}),
           ...(keepLO && ((keepLO.keys || []).length || (keepLO.segs || []).length || (keepLO.use || []).length) ? { lineOff: keepLO } : {}), ...(keepOut && keepOut.length ? { outZones: keepOut } : {}) };
         if (prevScaleUser !== null) p.drawing.scaleUser = prevScaleUser;
+        /* 凡例の色の所で人が決めた事：同じ図面を読み直して、見つけた所も同じ時は引き継ぐ */
+        { const sig = L => JSON.stringify((L || []).map(e => [e.id, e.notes, e.marks.map(m => [m.len, m.area])])); if (keepLG && sig(keepLG.list) === sig(res.plan && res.plan.legend)) p.drawing.legendUse = keepLG.use; }
         /* 前に「区画ではない」にした所：その点を含む一番小さい新しい区画が、広さ 0.5〜2倍なら同じ所とみて印を付け直す */
         const applyKeepOff = () => { if (keepOff.length && p.drawing.plan && p.drawing.plan.faces) { const off = {}, auto = {}; delete p.drawing.faceOff; delete p.drawing.offAuto;
           keepOff.forEach(o => { let best = null; for (const f of p.drawing.plan.faces) { if (!f.poly || f.poly.length < 3 || (best && f.area >= best.area)) continue; if (pip(o.pt[0], o.pt[1], f.poly)) best = f; }
@@ -3002,6 +3013,7 @@ function stepRooms(ctx) {
         toast('図面を読み込めませんでした：' + err.message, { bad: true });
       }
     };
+    { const lg = $('#dwgLegend', body); if (lg) bindLegend(lg, p, { apply: () => { syncDemoLines(p); touch(p); }, redraw: () => { lg.innerHTML = legendRow(p); paintSel(); } }); }
     { const fa = $('#finAll', body); if (fa) fa.onclick = () => openDrawingFin(p, { onDone: () => { syncWaste(p); touch(p); draw(); } }); }
     $('#addRoom').onclick = () => {
       p.rooms.push({ id: uid('r'), name: `部屋 ${String(p.rooms.length + 1).padStart(2, '0')}`, shape: 'rect', w: '', d: '', h: '', qty: 1, doors: 1, winCount: 1, windows: [] });   // 前のKAKUと同じ：手で作る部屋はドア1・窓1から（壁から 3.2㎡ 引く）。無い部屋は 0 に直す
@@ -3022,7 +3034,7 @@ function stepRooms(ctx) {
   body.addEventListener('change', e => {
     if (e.target.matches('[data-holes]')) { holesOn = e.target.checked; paintSel(); return; }
     if (e.target.matches('[data-sheet]')) {
-      const d = p.drawing; d.sheetUse = { ...(d.sheetUse || {}), [e.target.dataset.sheet]: e.target.checked };
+      const d = p.drawing; d.sheetUse = { ...(d.sheetUse || {}), [e.target.dataset.sheet]: e.target.checked }; legendSync(p);
       /* 使わない図にした時は、その図の中に自動で並べた照明もすぐ消す（並べ直さなくても消えるように）。元に戻すで戻せる */
       let gone = [];
       if (!e.target.checked) { const sh = sheetsOf(d).find(x => x.key === e.target.dataset.sheet), b = sh && sh.box;

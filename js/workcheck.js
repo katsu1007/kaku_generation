@@ -6,6 +6,7 @@
  *   key は project.checksOff[key] で消した物を覚えるための名前 */
 import { DEFAULTS, isRoomBased, lineQty, hasCode } from './calc.js';
 import { fixturesInUse } from './sheets.js';
+import { legendCount } from './legend.js';
 
 const FIX = {
   toilet: ['便器', ['便器', 'トイレ']], urinal: ['小便器', ['小便器']], counter: ['洗面台', ['洗面']], sink: ['手洗器・流し', ['手洗', '流し']],
@@ -57,6 +58,13 @@ export function workChecks(project, opt = DEFAULTS) {
     const rest = d.plan.faces.filter(f => f.name && !own.has(f.i));
     if (rooms.length && rest.length) add('faceRest', 'tip', `図面に名前のある区画が ${rest.length} 個、まだ部屋になっていません（${rest.slice(0, 3).map(f => f.name).join('・')}${rest.length > 3 ? ' など' : ''}）。`, { step: 2 });
   }
+
+  /* 凡例の色の所（「ここに下地を入れる」など）が見積もりに入っていない（js/legend.js。同じ材料の行を手で入れてある時は言わない） */
+  (d.plan && Array.isArray(d.plan.legend) ? d.plan.legend : []).forEach(e => {
+    if (((d.legendUse || {})[e.id] || {}).on || (e.item && lines.some(l => `${l.name || ''} ${l.spec || ''}`.includes(e.item.word)))) return;
+    const t = (e.notes || []).join(' ');
+    add('legend:' + e.id, e.item ? 'warn' : 'tip', `図面の凡例に「${t.length > 44 ? t.slice(0, 44) + '…' : t}」とあり、同じ色の所が ${legendCount(e)} か所ありますが、見積もりに入っていません。図面の下の「図面で見る」で確かめられます。`, { step: 2 });
+  });
 
   /* 図面の器具 */
   const fx = d.fixtures || [], cnt = {}, use = fixturesInUse(d);   // 使わない図・表・表題欄の中の器具は数えない

@@ -102,13 +102,19 @@ export function clipSeg(x0, y0, x1, y1, w, h) {
 /* 点線の種類：無し false・破線 true・一点鎖線や二点鎖線（長い・短いが混ざる4つ以上のくり返し）2 */
 const dashOf = a => { const L = a ? [...a].map(Number) : []; if (!L.length || !L.some(x => x > 0)) return false; const on = L.filter((x, i) => i % 2 === 0); return L.length >= 4 && Math.max(...on) > 2 * Math.min(...on) ? 2 : true; };
 
+/* 塗った形のふちを、ひと続きの輪ごとの点の並びに分ける（1つの道に四角がいくつも入っている PDF がある）。点が多い形（字・絵）は使わない */
+function loopsOf(ed) { const L = []; let cur = null; for (const q of ed) { const e = cur && cur[cur.length - 1]; if (!e || Math.hypot(e[2] - q[0], e[3] - q[1]) > 1e-6) L.push(cur = []); cur.push(q); } return L.filter(l => l.length >= 3 && l.length <= 40).map(l => l.map(q => [q[0], q[1]])); }
+const boxOf = P => [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))];
+/* 半透明の塗りは、白い紙に重ねた色で見る */
+const onPaper = (h, a) => (a >= .995 ? h.toLowerCase() : '#' + [1, 3, 5].map(i => Math.round(255 - a * (255 - parseInt(h.slice(i, i + 2), 16))).toString(16).padStart(2, '0')).join(''));
+
 /* 1ページの線と文字（用紙のポイント・y は上向き） */
 export async function pdfVectors(file, page = 1, opt = {}) {
   const { lib, base } = await pdfLib();
   const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'cmaps/', cMapPacked: true }).promise;
   const pg = await doc.getPage(Math.min(Math.max(1, page), doc.numPages));
   const ol = await pg.getOperatorList(), vp = pg.getViewport({ scale: 1 }), pageA = vp.width * vp.height;
-  const O = lib.OPS, segs = [], arcs = [], st = [], paths = [], boxes = [], dots = [];
+  const O = lib.OPS, segs = [], arcs = [], st = [], paths = [], boxes = [], dots = [], fills = [];
   /* 紙で見えている線だけを読む（js/pdfsee.js）：切り抜きの外・後から塗られて隠れた所・非表示の層・紙と同じ白の線は、線として出さない */
   const tc = await pg.getTextContent();
   /* 文字の下に敷いた白い四角（文字を読みやすくするための物）は、下の壁の線を隠さない。壁はその下も続いているので */
@@ -164,6 +170,7 @@ export async function pdfVectors(file, page = 1, opt = {}) {
       /* 線の種類＝色・線の太さ（用紙で 0.1mm ごと）・点線。PDF にはレイヤーが無いので、これで線のまとまりを分ける */
       const wm = Math.max(g.lw * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])), 0) * PT_MM, w = wm < .09 ? 0 : Math.max(1, Math.round(wm * 10));   // 0.09mm 未満は W0（ごく細い線）
       const ly = filled ? (!g.pat && seen9(g.fill, g.fa).l > .75 ? 'PDF_FILL9' : 'PDF_FILL') : `PDF_C${penC(g.hx, g.sa)}_W${w}${g.dash ? '_DASH' : ''}`;
+      if (FILLS.has(draw) && !g.pat && fills.length < 20000) { const P = shapeOf(data, m, false), c = P && onPaper(g.fill, g.fa); if (c && !light(c)) loopsOf(P.ed).forEach(L => { const b = boxOf(L); fills.push({ c, b, v: was.reduce((v, q) => [Math.max(v[0], q.b[0]), Math.max(v[1], q.b[1]), Math.min(v[2], q.b[2]), Math.min(v[3], q.b[3])], [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(vp.width, b[2]), Math.min(vp.height, b[3])]), pts: L }); }); }   // 凡例の色の見本を探すため（js/legend.js）
       if (filled && !g.pat) { const P = shapeOf(data, m, false); if (P && P.rect) boxes.push({ b: P.b, c: g.fill }); else if (P) { const x = P.b[2] - P.b[0], y = P.b[3] - P.b[1]; if (x > .5 && x < 2.6 / PT_MM && Math.abs(x - y) < x * .06 && (ar.length || P.ed.length >= 8)) dots.push({ x: (P.b[0] + P.b[2]) / 2, y: (P.b[1] + P.b[3]) / 2, r: x / 2 }); } }
       V.add(out, ar, ly, g.dash, was);
     }
@@ -177,7 +184,7 @@ export async function pdfVectors(file, page = 1, opt = {}) {
   segs.length = 0; for (const s of inside) segs.push(s);
   for (let k = arcs.length - 1; k >= 0; k--) { const c = arcs[k]; if (c.x + c.r < 0 || c.x - c.r > pw || c.y + c.r < 0 || c.y - c.r > ph) arcs.splice(k, 1); }
   const texts = tc.items.filter(it => it.str && it.str.trim()).map(it => { const t = it.transform; return { t: it.str.trim(), x: t[4], y: t[5], h: Math.hypot(t[2], t[3]) || it.height || 0, ang: Math.atan2(t[1], t[0]) * 180 / Math.PI }; });
-  return { segs, arcs, boxes, dots, texts: texts.filter(t => t.x >= 0 && t.x <= pw && t.y >= 0 && t.y <= ph), paths, pages: doc.numPages, paper: [vp.width * PT_MM, vp.height * PT_MM] };
+  return { segs, arcs, boxes, dots, fills, texts: texts.filter(t => t.x >= 0 && t.x <= pw && t.y >= 0 && t.y <= ph), paths, pages: doc.numPages, paper: [vp.width * PT_MM, vp.height * PT_MM] };
 }
 
 /* 図面の中の「1/100」「S=1:50」などから縮尺を決める（いちばん多い物。無ければ null） */
