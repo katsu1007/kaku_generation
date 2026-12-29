@@ -795,7 +795,7 @@ export function typeFixMap(d) {
   const fx = (d && d.fixtures) || [];
   if (!fx.length) return [];
   const S = symList(d);
-  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}:${x.added ? 1 : 0}:${x.b ? x.b.map(v => Math.round(v * 100)).join('/') : ''}`).join(',');   // 位置も入れる（便所の外・階段のルールは場所で決まる）
+  const tsig = fx.map(x => `${x.t}:${x.edited ? 1 : 0}:${x.tEdited === true ? 1 : x.tEdited === false ? 0 : '-'}:${x.how || ''}:${x.bare ? 1 : 0}:${x.added ? 1 : 0}:${x.b ? x.b.map(v => Math.round(v * 100)).join('/') : ''}`).join(',');   // 位置も入れる（便所の外・階段のルールは場所で決まる）
   const zsig = (d.zones || []).map(z => `${z.name || ''}|${(z.faces || []).join(',')}`).join(';');
   const c = tfCache.get(d);
   if (c && c.S === S && c.tsig === tsig && c.zsig === zsig && c.psegs === ((d.plan && d.plan.segs) || null) && c.pfaces === ((d.plan && d.plan.faces) || null) && c.src2 === (d.src2 || null)) return c.map;
@@ -2846,8 +2846,10 @@ function stepRooms(ctx) {
         } catch (e2) { console.warn('器具の拾い足しに失敗', e2); } }
         /* 形で見つけた器具（レイヤーを見ない）を足す。壁も器具も1つのレイヤーに描いた図面・PDF で、丸ごと抜けていた便器・手洗いなど（js/fixform.js・2026-12-29） */
         if (cad && res.form && res.form.length) { try {
-          const ssF = symScaleFor(p.drawing), cur = shownFixtures(p.drawing), seen = cur.length === allFixtures.length ? cur : allFixtures, A = p.drawing.analysis || {};
-          const FF = findByForm({ items: res.form, fixtures: seen, scale: (ssF && ssF.factor > 0) ? ssF.factor : 1, skip: (A.regions || []).filter(r => r && r.box && (r.type === 'title' || r.type === 'table')).map(r => r.box) });
+          const ssF = symScaleFor(p.drawing), cur = shownFixtures(p.drawing), seen = cur.length === allFixtures.length ? cur.map((x, i) => ({ ...x, raw: allFixtures[i].t, ...(allFixtures[i].how ? { how: allFixtures[i].how } : {}) })) : allFixtures, A = p.drawing.analysis || {};
+          const FF = findByForm({ items: res.form, strict: files.some(f => f && f.pdfView), fixtures: seen, scale: (ssF && ssF.factor > 0) ? ssF.factor : 1, skip: (A.regions || []).filter(r => r && r.box && (r.type === 'title' || r.type === 'table')).map(r => r.box) });
+          /* PDF（レイヤーが無い図面）：便座・鉢と排水・槽のどれも見つからない物は「器具ではない」で出し、要確認の印を付ける（人の絵・机・収納・壁の角を、浴槽や洗面台と数えていた。かつの指摘・2026-12-29） */
+          if (FF.bare.length) { const z = new Set(FF.bare); allFixtures = allFixtures.map((x, i) => (z.has(i) ? { ...x, bare: true } : x)); p.drawing.fixtures = allFixtures; }
           if (FF.add.length || FF.fix.length) { const m = new Map(FF.fix.map(x => [x.i, x])); allFixtures = [...allFixtures.map((x, i) => (m.has(i) ? (m.get(i).t === 'other' ? null : { ...(({ back, out, sf, ...y }) => y)(x), ...(({ i, ...y }) => y)(m.get(i)), how: 'form', formFrom: x.t }) : x)).filter(Boolean), ...FF.add.map(x => ({ ...x, src: 'extra' }))]; p.drawing.fixtures = allFixtures; }
         } catch (e2) { console.warn('形で器具を探せませんでした', e2); } }
         /* 1つの台に並んだボウルは、洗面台1台にまとめる（js/bowltable.js。かつが確かめた図面の1階：ボウルが2つの洗面化粧台1台） */

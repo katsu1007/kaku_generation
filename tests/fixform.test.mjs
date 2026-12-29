@@ -54,7 +54,7 @@ test('小便器：同じ壁ぎわに2つ以上並ぶ時だけ（1つだけの物
 test('今ある器具と重なる物は足さない。便器の形なのに洗面台と数えている物は直す', () => {
   const items = [...wall, ...wc];
   assert.equal(findByForm({ items }).add.length, 1);
-  assert.deepEqual(findByForm({ items, fixtures: [{ t: 'toilet', b: [-0.2, 0, 0.2, 0.5] }] }), { add: [], fix: [] });
+  assert.deepEqual(findByForm({ items, fixtures: [{ t: 'toilet', b: [-0.2, 0, 0.2, 0.5] }] }), { add: [], fix: [], bare: [] });
   const f = findByForm({ items, fixtures: [{ t: 'sink', b: [5, 5, 5.4, 5.4] }, { t: 'counter', b: [-0.22, 0, 0.22, 0.6] }] }); assert.equal(f.add.length, 0); assert.deepEqual(f.fix.map(x => [x.i, x.t, x.back]), [[1, 'toilet', 'S']]);
   /* 「器具ではない」と決めた物は、今ある器具と見ない。表題欄・表の中は探さない */
   assert.equal(findByForm({ items, fixtures: [{ t: 'other', b: [-1, 0, 1, 0.6] }] }).add.length, 1);
@@ -66,4 +66,30 @@ test('流し台の中の鉢・こんろを別の器具と数えている物は�
   const items = [rect(0, 0, 2.4, 0.65), rect(0.2, 0.1, 0.9, 0.5), arc(0.5, 0.3, 0.03, 0.03), arc(1.6, 0.3, 0.1, 0.1), arc(2, 0.3, 0.1, 0.1)];
   const f = findByForm({ items, fixtures: [{ t: 'counter', b: [0.2, 0.1, 0.9, 0.5] }, { t: 'sink', b: [1.5, 0.2, 1.7, 0.4] }] });
   assert.equal(f.add.length, 0); assert.deepEqual(f.fix.map(x => [x.i, x.t]), [[0, 'kitchen'], [1, 'other']]);
+});
+test('蛇口の口が鉢の辺の真ん中から中へ向いている物は、手洗い（排水の丸が無くてもよい）', () => {
+  const tap = (x, y) => L([x - 0.01, y], [x - 0.01, y - 0.09], ...arc(x, y - 0.09, 0.01, 0.01, 180, 360, 8).p, [x + 0.01, y - 0.09], [x + 0.01, y]);
+  assert.equal(kinds([rect(0, 0, 0.35, 0.55), tap(0.175, 0.5)]), 'sink');
+  assert.equal(kinds([rect(0, 0, 0.35, 0.55), tap(0.05, 0.5)]), ''); assert.equal(kinds([rect(0, 0, 0.9, 0.9), tap(0.45, 0.85)]), '');
+  /* 椅子の座面の持ち手の穴（両端が丸い）は、蛇口ではない */
+  assert.equal(kinds([rect(0, 0, 0.4, 0.4), L([0.14, 0.18], [0.26, 0.18], ...arc(0.26, 0.2, 0.02, 0.02, 270, 450, 8).p, [0.14, 0.22], ...arc(0.14, 0.2, 0.02, 0.02, 90, 270, 8).p)]), '');
+});
+test('PDF（strict）：器具の形が1つも見つからない物は bare にする。CAD では外さない', () => {
+  const desk = [rect(5, 0, 6.2, 0.7), rect(5.1, 0.1, 5.5, 0.4)], tub = [rect(8, 0, 9.6, 0.85), rect(8.08, 0.08, 9.52, 0.77)], bed = [rect(12, 0, 13.2, 0.85)], items = [...wall, ...wc, ...desk, ...tub, ...bed];
+  const fixtures = [{ t: 'toilet', b: [-0.22, 0, 0.22, 0.7] }, { t: 'counter', b: [5, 0, 6.2, 0.7] }, { t: 'bath', b: [8, 0, 9.6, 0.85] }, { t: 'bath', b: [12, 0, 13.2, 0.85] }, { t: 'toilet', b: [15, 0, 15.4, 0.7] }, { t: 'sink', b: [17, 0, 17.4, 0.4], how: 'basin' }];
+  assert.deepEqual(findByForm({ items, fixtures, strict: true }).bare, [1, 3, 4]);
+  assert.deepEqual(findByForm({ items, fixtures }).bare, []);
+  /* 今は別の決まりで外れている物（raw＝元の種類）も、形が無ければ印を付ける。形がある物には付けない */
+  assert.deepEqual(findByForm({ items, fixtures: [{ t: 'other', raw: 'counter', b: [5, 0, 6.2, 0.7] }, { t: 'other', raw: 'bath', b: [8, 0, 9.6, 0.85] }, { t: 'other', raw: 'other', b: [12, 0, 13.2, 0.85] }], strict: true }).bare, [0]);
+  /* 八角形の便器・四角い小便器（外の形の中に、同じ中心でひと回り小さい形）は残す。食卓（大きさが 80cm を超える二重の形）は残さない */
+  const oct = (cx, cy, a, b) => L(...[[-.4, -1], [.4, -1], [1, -.5], [1, .5], [.5, 1], [-.5, 1], [-1, .5], [-1, -.5], [-.4, -1]].map(q => [cx + q[0] * a, cy + q[1] * b]));
+  assert.deepEqual(findByForm({ items: [...wall, oct(3, 0.4, 0.18, 0.24), oct(3, 0.4, 0.12, 0.16), rect(4, 0, 4.4, 0.35), rect(4.07, 0.06, 4.33, 0.29), rect(6, 0, 7.2, 0.7), rect(6.1, 0.08, 7.1, 0.62)],
+    fixtures: [{ t: 'toilet', b: [2.8, 0, 3.2, 0.66] }, { t: 'urinal', b: [4, 0, 4.4, 0.35] }, { t: 'counter', b: [6, 0, 7.2, 0.7] }], strict: true }).bare, [2]);
+  /* 図面ごと斜めに描いた所は、縦横の向きの決まりでは見られないので、外さない */
+  const turn = p => ({ p: p.p.map(q => [30 + q[0] * 0.866 - q[1] * 0.5, q[0] * 0.5 + q[1] * 0.866]) }), tilt = [turn(rect(0, 0, 1.2, 0.6)), turn(rect(0.1, 0.1, 0.5, 0.4))], at = { t: 'counter', b: [29.7, 0, 31.04, 1.12] };
+  assert.deepEqual(findByForm({ items: [...tilt, turn(L([-3, 0], [4, 0])), turn(L([-0.5, -2], [-0.5, 3]))], fixtures: [at], strict: true }).bare, []);
+  /* 縦横の部屋に、斜めに置いた物は外す */
+  assert.deepEqual(findByForm({ items: [...tilt, L([27, -0.5], [34, -0.5]), L([29, -2], [29, 3])], fixtures: [at], strict: true }).bare, [0]);
+  /* 箱と同じ所に器具の形があれば、外さずにその種類へ直す */
+  const f = findByForm({ items, fixtures: [{ t: 'slop', b: [-0.22, 0, 0.22, 0.7] }], strict: true }); assert.deepEqual([f.bare, f.fix.map(x => [x.i, x.t]), f.add], [[], [[0, 'toilet']], []]);
 });
