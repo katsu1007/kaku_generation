@@ -92,3 +92,42 @@ export function leaderLines(segs, texts) {
       chain.concat(A).forEach(j => out.add(j)); }); });
   return [...out];
 }
+
+/* 床タイルの目地（正方形の格子）：床の模様で、部屋の区切りではないので外す（ホテルのテラスが60cmのマスごとに切れて、床がほとんど抜けていた・2026-12-29）。
+ *   ・たての線とよこの線が、どちらも同じ間かく（25〜65cm・差 1cm まで）で並び、片方が 4本以上・もう片方が 3本以上で、たがいに交わる
+ *   ・1本線だけ（2.5〜20cm 横に、半分以上並んで走る線がある物は、壁・枠なので数えない）
+ *   ・格子は、たて・よことも 1.2m 以上
+ *   ・ほかの目地がその線を突き抜けて、両側へ続いている（1本線で描いた壁が格子の端に重なっていても、外さない）
+ * そういう格子が1つある図面では、同じ間かくの小さい格子（2本と2本以上）も目地と見る。
+ * 便所のブース（80cm〜）・通り芯・寸法線は、間かくや本数で当てはまらない。戻り：線の番号 */
+export function tileLines(segs, use = null) {   // use(線)：区画探しに使っている線か（使っていないまとまりの線は、横に並んでいても壁と見ない）
+  const P0 = 0.25, P1 = 0.65, fam = u => {   // u：線の向き（0＝よこ、1＝たて）。同じ直線の上の切れ端は、1.3m までの切れ目（家具の所）をつないで1本に見る
+    const v = 1 - u, M = new Map();
+    segs.forEach((s, i) => { if (!s || (use && !use(s)) || Math.abs(s[v] - s[v + 2]) > 0.004) return; const a = Math.min(s[u], s[u + 2]), b = Math.max(s[u], s[u + 2]); if (b - a < 0.25) return; const c = (s[v] + s[v + 2]) / 2, k = Math.round(c * 200); if (!M.has(k)) M.set(k, []); M.get(k).push([a, b, c, i]); });
+    const A = [], Q = []; for (const L of M.values()) { L.sort((p, q) => p[0] - q[0]); let g = null; for (const q of L) { A.push(q); if (g && q[0] - g.b <= 1.3) { g.b = Math.max(g.b, q[1]); g.ids.push(q[3]); } else Q.push(g = { a: q[0], b: q[1], c: q[2], ids: [q[3]] }); } }
+    const by = (p, q) => p - q; A.sort((p, q) => by(p[2], q[2])); const C = A.map(q => q[2]), lo = x => { let i = 0, j = C.length; while (i < j) { const m = (i + j) >> 1; if (C[m] < x) i = m + 1; else j = m; } return i; };
+    const single = (g, m) => { for (const [x0, x1] of [[g.c - 0.2, g.c - 0.025], [g.c + 0.025, g.c + 0.2]]) { const R = []; for (let i = lo(x0); i < C.length && C[i] <= x1; i++) if (A[i][1] > g.a && A[i][0] < g.b) R.push(A[i]); let at = g.a, s = 0; R.sort((p, q) => p[0] - q[0]).forEach(q => { const p = Math.max(at, q[0]), r = Math.min(g.b, q[1]); if (r > p) { s += r - p; at = r; } }); if (s >= (g.b - g.a) * m) return false; } return true; };
+    const all = Q.filter(g => g.b - g.a >= 0.5 && single(g, 0.8)).sort((p, q) => p.c - q.c); all.forEach(g => { g.one = single(g, 0.5); }); return all; };
+  const over = (p, q) => Math.min(p.b, q.b) - Math.max(p.a, q.a);
+  const chains = (L, n0) => { const R = [];   // 同じ間かくで並ぶ線の組
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length && L[j].c - L[i].c <= P1; j++) { const d = L[j].c - L[i].c; if (d < P0 || over(L[i], L[j]) < d) continue;
+      const step = (g, sg) => { let best = null; for (let k = L.indexOf(g) + sg; k >= 0 && k < L.length; k += sg) { const e = Math.abs(L[k].c - g.c); if (e > d + 0.008) break; if (e >= d - 0.008 && over(L[k], g) >= d && (!best || Math.abs(e - d) < Math.abs(Math.abs(best.c - g.c) - d))) best = L[k]; } return best; };
+      if (step(L[i], -1)) continue; const G = [L[i], L[j]]; for (let g = step(L[j], 1); g; g = step(g, 1)) G.push(g); if (G.length >= n0) R.push({ G, p: (G[G.length - 1].c - G[0].c) / (G.length - 1) }); }
+    return R; };
+  const V0 = fam(1), H0 = fam(0), V = V0.filter(g => g.one), H = H0.filter(g => g.one); if (V.length < 2 || H.length < 2 || V.length > 6000 || H.length > 6000) return [];
+  const cv = chains(V, 2), ch = chains(H, 2), out = new Set(), strong = [];
+  const grid = (x, y) => { if (Math.abs(x.p - y.p) > 0.01) return null; const p = (x.p + y.p) / 2, reach = (g, o) => o.G.filter(q => q.c > g.a - 0.05 && q.c < g.b + 0.05 && g.c > q.a - 0.05 && g.c < q.b + 0.05).length;
+    const X = x.G.filter(g => reach(g, y) >= 2), Y = y.G.filter(g => reach(g, x) >= 2); return X.length >= 2 && Y.length >= 2 ? { p, X, Y } : null; };
+  /* 格子の続き：同じ間かくの位置にある1本線を、両側へ2つ先まで足す。横に別の線が 5〜8割並んで走る物（目地のそばに長いすの線がある所）は、両どなりの目地がある時だけ */
+  const grow = (L, all, o, p) => { const R = new Map(), c0 = L[0].c, n = Math.round((L[L.length - 1].c - c0) / p), hits = k => all.filter(q => Math.abs(q.c - (c0 + k * p)) <= 0.012 && o.filter(r => r.c > q.a - 0.05 && r.c < q.b + 0.05).length >= 1); for (let k = -2; k <= n + 2; k++) hits(k).filter(q => q.one).forEach(q => R.set(q, k));
+    const K = new Set(R.values()); for (let k = -1; k <= n + 1; k++) if (K.has(k - 1) && K.has(k + 1)) hits(k).forEach(q => R.set(q, k)); return [...R.keys()].sort((a, b) => a.c - b.c); };
+  const mostly = (a, b, lo, hi) => Math.min(Math.max(a, b), hi) - Math.max(Math.min(a, b), lo) >= Math.abs(b - a) * 0.8;
+  /* 目地どうしは十字に交わって、向こう側へ続く。目地がそこで止まる線は、部屋の壁（1本線で描いた壁）かタイルを貼る所の端なので外さない */
+  const passed = (L, o, w) => L.filter(q => { let n = 0, t = 0; o.forEach(r => { if (q.c < r.a - 0.05 || q.c > r.b + 0.05 || r.c < q.a - 0.05 || r.c > q.b + 0.05) return; t++; if (r.ids.some(i => Math.min(segs[i][w], segs[i][w + 2]) < q.c - 0.05 && Math.max(segs[i][w], segs[i][w + 2]) > q.c + 0.05)) n++; }); return n > 0 && n >= t * 0.6; });
+  const take = g => { const X0 = grow(g.X, V0, g.Y, g.p), Y0 = grow(g.Y, H0, X0, g.p), X = passed(X0, Y0, 0), Y = passed(Y0, X0, 1); if (!X.length || !Y.length) return; const m = g.p * 2 + 0.1, x0 = X[0].c - m, x1 = X[X.length - 1].c + m, y0 = Y[0].c - m, y1 = Y[Y.length - 1].c + m;   // 格子のまわりだけ（同じ直線の先にある別の線は外さない）
+    X.forEach(q => q.ids.forEach(i => { const s = segs[i]; if (mostly(s[1], s[3], y0, y1)) out.add(i); })); Y.forEach(q => q.ids.forEach(i => { const s = segs[i]; if (mostly(s[0], s[2], x0, x1)) out.add(i); })); };
+  const W = L => L[L.length - 1].c - L[0].c;
+  for (const x of cv) if (x.G.length >= 3) for (const y of ch) { if (y.G.length < 3 || x.G.length + y.G.length < 7) continue; const g = grid(x, y); if (g && g.X.length >= 3 && g.Y.length >= 3 && g.X.length + g.Y.length >= 7 && W(g.X) >= 1.2 - 0.05 && W(g.Y) >= 1.2 - 0.05) { strong.push(g.p); take(g); } }
+  if (strong.length) for (const x of cv) for (const y of ch) { const g = grid(x, y); if (g && strong.some(p => Math.abs(p - g.p) <= 0.005)) take(g); }
+  return [...out];
+}

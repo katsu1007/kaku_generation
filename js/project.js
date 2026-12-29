@@ -36,6 +36,7 @@ import { splitByNames, rezoneCut } from './namesplit.js';
 import { cutThroughWalls } from './wallcut.js';
 import { edgeFill } from './edgefill.js';
 import { cutFill } from './cutfill.js';
+import { mergeIsles } from './roomisle.js';
 /* 読み込んだ図面のファイル（開いている間だけ）。「線を外す」で区画を作り直す時に、もう一度選ばなくてよいように */
 const cadFiles = new Map();
 import { importDrawing, groupGeom, roomHoles, planCH, orderFaces as orderFacesOf } from './drawing.js';
@@ -444,7 +445,7 @@ function oldReadRow(d) {
 /* 部屋を探す前に整えた線（js/reader2/autolines.js）。何をしたかを1行で知らせる */
 function autoLinesRow(d) {
   const a = d && d.autoLines; if (!a) return '';
-  const t = [a.frame ? '図面の枠' : '', a.grid ? `通り芯 ${a.grid} 本（番号の丸も）` : '', a.marks ? '照明・コンセント・注記の記号' : ''].filter(Boolean).join('と');
+  const t = [a.frame ? '図面の枠' : '', a.grid ? `通り芯 ${a.grid} 本（番号の丸も）` : '', a.marks ? '照明・コンセント・注記の記号' : '', a.tiles ? '床タイルの目地' : ''].filter(Boolean).join('と');
   const w = (a.walls || []).length ? `「${a.walls.map(esc).join('」「')}」の2本線を外壁として使いました。` : '';
   return `<div class="small muted dwg-fs-hide" style="margin-top:8px">部屋を探す前に、${t ? `${t}の線を外しました。` : ''}${w}外した線は「線を外す」で薄く見られます。</div>`;
 }
@@ -2857,6 +2858,11 @@ function stepRooms(ctx) {
           /* 線の無い所でまっすぐ切れている部屋を、その先の壁まで延ばす（ソファと敷物のまわりの床が抜けていた。js/cutfill.js・2026-12-28）。元は split に覚える */
           { const mk3 = (D.analysis && D.analysis.marks) || {}, KF = cutFill({ faces: D.plan.faces, segs: D.plan.segs || [], ign: D.plan.ignSegs || [], open: D.open || {}, fixtures: SX, texts: tx, skip: i => !!(D.faceOff || {})[i] || (mk3[i] && mk3[i].s === 'out') });
             if (KF.merged.length) { reZone(KF.merged); D.plan = { ...D.plan, faces: KF.faces, split: { ...(D.plan.split || {}), ...KF.split } }; D.open = KF.open; } }
+          /* 部屋の真ん中に置いた台が「リビング」「BED1」という部屋になっていたのを、まわりの部屋に戻す（js/roomisle.js・2026-12-29）。元は split に覚える */
+          { const mk4 = (D.analysis && D.analysis.marks) || {}, IS = mergeIsles({ faces: D.plan.faces, open: D.open || {}, segs: D.plan.segs || [], fixtures: SX, texts: tx, skip: i => !!(D.faceOff || {})[i] || (mk4[i] && mk4[i].s === 'out') });
+            if (IS.merged.length) { const big = new Map(IS.merged.map(m => [m.from[0], m.i])), sm = new Set(IS.merged.flatMap(m => m.from.slice(1)));
+              D.zones = (D.zones || []).filter(z => z.fixed || !(z.faces || []).length || !z.faces.every(i => sm.has(i))).map(z => { const m = (z.faces || []).map(i => big.get(i)).find(i => i != null); return m != null && !z.fixed && z.name ? { ...z, name: IS.names[m] } : z; });
+              reZone(IS.merged); D.plan = { ...D.plan, faces: IS.faces, split: { ...(D.plan.split || {}), ...IS.split } }; D.open = IS.open; } }
           res.plan = D.plan;
         } catch (e2) { console.warn('区画の仕上げに失敗', e2); } }
         /* 疎な小記号の候補化（js/sparsecand.js、Manus吸収・第1弾）：現況図のように

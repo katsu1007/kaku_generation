@@ -17,7 +17,8 @@ const STORE = /^(CL|WIC|SIC|PS|EPS|DS|MB|UB|収納|物入|押入|納戸|パン�
 const ROOMTX = /室|所|庫|ホール|廊下|便所|トイレ|WC|洗面|湯沸|給湯|倉|ロッカ|更衣|事務|会議|応接|休憩|ロビー|玄関|風除|階段/;
 const FIRM = /株式会社|有限会社|建築士|事業本部|登録|設計/;   // 表題欄の会社名（「一級建築士事務所」は部屋の名前ではない）
 const isStore = t => STORE.test(String(t.t || '').normalize('NFKC').replace(/\s+/g, '')), nameText = (texts, P) => (texts || []).some(t => t && (isStore(t) || (isRoomName(t.t) && !FIRM.test(String(t.t)))) && pip(t.x, t.y, P));
-const roomText = (texts, P) => (texts || []).some(t => t && (ROOMTX.test(String(t.t || '')) || isStore(t)) && pip(t.x, t.y, P));
+const OUTROOM = /^(屋外|屋上|客室|ウッド|ルーフ)?テラス$|^(屋外|露天|半露天|貸切|客室)(風呂|温泉|浴場)$|^大浴場$/;   // 屋外の部屋の名前（字の全体が同じ時だけ・2026-12-29）
+const roomText = (texts, P) => (texts || []).some(t => t && (ROOMTX.test(String(t.t || '')) || isStore(t) || OUTROOM.test(String(t.t || '').normalize('NFKC').replace(/\s+/g, ''))) && pip(t.x, t.y, P));
 
 export function outsideFaces({ faces = [], segs = [], texts = [], fixtures = [], doors = [], regions = [], sheets = [], why = null } = {}) {
   const F = faces.filter(f => f && Number.isInteger(f.i) && f.poly && f.poly.length >= 3 && f.area > 0);
