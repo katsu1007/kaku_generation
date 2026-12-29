@@ -18,4 +18,18 @@ const dash = []; for (const y of [0, 0.4, 0.8, 1.2]) for (let x = 0; x < 6; x +=
 const shelf = [...box(0, 0, 3.6, 0.9, W), [0, 0.45, 3.6, 0.45, W], ...Array.from({ length: 7 }, (_, i) => [0.45 * (i + 1), 0, 0.45 * (i + 1), 0.9, W])]; assert.equal(patternLines(shelf, 1).size, 0);
 /* 縮尺（紙の1単位＝実寸の何 m）が分からない時は何もしない */
 assert.equal(patternLines(walls, 0).size, 0); assert.equal(patternLines([], 1).size, 0);
+/* 壁も目地も同じペンの図面で、目地を壁ぎわから割り付けると、壁の線も目地と同じ間隔の所に来る。壁の線は目地にしない（docs/synthetic_same_color.pdf で、2部屋が1部屋になっていた）。
+ * 2部屋（右だけ目地）で、目地の間隔・壁の厚み・目地が壁に届くか を変えて見る */
+for (const p of [0.1, 0.3, 0.45, 1]) for (const w of [0.08, 0.12, 0.2, 0.3]) for (const gap of [0, 0.02]) for (const [W, H] of [[3.6, 2.7], [7.2, 5.4]]) {
+  const S = [], a = (x0, y0, x1, y1, ly = 'P') => S.push([x0, y0, x1, y1, ly, 0]), x0 = 3 + w, X = x0 + W;
+  a(-w, -w, X + w, -w); a(X + w, -w, X + w, H + w); a(X + w, H + w, -w, H + w); a(-w, H + w, -w, -w); a(0, 0, X, 0); a(X, 0, X, H); a(X, H, 0, H); a(0, H, 0, 0); a(3, 0, 3, H); a(x0, 0, x0, H);
+  const walls = S.length; for (let x = x0 + p; x < X - 0.01; x += p) a(x, gap, x, H - gap); for (let y = p; y < H - 0.01; y += p) a(x0 + gap, y, X - gap, y);
+  if (S.length - walls < 9) continue; const R = patternLines(S, 1), at = `目地 ${p}・壁 ${w}・すき間 ${gap}・幅 ${W}`;
+  assert.deepEqual([...R].filter(i => i < walls), [], `壁の線が目地になっている（${at}）`); assert.equal(R.size, S.length - walls, `目地が残っている（${at}）`);
+}
+/* 壁が別のペンで重ねて描いてある時は、目地のペンのふちの線はタイルの外枠なので、今まで通り目地 */
+{ const S = [], a = (x0, y0, x1, y1, ly) => S.push([x0, y0, x1, y1, ly, 0]); for (let v = 0; v <= 3.001; v += 0.6) { a(v, 0.02, v, 2.98, '目地'); a(0.02, v, 2.98, v, '目地'); } const n = S.length;
+  a(-0.01, -0.01, 3.01, -0.01, '壁'); a(3.01, -0.01, 3.01, 3.01, '壁'); a(3.01, 3.01, -0.01, 3.01, '壁'); a(-0.01, 3.01, -0.01, -0.01, '壁'); a(3.2, 0, 3.2, 3, '目地');
+  const R = patternLines(S, 1); assert.equal([...R].filter(i => i < n).length, n); }
+
 console.log('ok pdfpattern');

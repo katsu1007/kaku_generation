@@ -76,9 +76,24 @@ export function patternLines(segs, k) {
   /* 格子の中にあっても、角でつながって形になっている線（器具・家具）は目地ではない */
   function corner2(i, b) { for (const [x, y] of [[X0[i], Y0[i]], [X1[i], Y1[i]]]) { let hit = false; if (Math.min(Math.abs(x - b[0]), Math.abs(x - b[2]), Math.abs(y - b[1]), Math.abs(y - b[3])) > TOL * 2) at(x, y, TOL, j => { if (!hit && j !== i && turn(i, j) > 0.05 && Math.min(Math.hypot(X0[j] - x, Y0[j] - y), Math.hypot(X1[j] - x, Y1[j] - y)) <= TOL) hit = true; }); if (hit) return true; } return false; }
 
+  /* 格子の線 i が、交わる目地 I の端（格子のふち）にあって、その外 6〜35cm に、同じ種類（ペン）の平行な線が長さの半分以上続いているか（＝壁の内側の面。
+   * 壁の両面は同じペンで描く。すぐ横に、別のペンの線が重ねて描いてある時は、そちらが壁で、この線はタイルの外枠） */
+  function rim(i, I) {
+    const ux = Math.cos(A[i]), uy = Math.sin(A[i]), off = (a, b) => b * ux - a * uy, o = off((X0[i] + X1[i]) / 2, (Y0[i] + Y1[i]) / 2), p = X0[i] * ux + Y0[i] * uy, q = X1[i] * ux + Y1[i] * uy, from = Math.min(p, q), to = Math.max(p, q);
+    /* 交わる目地の届く範囲。目地の仲間に混ざった壁の線が1〜2本だけ先まで伸びている事があるので、その分は見ない */
+    const E = I.map(j => [off(X0[j], Y0[j]), off(X1[j], Y1[j])]), n = E.length, z = Math.min(2, Math.floor(n / 3)); if (!n) return false;
+    const lo = E.map(e => Math.min(e[0], e[1])).sort((a, b) => a - b)[z], hi = E.map(e => Math.max(e[0], e[1])).sort((a, b) => b - a)[z];
+    const side = o <= lo + TOL * 2 ? -1 : o >= hi - TOL * 2 ? 1 : 0; if (!side) return false;
+    const H = [], W = [], seen = new Set(), m = Math.max(1, Math.ceil(L[i] / 0.4));
+    for (let t = 0; t <= m; t++) at(X0[i] + (X1[i] - X0[i]) * t / m, Y0[i] + (Y1[i] - Y0[i]) * t / m, 0.4, j => { if (j === i || seen.has(j) || turn(i, j) > 0.02) return; seen.add(j); const d = (off((X0[j] + X1[j]) / 2, (Y0[j] + Y1[j]) / 2) - o) * side, own = segs[j][4] === segs[i][4]; if (own ? d < 0.06 || d > 0.35 : Math.abs(d) > 0.03) return;
+      const a = X0[j] * ux + Y0[j] * uy, b = X1[j] * ux + Y1[j] * uy, s = Math.max(from, Math.min(a, b)), e = Math.min(to, Math.max(a, b)); if (e > s) (own ? H : W).push([s, e]); });
+    const half = R => { let sum = 0, end = -Infinity; for (const [s, e] of R.sort((a, b) => a[0] - b[0])) if (e > end) { sum += e - Math.max(s, end); end = e; } return sum >= L[i] * 0.5; };
+    return !half(W) && (half(H) || (L[i] >= 1 && (side < 0 ? lo - o : o - hi) > 0.03));   // 交わる目地が1本も届いていない所の長い線も、目地ではない
+  }
+
   function tiles(ids) {
     const F = new Map(); for (const i of ids) { if (L[i] < 0.12) continue; const a = Math.round(A[i] / (Math.PI / 180)) % 180, k = segs[i][4] + '|' + a; let f = F.get(k); if (!f) F.set(k, f = { a: a * Math.PI / 180, ly: segs[i][4], L: [] }); f.L.push(i); }
-    const runs = [], pitch = new Map();
+    const runs = [], pitch = new Map(), walls = new Set();
     for (const f of F.values()) { if (f.L.length < 2) continue; const ux = Math.cos(f.a), uy = Math.sin(f.a);
       const Q = f.L.map(i => { const p = X0[i] * ux + Y0[i] * uy, q = X1[i] * ux + Y1[i] * uy; return { i, o: (Y0[i] + Y1[i]) / 2 * ux - (X0[i] + X1[i]) / 2 * uy, a: Math.min(p, q), b: Math.max(p, q), up: -1, dn: -1 }; }).sort((a, b) => a.o - b.o);
       const lap = (p, q) => Math.min(p.b, q.b) - Math.max(p.a, q.a) >= 0.4 * Math.min(p.b - p.a, q.b - q.a);
@@ -95,10 +110,12 @@ export function patternLines(segs, k) {
     for (const p of runs) for (const q of runs) { if (q === p || p.ly !== q.ly || p.n + q.n < 9) continue; const d = Math.abs(Math.abs(p.a - q.a) - Math.PI / 2); if (d > 0.03) continue;
       const w = Math.min(p.b[2], q.b[2]) - Math.max(p.b[0], q.b[0]), h = Math.min(p.b[3], q.b[3]) - Math.max(p.b[1], q.b[1]); if (w <= 0 || h <= 0 || w * h < 1) continue;
       const ar = x => (x.b[2] - x.b[0]) * (x.b[3] - x.b[1]); if (w * h < Math.min(ar(p), ar(q)) * 0.5 || p.len < q.p * (q.n - 1) * 0.8 || q.len < p.p * (p.n - 1) * 0.8) continue;
-      /* 格子の位相に乗っている線は、途中で切れた物も全部 */
-      [p, q].forEach(x => { x.m.forEach(v => { if (!corner(v.i)) out.add(v.i); }); x.Q.forEach(v => { const t = (v.o - x.o0) / x.p, u = Math.abs(t - Math.round(t)) * x.p, i = v.i, mx = (X0[i] + X1[i]) / 2, my = (Y0[i] + Y1[i]) / 2; if (u < Math.max(0.004, x.p * 0.01) && mx > x.b[0] - TOL && mx < x.b[2] + TOL && my > x.b[1] - TOL && my < x.b[3] + TOL && !corner2(i, x.b)) out.add(i); }); if (!pitch.has(x.ly)) pitch.set(x.ly, []); pitch.get(x.ly).push([x.a, x.p]); }); }
+      /* 格子の位相に乗っている線は、途中で切れた物も全部。
+       * 目地を壁ぎわから割り付けた図面では、壁の線も目地と同じ間隔の所に来る。交わる目地の端より外（格子のふち）にあって、すぐ外に平行な線がある物は壁なので残す */
+      [p, q].forEach(x => { const y = x === p ? q : p, I = y.m.map(v => v.i), wall = v => rim(v.i, I) && !!walls.add(v.i); x.m.forEach(v => { if (!corner(v.i) && !wall(v)) out.add(v.i); }); x.Q.forEach(v => { const t = (v.o - x.o0) / x.p, u = Math.abs(t - Math.round(t)) * x.p, i = v.i, mx = (X0[i] + X1[i]) / 2, my = (Y0[i] + Y1[i]) / 2; if (u < Math.max(0.004, x.p * 0.01) && mx > x.b[0] - TOL && mx < x.b[2] + TOL && my > x.b[1] - TOL && my < x.b[3] + TOL && !wall(v) && !corner2(i, x.b)) out.add(i); }); if (!pitch.has(x.ly)) pitch.set(x.ly, []); pitch.get(x.ly).push([x.a, x.p]); }); }
     /* 狭い部屋（便所など）で3本しか無い目地：同じ種類・同じ向き・同じ間隔の目地がほかの所にあり、縦横に交わっている時だけ */
     for (const [ly, P] of pitch) { const T = []; for (const f of F.values()) if (f.ly === ly) for (const m of f.few || []) if (P.some(q => Math.abs(q[0] - m.a) < 0.03 && Math.abs(q[1] - m.d) < Math.max(0.004, m.d * 0.03))) T.push(m);
-      for (const m of T) if (out.has(m.i) || out.has(m.j) || T.some(q => Math.abs(Math.abs(q.a - m.a) - Math.PI / 2) < 0.03 && (cross(q.i, m.i) || cross(q.i, m.j) || cross(q.j, m.i) || cross(q.j, m.j)))) { out.add(m.i); out.add(m.j); } }
+      for (const m of T) { const I = T.filter(q => Math.abs(Math.abs(q.a - m.a) - Math.PI / 2) < 0.03 && (cross(q.i, m.i) || cross(q.i, m.j) || cross(q.j, m.i) || cross(q.j, m.j))).flatMap(q => [q.i, q.j]);
+        if (I.length || out.has(m.i) || out.has(m.j)) for (const i of [m.i, m.j]) if (!walls.has(i) && !rim(i, I)) out.add(i); } }
   }
 }
