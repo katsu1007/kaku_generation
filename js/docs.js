@@ -56,7 +56,7 @@ export function docsStep({ p, body, refresh }) {
       if (k === 'board') return printDoc(boardHtml(p, opts(), await boardDeps(p)));
       if (k === 'invoice') return printDoc(invoiceHtml(p));
       if (k === 'breakdown') return printDoc(breakdownHtml(p));
-      if (k === 'survey') return printDoc(surveyHtml(p));
+      if (k === 'survey') return surveyDeps(p).then(fx => printDoc(surveyHtml(p, opts(), fx)));
       if (k === 'xlsx') { await share(projectXlsx(p, opts()), fileBase(p) + '.xlsx'); toast('Excel を書き出しました'); return; }
       if (k === 'csv') { await share(projectCsv(p, opts()), fileBase(p) + '.csv'); toast('CSV を書き出しました'); return; }
       if (k === 'kaku') { try { const sy = await import('./sync.js'); await flush(); await sy.shareProject(p); toast('案件のファイルを渡しました'); } catch (er) { if (er && er.name === 'AbortError') return; toast('渡せませんでした：' + (er.message || er), { bad: true }); } return; }
@@ -107,7 +107,7 @@ async function boardDeps(p) {
     try { const rs = PJ.reviewSummaryOf(p); if (rs) deps.reviewNote = rs.remaining ? `未確認 ${rs.remaining} 件あります（図面の「確認」リストで判断できます）` : (rs.done ? '確認は全部終わっています' : null); } catch (e) { /* 併記できなくてもボードは出す */ }
     deps.zones = PJ.zoneEntries(d);
     const c = {};
-    (d.fixtures || []).forEach((x, k) => { const rec = (R.fx || {})[k]; if (rec && rec.d === 'reject') return; const t = (rec && rec.d === 'adopt' && rec.t) || (TF[k] && TF[k].shown) || x.t; if (t && t !== 'other') c[t] = (c[t] || 0) + 1; });
+    PJ.countedFixtures(d).forEach(x => { if (x && !x.off && x.t && x.t !== 'other') c[x.t] = (c[x.t] || 0) + 1; });
     deps.fixCounts = Object.entries(c).map(([t, n]) => ({ name: FIX_NAMES[t] || t, n }));
   } catch (e) { console.warn('根拠ボードの材料づくりに失敗', e); }
   return deps;
@@ -205,15 +205,17 @@ function invoiceHtml(p) {
     <div class="bank"><b>お振込先</b>：${esc(c.bank || '（設定 → 会社情報で入れてください）')}${c.payNote ? '<br>' + esc(c.payNote) : ''}</div>
     <div class="note">備考：${esc(p.note || '')}</div></div>`;
 }
+/* 図面の器具を、画面・明細と同じ数え方で（種類の直しは project.js にあるので、押した時に読み込む。取れない時は保存してある種類のまま） */
+async function surveyDeps(p) { try { return p.drawing ? (await import('./project.js')).countedFixtures(p.drawing) : null; } catch (e) { console.warn('器具の数え方を読み込めませんでした', e); return null; } }
 /* 現場調査のチェックリスト：現場に行く前に印刷する紙。見積もりの数字のもとになっている所（寸法・天井高・ドアと窓・器具の数）を
  * 現場で確かめて書き込めるようにする。金額は載せない（お客様の前で広げても困らないように） */
-export function surveyHtml(p, o = opts()) {
-  const d = p.drawing || {}, fx = d.fixtures || [], cnt = {};
-  fx.forEach(x => { if (x.t !== 'other') cnt[x.t] = (cnt[x.t] || 0) + 1; });
+export function surveyHtml(p, o = opts(), counted = null) {
+  const d = p.drawing || {}, fx = counted || d.fixtures || [], cnt = {};   // counted：見積もりに数える時の種類と数（下の surveyDeps）
+  fx.forEach(x => { if (x && !x.off && x.t !== 'other') cnt[x.t] = (cnt[x.t] || 0) + 1; });
   const box = '<span style="display:inline-block;width:11pt;height:11pt;border:1px solid #333;vertical-align:-2pt;margin-right:5pt"></span>';
   const common = ['車を停める場所・材料を運び入れる通り道', '養生が要る所（床・壁・エレベーター・共用の廊下）', '残す設備・家具（動かす物・動かせない物）', '水道の元栓・止水栓の場所', '分電盤の場所と空きの回路', '作業できる曜日と時間・音を出せる時間', '廃材を出す通り道と置き場', '近所へのあいさつが要るか', '写真を撮る（全体・壁ごと・天井・床・設備の品番）'];
   /* 現場で確かめられる物だけ（天井高・器具の種類と数・工事に入っていない部屋・部屋にしていない区画） */
-  const todo = workChecks(p, o).filter(x => !x.off && /^(ceilH|fxUnknown|fxN:|roomUnused|faceRest)/.test(x.key));
+  const todo = workChecks(p, o, counted).filter(x => !x.off && /^(ceilH|fxUnknown|fxN:|roomFx:|roomUnused|faceRest)/.test(x.key));
   return `<div class="doc"><h1 style="letter-spacing:.2em">現場調査チェックリスト</h1>
     <table class="meta"><tr><td>件名</td><td>${esc(p.name || '')}</td></tr><tr><td>お客様</td><td>${esc(p.customer || '')}${p.customer ? ' 様' : ''}</td></tr><tr><td>現場</td><td>${esc(p.address || '')}</td></tr><tr><td>調査した日</td><td>　　　　年　　月　　日　　　調査した人：</td></tr></table>
     <h2>全体で確かめること</h2>

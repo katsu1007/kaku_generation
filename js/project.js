@@ -857,19 +857,22 @@ export function shownFixtures(d) {
   return out;
 }
 
+/* 図面の器具を1つずつ、見積もりに数える時の種類で返す（fixLinesDialog と同じ数え方。④確認・現場調査チェックリスト・数量の出どころが使う）。
+ * 器具の並びと同じ順で { t, b, off }（off：使わない図・表・表題欄の中で、数に入れない物）、人が却下した物は null */
+export function countedFixtures(d) {
+  const fx = (d && d.fixtures) || []; if (!fx.length) return [];
+  const TF = typeFixMap(d), use = fixturesInUse(d);
+  return fx.map((x, k) => { const rec = fxDecision(d.review, k); if (!x || (rec && rec.d === 'reject')) return null;
+    return { t: (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k), b: x.b || null, off: !use[k] }; });
+}
+
 /* 図面の器具の種類ごとの数（fixLinesDialog と同じ数え方）。数量の出どころ表示
  * （js/provenance.js）の材料。器具が無い・図面が無い案件では null（数え比べができない） */
 function fixCountsOf(p) {
   const fx = (p.drawing && p.drawing.fixtures) || [];
   if (!fx.length) return null;
-  const TF = typeFixMap(p.drawing), R = p.drawing.review, c = {};
-  fx.forEach((x, k) => {
-    /* 確認の流れの判断：却下は数えない、採用は決めた種類で数える。判断が無ければ従来どおり */
-    const rec = fxDecision(R, k);
-    if (rec && rec.d === 'reject') return;
-    const t = (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k);
-    c[t] = (c[t] || 0) + 1;
-  });
+  const c = {};
+  countedFixtures(p.drawing).forEach(x => { if (x && !x.off) c[x.t] = (c[x.t] || 0) + 1; });
   return c;
 }
 
@@ -4076,7 +4079,7 @@ function stepCheck({ p, body, refresh }) {
   const draw = () => {
     const c = check(p, o), t = totals(p, o);
     const errs = c.filter(x => x.level === 'error'), warns = c.filter(x => x.level === 'warn');
-    const W = workChecks(p, o), wOn = W.filter(x => !x.off), wOff = W.filter(x => x.off);
+    const W = workChecks(p, o, countedFixtures(p.drawing)), wOn = W.filter(x => !x.off), wOff = W.filter(x => x.off);
     const oks = p.lines.map(l => okState(l, p.rooms, o, p.lines)), nOk = oks.filter(x => x === 'ok').length, chg = p.lines.filter((l, i) => oks[i] === 'changed');
     const wRow = x => `<div class="chk ${x.off ? '' : x.level === 'warn' ? 'warn' : 'tip'}" ${x.off ? 'style="opacity:.6"' : ''}>${icon(x.level === 'warn' ? 'alert' : 'info')}<span style="flex:1">${esc(x.msg)}</span>
       ${x.off ? `<button class="btn sm" data-won="${esc(x.key)}">戻す</button>` : `${x.key === 'waste' ? '<button class="btn sm primary" data-wfix="waste">処分の行を入れる</button>' : ''}<button class="btn sm" data-wgo="${x.step}" data-wid="${esc(x.lineId || x.roomId || '')}">見る</button><button class="btn sm" data-woff="${esc(x.key)}" title="この案件では要らない（一覧から外す）">要らない</button>`}</div>`;
