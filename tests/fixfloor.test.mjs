@@ -27,3 +27,20 @@ test('扉のある掃除流しの小部屋は、0.5㎡ からでも部屋とし�
   const v = [{ i: 1, area: 0.81, peri: 3.6, poly: sq(5, 5, 6, 5.81) }], big = [{ i: 0, area: 30, poly: sq(0, 0, 4.9, 6) }], d = { 1: [{ ty: 'd', len: 0.6, a: [5.2, 5], b: [5.8, 5], n: [0, 1] }] };
   assert.equal(fillGaps({ faces: big, v2faces: v, v2open: d, slops: [[5.5, 5.5]] }).added.length, 1); assert.equal(fillGaps({ faces: big, v2faces: v, v2open: {}, slops: [[5.5, 5.5]] }).added.length, 0); assert.equal(fillGaps({ faces: big, v2faces: v, v2open: d, slops: [] }).added.length, 0);
 });
+/* 湯沸室（x 1〜3）の左に、台の幅 0.65m の流し（x 0.35〜1）。左・下・上は壁（線2本・9cm）。流しの下と左の壁が、左の倉庫の床になっている */
+const kitS = { t: 'sink', b: [0.45, 0.4, 0.9, 1.1] }, store = { i: 7, name: '倉庫', area: 13.8, poly: [[-4, -1], [0.26, -1], [0.26, -0.09], [1, -0.09], [1, 1.29], [0.26, 1.29], [0.26, 2], [-4, 2]] }, kit = { i: 5, name: '湯沸室', area: 2.4, poly: sq(1, 0, 3, 1.2) };
+const kitW = [...box(0.35, 0, 3, 1.2), [1, 0, 1, 1.2], [0.26, -1, 0.26, 2], [0.26, -0.09, 3.09, -0.09], [0.26, 1.29, 3.09, 1.29], [3.09, -0.09, 3.09, 1.29], [-4, -1, 0.26, -1], [-4, 2, 0.26, 2], [-4, -1, -4, 2]];
+test('流しの下が、壁の向こうの部屋の床になっている時は、流しの手前の部屋に戻す', () => {
+  const g = (a, b) => ({ ty: 'g', len: 1, a, b, n: [1, 0] }), r = fixFloor({ faces: [store, kit], fixtures: [kitS], segs: kitW, open: { 7: [g([1, 0.1], [1, 1.1]), g([-4, 0], [-4, 1])], 5: [g([1, 0.1], [1, 1.1])] } }), f = i => r.faces.find(z => z.i === i);
+  assert.deepEqual(r.moved.map(m => [m.from, m.i, m.t]), [[7, 5, 'sink']]); assert.ok(Math.abs(f(5).area - 3.18) < 0.08, String(f(5).area)); assert.ok(Math.abs(f(7).area - 12.78) < 0.12, String(f(7).area)); assert.ok(Math.abs(f(7).peri - 14.52) < 0.25, String(f(7).peri));
+  assert.equal(r.open['5'], undefined, '台との境目の開口は消す'); assert.equal(r.open['7'].length, 1, '離れた所の開口は残す');
+  assert.equal(fixFloor({ faces: r.faces, fixtures: [kitS], segs: kitW }).moved.length, 0, '2回目は動かさない');
+  assert.equal(fixFloor({ faces: [store, { ...kit, area: 3.18 }], fixtures: [kitS], segs: kitW }).faces.find(z => z.i === 5).area, 3.18, 'もう広さに入っている時は二重に足さない');
+});
+test('今の部屋の流し・板の向こうの部屋・対象外の区画との間では動かさない', () => {
+  const n = (o = {}) => fixFloor({ faces: [store, kit], fixtures: [kitS], segs: kitW, ...o }).moved.length;
+  assert.equal(n(), 1);
+  assert.equal(n({ segs: kitW.filter(s => !(s[0] === 0.26 && s[2] === 0.26)) }), 0, '今の部屋とも線1本だけで接している');
+  assert.equal(n({ segs: [...kitW, [1.06, 0, 1.06, 1.2]], faces: [store, { ...kit, poly: sq(1.06, 0, 3, 1.2) }] }), 0, '手前が板（線2本）');
+  assert.equal(n({ fixtures: [{ ...kitS, t: 'toilet' }] }), 0, '流しではない'); assert.equal(n({ marks: { 5: { s: 'out', type: 'stair' } } }), 0, '手前が対象外'); assert.equal(n({ faces: [{ ...store, hand: true }, kit] }), 0, '手で囲んだ区画');
+});

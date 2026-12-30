@@ -30,3 +30,11 @@ test('便所の通路だけを部屋にした時は、同じ候補のブース�
   /* 別の候補の便器では消えない */
   assert.equal(n([{ name: '女子便所', faces: [1] }, { name: '男子便所', faces: [2] }]), 1);
 });
+test('LDK の隣の区画（線1本で接している）にキッチンがあれば言わない。壁の向こう・便所の手洗いでは消えない', () => {
+  const sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]], rooms = [{ id: 'r', name: 'LDK', faces: [1] }], n = (x, t, extra = {}) => roomFixtureGaps({ rooms, faces: [{ i: 1, poly: sq(0, 0, 4, 4) }, { i: 2, poly: sq(x, 0, x + 2, 3) }], fixtures: [{ t, b: [x + 0.3, 0.3, x + 1.5, 0.9], ...extra }] }).length;
+  assert.equal(n(4, 'kitchen'), 0); assert.equal(n(4.02, 'kitchen'), 0);
+  assert.equal(n(4.12, 'kitchen'), 1, '壁の向こう'); assert.equal(n(4, 'sink'), 1, '手洗い'); assert.equal(n(4, 'kitchen', { off: true }), 1, '使わない図の中');
+  /* 角だけで接する区画・便所の名前の部屋には使わない */
+  assert.equal(roomFixtureGaps({ rooms, faces: [{ i: 1, poly: sq(0, 0, 4, 4) }, { i: 2, poly: sq(4, 3.5, 6, 6) }], fixtures: [{ t: 'kitchen', b: [4.3, 4.5, 5.5, 5.1] }] }).length, 1);
+  assert.equal(roomFixtureGaps({ rooms: [{ id: 'w', name: 'WC', faces: [1] }], faces: [{ i: 1, poly: sq(0, 0, 4, 4) }, { i: 2, poly: sq(4, 0, 6, 3) }], fixtures: [{ t: 'toilet', b: [4.3, 0.3, 4.7, 1] }] }).length, 1);
+});
