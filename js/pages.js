@@ -7,6 +7,7 @@ import { BUILTIN_ITEMS } from './master-data.js';
 import { loadPreset, clearPreset, describePreset } from './finpreset.js';
 import { icon, esc, yen, toast, modal, ask, choose, share, matchItem, $ } from './ui.js';
 import { newerHere, companyPack, sig } from './syncplan.js';
+import { parseCsv, csvText, csvPrice } from './mastercsv.js';
 import { codesOfItem, normCodes } from './hinban.js';
 import { EST_NOTE_DEFAULT } from './docs.js';
 
@@ -102,24 +103,13 @@ registerView('master', async el => {
   };
   $('#mimp').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { const n = await importMasterCsv(await f.text()); toast(`${n} 件の単価を取り込みました`); draw(); }
+    try { const n = await importMasterCsv(csvText(await f.arrayBuffer())); toast(`${n} 件の単価を取り込みました`); draw(); }
     catch (err) { toast(err.message, { bad: true }); }
     e.target.value = '';
   };
   draw();
 });
 
-function parseCsv(text) {
-  const rows = []; let row = [], f = '', q = false;
-  text = text.replace(/^﻿/, '');
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"' && text[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; }
-    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c;
-  }
-  if (f || row.length) { row.push(f); rows.push(row); }
-  return rows.filter(r => r.some(x => x.trim()));
-}
 async function importMasterCsv(text) {
   const rows = parseCsv(text);
   if (!rows.length) throw new Error('CSVが空です。');
@@ -130,15 +120,15 @@ async function importMasterCsv(text) {
   const measOf = s => Object.keys(MEASURES).find(k => MEASURES[k].label === s) || 'manual';
   let n = 0, codeTouched = false;
   for (const r of rows.slice(1)) {
-    const price = Number(String(r[ix('単価')] || '').replace(/[,¥円\s]/g, ''));
-    if (!Number.isFinite(price)) continue;
+    const price = csvPrice(r[ix('単価')]);   // 空の欄は null＝単価はそのまま
+    if (price != null && !Number.isFinite(price)) continue;
     const id = ix('id') >= 0 ? (r[ix('id')] || '').trim() : '';
     /* 品番は複数あれば「 / 」区切りで入っている（書き出しの形）。空白つきの区切りでだけ分けるので、品番の中の「/」は壊さない */
     const codes = ix('品番') >= 0 ? normCodes(String(r[ix('品番')] || '').split(' / ')) : [];
     const b = id && BUILTIN_ITEMS.find(x => x.id === id);
-    if (b) { if (b.price !== price) state.priceOverrides[id] = price; else delete state.priceOverrides[id]; if (codes.length) { state.codeOverrides[id] = codes.length === 1 ? codes[0] : codes; codeTouched = true; } n++; continue; }
+    if (b) { if (price != null) { if (b.price !== price) state.priceOverrides[id] = price; else delete state.priceOverrides[id]; } if (codes.length) { state.codeOverrides[id] = codes.length === 1 ? codes[0] : codes; codeTouched = true; } n++; continue; }
     const cu = id && state.customItems.find(x => x.id === id);
-    const item = { id: cu ? cu.id : store.uid('c'), cat: 'custom', name: (r[ix('品目')] || '').trim(), spec: ix('規格') >= 0 ? r[ix('規格')] || '' : '', unit: ix('単位') >= 0 ? r[ix('単位')] || '式' : '式', price, kind: ix('区分') >= 0 ? kindOf(r[ix('区分')]) : 'mat', measure: ix('数え方') >= 0 ? measOf(r[ix('数え方')]) : 'manual', sheet: 0, ...(codes.length ? { code: codes[0], codes } : {}) };
+    const item = { id: cu ? cu.id : store.uid('c'), cat: 'custom', name: (r[ix('品目')] || '').trim(), spec: ix('規格') >= 0 ? r[ix('規格')] || '' : '', unit: ix('単位') >= 0 ? r[ix('単位')] || '式' : '式', price: price != null ? price : cu ? cu.price : '', kind: ix('区分') >= 0 ? kindOf(r[ix('区分')]) : 'mat', measure: ix('数え方') >= 0 ? measOf(r[ix('数え方')]) : 'manual', sheet: 0, ...(codes.length ? { code: codes[0], codes } : {}) };
     if (!item.name) continue;
     if (cu) Object.assign(cu, item); else state.customItems.push(item);
     n++;

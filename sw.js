@@ -16,6 +16,7 @@ const CORE = [
   "./js/viewkind.js",
   "./js/undo.js",
   "./js/makers.js",
+  "./js/mastercsv.js",
   "./js/reader2/frame.js",
   "./js/reader2/score.js",
   "./js/reader2/text.js", "./js/reader2/lines.js", "./js/reader2/marks.js", "./js/reader2/autolines.js",
