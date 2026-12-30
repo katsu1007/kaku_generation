@@ -2871,7 +2871,7 @@ function stepRooms(ctx) {
             D.zones = (D.zones || []).map(z => ((z.faces || []).some(i => to.has(i)) ? { ...z, faces: [...new Set(z.faces.map(i => (to.has(i) ? to.get(i) : i)))] } : z)); }
           let SX = allFixtures; try { const m = shownFixtures(D); if (m.length) SX = m.map((x, k) => ({ ...(m.length === allFixtures.length ? allFixtures[k] : {}), ...x })); } catch (e3) { /* 種類の直しができない時は、読み取りの種類のまま */ }   // 画面に出す種類で見る（柱・机を流しと間違えた所の床を、となりの部屋に足さない）
           const S0 = [...(D.plan.segs || []), ...(D.plan.ignSegs || [])], FF = fixFloor({ faces: D.plan.faces, fixtures: SX, segs: S0, texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
-          if (FF.added.length) { D.plan = { ...D.plan, faces: FF.faces }; D.open = FF.open; }
+          if (FF.added.length || FF.moved.length) { D.plan = { ...D.plan, faces: FF.faces }; D.open = FF.open; }
           D.open = liveOpen(D.plan.faces, D.open);   // もう無い区画の扉を残さない（番号を使い回した時に、別の区画へ付かないように）
           const S = snapFaces(D.plan.faces, D.plan.segs || []); if (S.n) D.plan = { ...D.plan, faces: S.faces };
           /* 線1本で切れた小さい所・小便器の下の帯は、形が線に沿った後でないと、となりの部屋との近さが分からないことがある。もう一度だけ見る（js/shards.js・2026-12-27） */
