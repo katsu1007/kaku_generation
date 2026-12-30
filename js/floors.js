@@ -52,7 +52,7 @@ export function floorBreakdown(p, o) {
   const boxes = {};
   F.forEach(f => p.rooms.filter(r => String(r.lv || '').trim() === f).forEach(r => { const b = roomBox(p, r); if (!b) return; const B = boxes[f]; boxes[f] = B ? [Math.min(B[0], b[0]), Math.min(B[1], b[1]), Math.max(B[2], b[2]), Math.max(B[3], b[3])] : b; }));
   const floorAt = (x, y) => F.find(f => inB(x, y, boxes[f])) || null;
-  const wallAt = w => { if (w.pts && w.pts.length) { const x = w.pts.reduce((t, q) => t + q[0], 0) / w.pts.length, y = w.pts.reduce((t, q) => t + q[1], 0) / w.pts.length; return floorAt(x, y); } const S = (w.segs || []).map(i => plan && plan.segs[i]).filter(Boolean); if (!S.length) return null; const x = S.reduce((s, q) => s + q[0] + q[2], 0) / (2 * S.length), y = S.reduce((s, q) => s + q[1] + q[3], 0) / (2 * S.length); return floorAt(x, y); };
+  const wallAt = w => { if (w.at) return floorAt(w.at[0], w.at[1]); if (w.pts && w.pts.length) { const x = w.pts.reduce((t, q) => t + q[0], 0) / w.pts.length, y = w.pts.reduce((t, q) => t + q[1], 0) / w.pts.length; return floorAt(x, y); } const S = (w.segs || []).map(i => plan && plan.segs[i]).filter(Boolean); if (!S.length) return null; const x = S.reduce((s, q) => s + q[0] + q[2], 0) / (2 * S.length), y = S.reduce((s, q) => s + q[1] + q[3], 0) / (2 * S.length); return floorAt(x, y); };
   const hatsuAt = h => floorAt((h.rect[0] + h.rect[2]) / 2, (h.rect[1] + h.rect[3]) / 2);
   const fxAt = x => floorAt((x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2);
   /* 器具の数（種類ごと・階ごと） */
@@ -82,6 +82,7 @@ export function floorBreakdown(p, o) {
         const q = share(l);                  // 図面に無い種類の行（数が1つも無い）は、分けずに「共通」に
         if (q) { const n = q[f === null ? F.length : F.indexOf(f)]; if (n > 0) kept.push({ ...clone(l), qty: n }); return; }
       }
+      if (l.oldWall && p.rooms.some(r => r.id === l.oldWall.room)) { if (ids.has(l.oldWall.room)) kept.push(clone(l)); return; }      // 前の図面で壁ごとに入れた行は、その部屋の階（部屋の壁から同じ分を引いているので）
       if (f === null) kept.push(clone(l));   // 手で入れた行・配管と継手は共通
     });
     tp.lines = kept; delete tp.noAuto;

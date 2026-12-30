@@ -52,5 +52,6 @@ with sync_playwright() as p:
     ok(s['n'] == 1 and s['diag'] == 0 and set(s['st']) == {'none'} and abs(s['len'] - 84) < 0.01, '真ん中が抜けた部屋：斜めの線が出ず、ふちは外まわり＋穴のまわり', s)
     pg.locator('[data-act=mkEach]').first.click(); pg.wait_for_timeout(500); g = pg.evaluate("async id=>{const a=await import('./js/app.js'),C=await import('./js/calc.js'),p=a.findProject(id),r=p.rooms.find(r=>r.faces.includes(1)),g=C.roomGeom(r,a.opts());return [r.area,r.perim,g.floor]}", q)
     ok(abs(g[0] - 216) < 0.5 and abs(g[1] - 84) < 0.5, f'部屋にした時の広さと周りにも、穴の分が効く（{g[0]}㎡・{g[1]}m）', g)
+
     print(errs or 'no errors'); b.close()
 raise SystemExit(1 if bad or errs else 0)

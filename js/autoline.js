@@ -40,7 +40,7 @@ export function swapLines(lines, isAuto, made) {
 export function copyLine(l, id) {
   const c = JSON.parse(JSON.stringify(l)); c.id = id;
   if (c.fromFix) c.fixOf = c.fromFix;
-  ['fromDemo', 'fromFix', 'parent', 'auto', 'ok'].forEach(k => { delete c[k]; });
+  ['fromDemo', 'fromFix', 'parent', 'auto', 'ok', 'oldPlan', 'oldKey', 'oldWall'].forEach(k => { delete c[k]; });      // old…：前の図面で入れた行の印（js/reread.js）
   return c;
 }
 /* 前の版でコピーした行（同じ印が2つ以上ある）は、2つ目からを人の行にする（書き換える） */

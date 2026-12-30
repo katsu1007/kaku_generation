@@ -108,7 +108,7 @@ export function wasteKind(id) {
 }
 export const WASTE_ORDER = ['w-waste', 'w-gara', 'w-wGaraMix', 'w-wGyp', 'w-wWood'];
 /* 廃材のもとになる行：床・壁・天井の解体（㎡）。カッター・はつりは自分でガラの行を作るので入れない */
-export const isDemoArea = l => !!l && /^demo[FWC]$/.test(l.cat || '') && (l.unit || '').replace('m2', '㎡') === '㎡' && !(l.fromDemo && /^h\|/.test(l.fromDemo)) && !(l.basis && l.basis.measure === 'waste');
+export const isDemoArea = l => !!l && /^demo[FWC]$/.test(l.cat || '') && (l.unit || '').replace('m2', '㎡') === '㎡' && !/^h\|/.test(l.fromDemo || l.oldKey || '') && !(l.basis && l.basis.measure === 'waste');
 export const wasteThick = (l, opt = DEFAULTS) => { const m = String(l.name || '').match(/厚(\d+)/); return m ? +m[1] / 1000 : Math.max(0, num({ ...DEFAULTS, ...opt }.waste, 0.05)); };
 /* 廃材の行の内訳 [{ id, name, area, t, v }] と合計（m³、0.01 単位） */
 export function wasteRows(line, rooms, opt, lines) {
@@ -211,7 +211,7 @@ export function lineBasis(line, rooms, opt = DEFAULTS, lines) {
 export function lineSource(line, rooms, lines, seen = new Set()) {
   const one = s => ({ src: s, nDraw: s === 'drawing' ? 1 : 0, nMan: s === 'manual' ? 1 : 0 });
   if (!line) return one('manual');
-  if (line.fromFix || line.fromDemo) return one('drawing');
+  if (line.fromFix || line.fromDemo || line.oldPlan) return one('drawing');
   const b = line.basis;
   if (seen.has(line)) return one('manual');
   seen.add(line);

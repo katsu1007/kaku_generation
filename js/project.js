@@ -8,6 +8,7 @@ import { textLabels } from './textlabel.js';
 import { state, registerView, setTop, go, render, touch, opts, findProject, masterItems, categories, removeProject, restoreProject, newProject, flush, trackUndo, paintUndo, stepUndo, rebaseUndo, resetUndo } from './app.js';
 import { lineSource, SOURCE_LABEL, roomGeom, lineQty, netQty, totals, check, MEASURES, KINDS, isRoomBased, hatsuCalc, hatsuItem, cutItem, ZANDO_F, wallGroup, lineBasis, okState, okMark, hasCode, missingWaste, isDemoArea, wasteRows } from './calc.js';
 import { keepEdits, swapLines, copyLine, freeCopies, markOf, offMark, isOff } from './autoline.js';
+import { unlinkRooms, carryPlaced, carryOver, relink, freeLines, unfreeLines } from './reread.js';
 import { workChecks } from './workcheck.js';
 import { makerLinks } from './makers.js';
 import { analyzeAll as analyzeFrame, VER as R2VER } from './reader2/index.js';
@@ -260,7 +261,7 @@ function refresh(p, step) {
     }
     if (l.applyLoss && !isRoomBased(l)) {
       const loss = l.loss === '' || l.loss == null ? o.loss : Number(l.loss);
-      set('qinfo:' + l.id, l.fromDemo ? `図面で入れた ${fmt(l.qty, 3)}${esc(l.unit || '')} ＋ ロス${fmt(loss, 1)}%${l.sheet > 0 ? `（${fmt(l.sheet, 3)}㎡/枚で枚数に切り上げ ${Math.round(q / l.sheet)}枚）` : ''} → ${fmt(q, 3)}`
+      set('qinfo:' + l.id, l.fromDemo || l.oldPlan ? `図面で入れた ${fmt(l.qty, 3)}${esc(l.unit || '')} ＋ ロス${fmt(loss, 1)}%${l.sheet > 0 ? `（${fmt(l.sheet, 3)}㎡/枚で枚数に切り上げ ${Math.round(q / l.sheet)}枚）` : ''} → ${fmt(q, 3)}`
         : Number(l.qty) > 0 ? `長さ ${fmt(l.qty, 3)}m ＋ ロス${fmt(loss, 1)}% → ${fmt(q, 3)}m` : '長さ（m）を入れてください');
     }
     const auto = isRoomBased(l);
@@ -1555,16 +1556,15 @@ export function syncDemoLines(p) {
     made.push(keepEdits(old.get(key), { id: uid('l'), itemId: m.id, name: m.name, spec: [m.spec, note].filter(Boolean).join(' '), unit: m.unit, kind: m.kind, cat: m.cat, price: m.price || '', cost: '', loss: '', sheet: m.sheet || 0, qty: r3(qty), basis: null, fromDemo: key, ...(x.loss ? { applyLoss: true } : {}) }));
   };
   const d = p.drawing || {};
-  /* 壁ごとに入れた分を、その部屋の壁の行（同じ種類）から引くための量 */
+  /* 壁ごとに入れた分を、その部屋の壁の行（同じ種類）から引くための量。人が消した行の分は引かない（引くと、その壁がどの行にも入らなくなる） */
   p.rooms.forEach(r => { delete r.wallOff; });
+  const cutOff = (id, g, a) => { const r = p.rooms.find(x => x.id === id); if (r && a > 0) { const o = r.wallOff || (r.wallOff = {}); o[g] = r3((o[g] || 0) + a); } };
+  p.lines.forEach(l => { if (l.oldWall) cutOff(l.oldWall.room, l.oldWall.g, l.oldWall.a); });      // 前の図面で壁ごとに入れた行（js/reread.js）
   (d.walls || []).forEach(w => {
     if (w.hang) return;   /* 垂れ壁は開口の上の壁＝部屋の壁の行には入っていない所なので、引かない（足すだけ） */
-    const r = w.room && p.rooms.find(x => x.id === w.room); if (!r) return;
-    const a = Math.max(0, w.len * w.h - (Number(w.open) || 0)), o = r.wallOff || (r.wallOff = {});
-    if (w.itemId) o.demo = r3((o.demo || 0) + a);
-    (w.more || []).filter(Boolean).forEach((id, k) => { const key = 'demo' + (k + 2); o[key] = r3((o[key] || 0) + a); });
-    if (w.baseId) o.base = r3((o.base || 0) + a);
-    if (w.finId) o.fin = r3((o.fin || 0) + a);
+    const a = Math.max(0, w.len * w.h - (Number(w.open) || 0)), off = (key, id, g) => { if (id && it(id) && !isOff(p.noAuto, key, markOf(id, r3(a)))) cutOff(w.room, g, a); };
+    off('w|' + w.id, w.itemId, 'demo'); (w.more || []).filter(Boolean).forEach((id, k) => off(`wm|${w.id}|${k}`, id, 'demo' + (k + 2)));
+    off('wb|' + w.id, w.baseId, 'base'); off('wf|' + w.id, w.finId, 'fin');
   });
   (d.walls || []).forEach(w => {
     const a = Math.max(0, w.len * w.h - (Number(w.open) || 0)), note = `${w.hang ? '垂れ壁 ' : ''}長さ${r3(w.len)}m×${w.hang ? '下がり' : '高さ'}${r3(w.h)}m${Number(w.open) > 0 ? `−開口${r3(w.open)}㎡` : ''}${w.name ? '（' + w.name + '）' : ''}`;
@@ -2274,13 +2274,14 @@ function stepRooms(ctx) {
   /* 寸法で間取りを作る・なぞって拾う（file を渡すと、その図を下に敷いて始める） */
   const openSk = file => openSketch(p, { file, onSave: () => touch(p), onApply: async sk => {
     const had = p.rooms.some(r => r.src === 'plan');
-    if (had && !(await ask('間取りを入れ替えますか？', '今の図面と、図面から作った部屋を、この間取りに入れ替えます。手で足した部屋はそのままです。', { ok: '入れ替える' }))) return false;
-    const keep = p.drawing && p.drawing.sketch ? p.drawing : null;
+    if (had && !(await ask('間取りを入れ替えますか？', '今の図面と、図面から作った部屋・図面に入れた物の行（照明・壁の解体など）を、この間取りに入れ替えます。手で足した部屋と行はそのままです。', { ok: '入れ替える' }))) return false;
+    const keep = p.drawing && p.drawing.sketch ? p.drawing : null, was0 = p.drawing;
     const plan = sketchPlan(sk.rooms); orderFacesOf(plan); plan.order = 2;
     p.drawing = { fileName: sk.img && sk.rooms.some(r => r.photo) ? 'なぞって作った間取り' : '寸法で作った間取り', bg: sk.img && sk.rooms.some(r => r.photo) ? { s: sk.s } : null, at: Date.now(), plan, fixtures: [], open: {}, doors: [], fixG: '', fixGd: '', sketch: true,
       lights: [], walls: [], hatsu: [], panel: null, wireExtra: keep ? keep.wireExtra : undefined };
     /* 間取りを直しただけなら、置いた照明・器具・壁などはそのまま */
-    if (keep) ['lights', 'outlets', 'switches', 'link', 'panel', 'panels', 'walls', 'hatsu', 'places', 'win3d'].forEach(k => { if (keep[k] != null) p.drawing[k] = keep[k]; });
+    if (keep) { carryPlaced(keep, p.drawing); relink(p.drawing, new Map(keep.plan.faces.map(f => [f.i, (plan.faces.find(g => g.sk === f.sk) || {}).i]))); } else if (was0 && !had) freeLines(p, was0);
+    p.rooms.forEach(r => { if (r.src === 'plan-old') delete r.faces; });
     const old = new Map(p.rooms.filter(r => r.src === 'plan' && r.sk).map(r => [r.sk, r]));
     p.rooms = p.rooms.filter(r => r.src !== 'plan');
     plan.faces.slice().sort((a, b) => a.no - b.no).forEach((f, k) => {
@@ -2523,12 +2524,13 @@ function stepRooms(ctx) {
       const keepOff = sameFile && p.drawing.faceOff && p.drawing.plan ? (p.drawing.plan.faces || []).filter(f => p.drawing.faceOff[f.i] && f.poly && f.poly.length > 2).map(f => ({ pt: faceInPt(f.poly), area: f.area, auto: !!(p.drawing.offAuto || {})[f.i] })) : [];
       /* 単位を人が選んで読み直す時（「とても大きく読めます」の後のボタン）。同じ図面の読み直しは前に選んだ単位を引き継ぐ */
       const reAsk = !!unitNext, unitF = unitNext || (sameFile && p.drawing.unitForce) || null; unitNext = null;
-      if (!reAsk && p.drawing && p.rooms.some(r => r.src === 'plan') && !(await ask('図面を読み直しますか？', '今の図面から作った部屋は残りますが、図面とのつながりは外れます。', { ok: '読み直す' }))) { e.target.value = ''; return; }
+      if (!reAsk && p.drawing && p.rooms.some(r => r.src === 'plan') && !(await ask('図面を読み直しますか？', sameFile ? '同じ名前の図面です。図面に入れた物（照明・コンセント・壁の解体など）と、形が変わらない部屋は、そのまま引き継ぎます。形が変わった部屋は残りますが、図面とのつながりは外れます。' : '今の図面から作った部屋と、明細に入れた行は残りますが、図面とのつながりは外れます。', { ok: '読み直す' }))) { e.target.value = ''; return; }
       const st = body.querySelector('#dwgStatus');
       /* 読み込み中の表示：くるくる（計算で画面が止まっていても回る）と、今どの段階か */
       const t0 = Date.now();
       const showStep = msg => { if (!st) return; st.innerHTML = `<span class="kspin" aria-hidden="true"></span><span>${esc(msg)}…</span><span class="muted">（${Math.round((Date.now() - t0) / 1000)}秒）</span><div class="small muted">大きい図面は少し時間がかかります。そのままお待ちください。</div>`; };
       showStep('図面を読み込んでいます');
+      let swapWas = null;   // 入れ替える前の図面と、部屋のつながり（js/reread.js）
       try {
         const cad = files.find(f => /\.(jww|jwc|dxf)$/i.test(f.name));
         let res;
@@ -2605,7 +2607,7 @@ function stepRooms(ctx) {
         /* 寸法の答え合わせ（寸法の値と図形の距離の比率）。これも表示だけ：縮尺を自動で直すことはしない */
         let dimCheck = null;
         if (dims.length) { try { dimCheck = checkDimensions(dims); } catch (e2) { console.warn('寸法の答え合わせに失敗', e2); } }
-        p.rooms.forEach(r => { if (r.src === 'plan') { r.src = 'plan-old'; delete r.faces; } });
+        swapWas = unlinkRooms(p);
         /* 手入力の換算係数は、同じ名前の図面を読み直した時だけ引き継ぐ（別の図面には持ち込まない） */
         const prevScaleUser = (p.drawing && p.drawing.fileName === (cad ? [cad] : files).map(f => f.name).join('、')) ? userCoef(p.drawing) : null;
         /* 確認の流れの判断も、同じ名前の図面を読み直した時だけ引き継ぐ（むぎ sw.60・決め2=A）。
@@ -3040,11 +3042,17 @@ function stepRooms(ctx) {
         /* 名前の無い区画に、名前の候補と天井高を付ける（図の見出し・仕上げの箱・便器のある所。js/headname.js・js/finread.js。2026-12-28）。区画の形・広さ・器具は変えない */
         if (cad && p.drawing.plan && p.drawing.plan.faces) { try { guessNames(p.drawing); res.plan = p.drawing.plan; } catch (e2) { console.warn('名前の候補を付けられませんでした', e2); } }
         if (cad && unitF) p.drawing.unitForce = unitF;
+        /* 前の図面で入れた物：同じ図面なら引き継ぐ。別の図面なら、入れた行を人の行にして残す */
+        let swapMsg = '';
+        if (swapWas && swapWas.d) { const C = sameFile && !reAsk ? carryOver(p, swapWas) : null, n = C ? 0 : freeLines(p, swapWas.d); swapWas = null; if (C && p.drawing.open) C.same.forEach(r => { r.openRuns = openRunsOf(p, r.faces); }); syncDemoLines(p);
+          swapMsg = C ? (C.cut.length ? `。「${C.cut[0].name}」${C.cut.length > 1 ? `など ${C.cut.length} 部屋` : ''}は区画の形が変わったので、図面とのつながりを外しました（作り直す時は、前の部屋を消してください）` : '') : n ? `。前の図面で入れた ${n} 行は、そのまま残しました` : ''; }
         sel.clear(); touch(p); draw();
         const moved = !body.isConnected;
         if (moved && state.route.name === 'project' && state.route.id === p.id && [2, 3].includes(+state.route.step)) render();   // 同じ案件の別の番号へ移っていたら、読んだ図面を出す
-        toast(`${moved ? `「${p.name || '名前のない案件'}」に図面を入れました。` : ''}区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました`);
+        toast(`${moved ? `「${p.name || '名前のない案件'}」に図面を入れました。` : ''}区画を ${res.plan.faces.length} 個${cad ? `、器具を ${allFixtures.filter(x => x.t !== 'other').length} 個` : ''}見つけました${swapMsg}`, swapMsg ? { ms: 7000 } : undefined);
       } catch (err) {
+        /* 途中で止まった時は、前の図面と部屋に戻す（前の図面の行が消えないように） */
+        if (swapWas && swapWas.d) { const w = swapWas; p.drawing = w.d; p.rooms.forEach(r => { if (w.faces.has(r.id)) { r.src = 'plan'; r.faces = w.faces.get(r.id); } }); }
         if (st) st.textContent = '読み込めませんでした：' + err.message;
         /* 図面がとても大きく読める時は、単位の書き間違い（cm・mm で描いてあるのに m と書いてある等）のことがある。人が選んで読み直せるように、小さく出す */
         const cadE = files.find(f => /\.dxf$/i.test(f.name));
@@ -3624,9 +3632,9 @@ function stepRooms(ctx) {
       }
       if (a === 'selRest') { selectRest('選んで', true); paintSel(); return; }
       if (a === 'dwgClear') {
-        if (!(await ask('図面を消しますか？', '図面から作った部屋は残ります（図面とのつながりだけ外れます）。', { ok: '消す', danger: true }))) return;
-        const old = p.drawing; p.drawing = null; p.rooms.forEach(r => { if (r.src === 'plan') r.src = 'plan-old'; });
-        touch(p); draw(); toast('図面を消しました', { action: '元に戻す', onAction: () => { p.drawing = old; p.rooms.forEach(r => { if (r.src === 'plan-old' && r.faces) r.src = 'plan'; }); touch(p); draw(); } });
+        if (!(await ask('図面を消しますか？', '図面から作った部屋と、明細に入れた行は残ります（図面とのつながりだけ外れます）。', { ok: '消す', danger: true }))) return;
+        const old = p.drawing, was = p.lines, offs = [p.noAuto, p.fixNone]; p.drawing = null; p.rooms.forEach(r => { if (r.src === 'plan') r.src = 'plan-old'; }); freeLines(p, old); syncDemoLines(p);
+        touch(p); draw(); toast('図面を消しました', { action: '元に戻す', onAction: () => { p.drawing = old; p.rooms.forEach(r => { if (r.src === 'plan-old' && r.faces) r.src = 'plan'; }); unfreeLines(p, was); ['noAuto', 'fixNone'].forEach((k, i) => { if (offs[i]) p[k] = offs[i]; }); syncDemoLines(p); touch(p); draw(); } });
         return;
       }
     }
@@ -3974,11 +3982,12 @@ function stepLines(ctx) {
       const wk = l.basis && l.basis.measure === 'waste' ? (l.basis.kind || 'w-waste') : null;   // 自分で消した廃材の行は、勝手に入れ直さない
       if (wk) (p.noWaste = p.noWaste || {})[wk] = true;
       if (l.fromDemo) (p.noAuto = p.noAuto || {})[l.fromDemo] = offMark(l);      // 図面から作った行も同じ（図面の数が変わったら、また入れる）
+      const wall = /^w[mbf]?\|/.test(l.fromDemo || '') || l.oldWall; if (wall) syncDemoLines(p);      // その部屋の壁から引いていた分も直す
       touch(p); draw();
       toast(kids.length ? `「${l.name}」と付いていた ${kids.length} 行を消しました` : `「${l.name || '行'}」を消しました`, { action: '元に戻す', onAction: () => {
         /* 消した行だけを元の場所へ戻す（消した後に足した行は残す） */
         [l, ...kids].sort((x, y) => before.indexOf(x) - before.indexOf(y)).forEach(x => { if (p.lines.some(q => q.id === x.id)) return; const i = before.slice(0, before.indexOf(x)).reduce((k, q) => Math.max(k, p.lines.findIndex(r => r.id === q.id)), -1); p.lines.splice(i + 1, 0, x); });
-        if (wk && p.noWaste) delete p.noWaste[wk]; if (l.fromDemo && p.noAuto) delete p.noAuto[l.fromDemo]; touch(p); draw(); } });
+        if (wk && p.noWaste) delete p.noWaste[wk]; if (l.fromDemo && p.noAuto) delete p.noAuto[l.fromDemo]; if (wall) syncDemoLines(p); touch(p); draw(); } });
     }
     if (a.dataset.act === 'basis') return basisDialog(p, l, refresh);
     if (a.dataset.act === 'pipeKids') {
@@ -4071,7 +4080,8 @@ function basisDialog(p, l, after) {
     how = B.parent ? `<p style="margin:0">元の配管「${esc(B.parent.name)}」の長さ ${fmt(B.parent.len, 3)}m × 1mあたり ${fmt(B.rate, 3)} ＝ ${fmt(B.net, 3)}${u}${l.why ? `（${esc(l.why)}）` : ''}</p>` : '<p class="muted" style="margin:0">元の配管の行がありません。</p>';
   } else {
     const src = l.fromFix ? `図面の器具（${esc(FIX_NAMES[l.fromFix] || { paper: '紙巻器', booth: 'トイレブース' }[l.fromFix] || '')}）の数から入れた行です。`
-      : l.fromDemo ? '図面で入れた物から自動で作った行です（図面を直すと数量も変わります）。' : '数量は手で入れた数です。';
+      : l.fromDemo ? '図面で入れた物から自動で作った行です（図面を直すと数量も変わります）。'
+      : l.oldPlan ? `前の図面（${esc(l.oldPlan)}）で入れた行です。今の図面を直しても、数量は変わりません。` : '数量は手で入れた数です。';
     how = `<p style="margin:0">${src}</p><p style="margin:6px 0 0">入れた数量：<b>${fmt(B.net, 3)}</b>${u}</p>`;
   }
   const lossTxt = B.lossPct == null ? (l.kind === 'labor' && B.type !== 'manual' ? '手間なので、ロスは足さず正味のままです。' : 'ロスは足していません。')

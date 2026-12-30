@@ -8,6 +8,7 @@ import { DEFAULTS, isRoomBased, lineQty, hasCode } from './calc.js';
 import { fixturesInUse } from './sheets.js';
 import { legendCount } from './legend.js';
 import { roomFixtureGaps } from './roomcheck.js';
+import { doubledRooms } from './reread.js';
 
 const FIX = {
   toilet: ['便器', ['便器', 'トイレ']], urinal: ['小便器', ['小便器']], counter: ['洗面台', ['洗面']], sink: ['手洗器・流し', ['手洗', '流し']],
@@ -55,6 +56,9 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
     const part = miss.filter(m => based.some(l => Array.isArray(l.basis.rooms) && l.basis.rooms.includes(m.r.id)));
     if (part.length) add('finMiss', 'tip', `仕上げの行に入っていない部屋があります：${part.slice(0, 4).map(m => `「${m.r.name || '名前なし'}」（${m.parts.join('・')}）`).join('')}${part.length > 4 ? ` ほか${part.length - 4}部屋` : ''}。仕上げを変えない部屋なら、このままで構いません。`, { step: 2, roomId: part[0].r.id });
   }
+  /* 前の図面の部屋と、今の図面の部屋が2重になっている（図面を読み直して、部屋を作り直した時） */
+  { const W = doubledRooms(rooms), n = lines.filter(l => l.oldPlan).length;
+    if (W.length) add('oldPlan', 'warn', `前の図面から作った${names(W)}と、名前も広さも同じ部屋が、今の図面にもあります。同じ部屋なら2重に数えているので、前の部屋を消してください。${n ? `前の図面で入れた行も ${n} 行残っています。` : ''}`, { step: 2, roomId: W[0].id }); }
   /* 図面：名前の付いた区画が部屋になっていない */
   if (d.plan && Array.isArray(d.plan.faces)) {
     const own = new Set(rooms.flatMap(r => (r.src === 'plan' && r.faces) || []));
@@ -83,7 +87,7 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
       if (old.length) add('fxOld:' + t, 'warn', `今の図面に${label}はありませんが、前に図面から入れた行が ${old.length} 行残っています（${old[0].name}）。要らなければ行を消してください。`, { step: 3, lineId: old[0].id });
       return;
     }
-    const mine = lines.filter(l => l.fromFix === t || words.some(w => (l.name || '').includes(w)) && !(t === 'toilet' && (l.name || '').includes('小便器')));
+    const mine = lines.filter(l => l.fromFix === t || !l.oldPlan && words.some(w => (l.name || '').includes(w)) && !(t === 'toilet' && (l.name || '').includes('小便器')));
     if (!mine.length) { add('fx:' + t, 'warn', `図面に${label}が ${cnt[t]} 個ありますが、見積もりに${label}の行がありません。「器具を明細に入れる」で入れられます。`, { step: 2 }); return; }
     const tagged = lines.filter(l => l.fromFix === t && l.kind !== 'labor');
     if (tagged.length) {
@@ -99,7 +103,7 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
   /* 部屋の名前と器具の食い違い：「男子トイレ」なのに便器が1つも数に入っていない、など（js/roomcheck.js）。同じ器具の行を手で入れてある案件では言わない */
   if (d.plan && Array.isArray(d.plan.faces) && Array.isArray(d.fixtures)) {
     const byHand = { toilet: /便器/, bath: /浴槽|ユニットバス/, basin: /洗面|手洗/, kitchen: /キッチン|流し台/ };
-    const hand = kind => lines.some(l => !l.fromFix && num(lineQty(l, rooms, o, lines)) > 0 && !/^demo/.test(l.cat || '') && !/解体|撤去|処分/.test(l.name || '') && byHand[kind].test(l.name || ''));
+    const hand = kind => lines.some(l => !l.fromFix && !l.oldPlan && num(lineQty(l, rooms, o, lines)) > 0 && !/^demo/.test(l.cat || '') && !/解体|撤去|処分/.test(l.name || '') && byHand[kind].test(l.name || ''));
     /* 同じ器具の部屋は1行にまとめる。「要らない」にした後で別の部屋も無くなった時は、また出す（部屋の id を key に入れる） */
     const G = new Map(); roomFixtureGaps({ rooms: rooms.filter(r => r.src === 'plan'), faces: d.plan.faces, fixtures: FX.filter(Boolean), zones: d.zones || [] }).filter(g => !hand(g.kind)).forEach(g => { const k = g.kind + (g.off ? ':off' : ''); if (!G.has(k)) G.set(k, []); G.get(k).push(g); });
     G.forEach((L, k) => { const R = L.map(g => g.room), c = {}; R.forEach(r => { c[r.name] = (c[r.name] || 0) + 1; }); const N = Object.keys(c), who = N.slice(0, 4).map(n => `「${n}」${c[n] > 1 ? `（${c[n]}部屋）` : ''}`).join('') + (N.length > 4 ? ` ほか${N.slice(4).reduce((s, n) => s + c[n], 0)}部屋` : '');

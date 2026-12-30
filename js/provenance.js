@@ -51,6 +51,7 @@ export function lineProvenance(line, project, fixCounts = null, depth = 0) {
   }
   /* 図面で入れた壁・解体から自動で作った行（図面を直すと数量も作り直される） */
   if (line.fromDemo) return done('drawing', '図面で入れた物から自動で作った行です');
+  if (line.oldPlan) return done('drawing', `前の図面（${line.oldPlan}）で入れた行です`);
 
   const b = line.basis || {};
   /* 配管の長さから数える行：元の行の出どころに付く */
