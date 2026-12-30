@@ -1,4 +1,4 @@
-/* 便器が1つある、壁で囲まれた小部屋を、廊下・通路・玄関の区画から切り分ける（担当表41番・2026-12-30）。
+/* 便器がある、壁で囲まれた小部屋を、廊下・通路・玄関の区画から切り分ける（担当表41番・2026-12-30）。
  * PDF の図面では、線の 1〜2cm の切れ目から床が壁の中へもれて、トイレが廊下・玄関と1つの区画になっていた（ホテルAの4枚。トイレの手洗いの台の下が廊下の床になっている所も同じ）。
  * やり方：便器のまわりを細かいマスに分け、図の線（寸法線と、器具の絵の中の線は除く）を境目にして、便器から床を広げる。閉じた所（0.6〜4㎡）がその部屋。
  *   手洗い・洗面台は、台の手前の線1本だけで接している時に、台の下ごと部屋に入れる（かつの決まり「洗面台の下も、その部屋の床」）
@@ -7,6 +7,7 @@
  *   ・今の区画が食い違っている：便器が、部屋よりずっと広い区画に入っている（はみ出しが 0.8㎡ 以上）か、部屋の一部がほかの区画の床になっている（0.12㎡ 以上）
  *   ・切り取る相手と、壁をはさまずに（線1本で）接しているのは扉の幅（1m）まで。それより長いのは、浴槽のふち・台の手前の線で、部屋の境目ではない（ユニットバスの浴槽だけを切り離さない）
  *   ・切り取った残りが、2つの部屋に割れない（幅の狭い壁の中の切れ端は、床ではないので捨てる）
+ *   ・便器は2つまで（壁で囲まれた 4㎡ までの便所。3つ以上は、ブースの並ぶ大きい便所の一部かもしれない）
  * 手で囲んだ区画・対象外の区画には使わない。元の区画は cut に覚える。
  * 戻り：{ faces, open, cut: { 元の番号: { face, open, into } }, done: [{ i, area, from, taken }] } */
 import { polyUnion, traceCells } from './openmerge.js';
@@ -14,7 +15,7 @@ import { liveOpen } from './openkeys.js';
 import { scopeKind } from './outscope.js';
 import { isRoomName } from './reader2/text.js';
 
-const BASIN = new Set(['counter', 'sink']), STAND = new Set(['counter', 'sink', 'slop', 'kitchen', 'trough']);
+const BASIN = new Set(['counter', 'sink']), UNDER = new Set(['toilet', 'urinal', 'slop']), STAND = new Set(['counter', 'sink', 'slop', 'kitchen', 'trough']);
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const pArea = P => { let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; }); return Math.abs(a) / 2; };
@@ -28,8 +29,8 @@ const paint = (P, G, set) => { for (let j = 0; j < G.H; j++) { const y = G.y0 + 
   for (let t = 0; t + 1 < xs.length; t += 2) { const i0 = Math.max(0, Math.ceil((xs[t] - G.x0) / G.cs - 0.5)), i1 = Math.min(G.W - 1, Math.floor((xs[t + 1] - G.x0) / G.cs - 0.5)); for (let i = i0; i <= i1; i++) set(j * G.W + i); } } };
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/* 便器 b のまわりの、線で閉じた部屋。basins：近くの手洗い・洗面台の箱。戻り { poly, area, basins } か null */
-export function roomOfToilet(b, { segs = [], basins = [], win = 2.6, cs = 0.015, min = 0.6, max = 4 } = {}) {
+/* 便器 b のまわりの、線で閉じた部屋。basins：近くの手洗い・洗面台の箱。stands：近くのほかの便器・小便器・掃除流しの箱（その下も床に入れる）。戻り { poly, area, basins } か null */
+export function roomOfToilet(b, { segs = [], basins = [], stands = [], win = 2.6, cs = 0.015, min = 0.6, max = 4 } = {}) {
   const x0 = b[0] - win, y0 = b[1] - win, W = Math.ceil((b[2] - b[0] + 2 * win) / cs), H = Math.ceil((b[3] - b[1] + 2 * win) / cs), x1 = x0 + W * cs, y1 = y0 + H * cs, m = 0.02;
   const inBox = (q, B, k) => Math.min(q[0], q[2]) > B[0] + k && Math.max(q[0], q[2]) < B[2] - k && Math.min(q[1], q[3]) > B[1] + k && Math.max(q[1], q[3]) < B[3] - k;
   const near = segs.filter(s => s && Math.max(s[0], s[2]) >= x0 && Math.min(s[0], s[2]) <= x1 && Math.max(s[1], s[3]) >= y0 && Math.min(s[1], s[3]) <= y1), cut = B => [(B[0] + B[2]) / 2, (B[1] + B[3]) / 2];
@@ -51,6 +52,10 @@ export function roomOfToilet(b, { segs = [], basins = [], win = 2.6, cs = 0.015,
     const touch = q => { const T = new Map(); for (let j = q.ja; j <= q.jb; j++) for (let i = q.ia; i <= q.ib; i++) { if (lab[j * W + i] !== q.id) continue; for (const [a, c] of D4) { let ln = 0; for (let d = 1; d <= 4; d++) { const p = i + a * d, r = j + c * d; if (p < 0 || r < 0 || p >= W || r >= H) break; const v = lab[r * W + p]; if (v === q.id) break; if (v === -1) { if (++ln > 3) break; } else { if (v === 0) fill(r * W + p); const id = lab[r * W + p]; T.set(id, (T.get(id) || 0) + cs); break; } } } } return T; };
     /* 形にする。床の中の短い線（注記の引き出し線・器具の絵のはみ出し）で出来る切り込みは埋める */
     const shape = q => { const ia = q.ia - 1, ja = q.ja - 1, w = q.ib - q.ia + 3, h = q.jb - q.ja + 3, on = new Uint8Array(w * h), R = 3; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (lab[(j + ja) * W + i + ia] === q.id) on[j * w + i] = 1;
+      /* 便器・小便器などの下も床。壁に付いた器具は、絵の線で囲まれた所が床から抜ける（2つ目の便器の下・タンクの下）。箱のすぐ外の4割以上がこの部屋の床なら、箱の中を全部床にする（2回：となり合う器具のため） */
+      for (let g = 0; g < 2; g++) for (const B of [b, ...stands]) { const i0 = Math.round((B[0] - x0) / cs) - ia, i1 = Math.round((B[2] - x0) / cs) - ia - 1, j0 = Math.round((B[1] - y0) / cs) - ja, j1 = Math.round((B[3] - y0) / cs) - ja - 1; let all = 0, hit = 0; const see = (i, j, a, c) => { all++; for (let d = 1; d <= 4; d++) { const p = i + a * d, r = j + c * d; if (p >= 0 && r >= 0 && p < w && r < h && on[r * w + p]) { hit++; return; } } };
+        for (let i = i0; i <= i1; i++) { see(i, j0, 0, -1); see(i, j1, 0, 1); } for (let j = j0; j <= j1; j++) { see(i0, j, -1, 0); see(i1, j, 1, 0); }
+        if (all && hit >= all * 0.4) for (let j = Math.max(1, j0); j <= Math.min(h - 2, j1); j++) for (let i = Math.max(1, i0); i <= Math.min(w - 2, i1); i++) on[j * w + i] = 1; }
       for (let g = 0; g < 2; g++) { const add = []; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { if (on[j * w + i]) continue; const see = (a, c) => { for (let d = 1; d <= R; d++) { const p = i + a * d, r = j + c * d; if (p < 0 || r < 0 || p >= w || r >= h) return false; if (on[r * w + p]) return true; } return false; }; if ((see(1, 0) && see(-1, 0)) || (see(0, 1) && see(0, -1))) add.push(j * w + i); } add.forEach(e => { on[e] = 1; }); }
       return traceCells((i, j) => i >= 0 && j >= 0 && i < w && j < h && on[j * w + i] === 1, w, h, x0 + ia * cs, y0 + ja * cs, cs); };
     return { info, at, touch, shape };
@@ -103,8 +108,8 @@ export function splitToilets({ faces = [], fixtures = [], segs = [], dims = null
   const out = f => !!((off && off[f.i]) || (marks && marks[f.i] && marks[f.i].s === 'out'));
   let F = faces, op = null, nextI = Math.max(-1, ...faces.map(f => +f.i || 0)) + 1, nextNo = Math.max(0, ...faces.map(f => +f.no || 0)) + 1;
   for (const x of WC) { const c = mid(x);
-    const zb = [x.b[0] - 3, x.b[1] - 3, x.b[2] + 3, x.b[3] + 3], S1 = S.filter(s => Math.max(s[0], s[2]) >= zb[0] && Math.min(s[0], s[2]) <= zb[2] && Math.max(s[1], s[3]) >= zb[1] && Math.min(s[1], s[3]) <= zb[3]), S2 = closeDoors(S1, op || open, zb), R = roomOfToilet(x.b, { segs: S2, basins: FX.filter(y => BASIN.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.4).map(y => y.b) }); if (!R) { no(x, 'open'); continue; }
-    if (WC.some(y => y !== x && pip(...mid(y), R.poly)) || FX.some(y => y.t === 'kitchen' && pip(...mid(y), R.poly)) || (texts || []).some(t => t && scopeKind(t.t) && pip(+t.x, +t.y, R.poly))) { no(x, 'two'); continue; }
+    const zb = [x.b[0] - 3, x.b[1] - 3, x.b[2] + 3, x.b[3] + 3], S1 = S.filter(s => Math.max(s[0], s[2]) >= zb[0] && Math.min(s[0], s[2]) <= zb[2] && Math.max(s[1], s[3]) >= zb[1] && Math.min(s[1], s[3]) <= zb[3]), S2 = closeDoors(S1, op || open, zb), R = roomOfToilet(x.b, { segs: S2, basins: FX.filter(y => BASIN.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.4).map(y => y.b), stands: FX.filter(y => y !== x && UNDER.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.8).map(y => y.b) }); if (!R) { no(x, 'open'); continue; }
+    if (WC.filter(y => pip(...mid(y), R.poly)).length > 2 || FX.some(y => y.t === 'kitchen' && pip(...mid(y), R.poly)) || (texts || []).some(t => t && scopeKind(t.t) && pip(+t.x, +t.y, R.poly))) { no(x, 'two'); continue; }
     if (slant(R.poly, S2) > 0.35) { no(x, 'arc'); continue; }   // 扉と分かっていない円弧がふちになっている（扉の振れる所まで広がっている）
     const w = wallShare(R.poly, S1); if (w.share < 0.5) { no(x, 'thin ' + r2(w.share)); continue; }
     /* 部屋と重なっている区画 */

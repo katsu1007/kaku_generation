@@ -25,10 +25,10 @@ test('手洗いの台の下だけが廊下の床になっている時は、ト�
 test('どの区画にも入っていないトイレは、区画を足す', () => {
   const r = splitToilets({ faces: [{ i: 2, no: 2, name: '廊下', area: 6.4, poly: sq(-1, 1.72, 4, 3) }], fixtures: [wc], segs, texts: [name] }); assert.equal(r.done.length, 1); assert.equal(r.faces.length, 2); assert.equal(Object.keys(r.cut).length, 0);
 });
-test('板で囲まれたブース・線が閉じていない所・手で囲んだ区画・対象外の区画・便器が2つある所には使わない', () => {
+test('板で囲まれたブース・線が閉じていない所・手で囲んだ区画・対象外の区画・便器が3つある所には使わない', () => {
   const n = o => splitToilets({ faces: [joined], fixtures: [wc, sink], segs, ...o }).done.length; assert.equal(n({}), 1);
   assert.equal(n({ segs: [...inner, ...hall, ...inner.map(s => s.map(v => v * 1.0 + 0.03))] }), 0, '3cm の板'); assert.equal(n({ segs: segs.filter(s => !(s[0] === 0 && s[2] === 0) && !(s[0] === -T && s[2] === -T)) }), 0, '左が開いている');
-  assert.equal(n({ faces: [{ ...joined, hand: true }] }), 0); assert.equal(n({ marks: { 5: { s: 'out', type: 'stair' } } }), 0); assert.equal(n({ off: { 5: true } }), 0); assert.equal(n({ fixtures: [wc, { t: 'toilet', b: [0.3, 0.9, 0.7, 1.5] }] }), 0);
+  assert.equal(n({ faces: [{ ...joined, hand: true }] }), 0); assert.equal(n({ marks: { 5: { s: 'out', type: 'stair' } } }), 0); assert.equal(n({ off: { 5: true } }), 0); assert.equal(n({ fixtures: [wc, { t: 'toilet', b: [0.3, 0.9, 0.7, 1.2] }, { t: 'toilet', b: [0.3, 1.22, 0.7, 1.5] }] }), 0);
 });
 test('部屋の中を通る寸法線（すぐ横に同じ長さの数字）は、床の境目と見ない', () => {
   const d = [0.82, 0, 0.82, 1.6]; assert.ok(roomOfToilet(wc.b, { segs: [...segs, d] }).area < 1.4); const r = splitToilets({ faces: [joined], fixtures: [wc], segs: [...segs, d], texts: [{ t: '1600', x: 0.92, y: 0.9 }] }); near(r.faces.find(f => f.i === r.done[0].i).area, 1.68, 0.06);
@@ -56,4 +56,10 @@ test('外開きの扉：扉の振れる所はトイレに入れない。内開�
 test('ユニットバスの浴槽だけを切り離さない（線1本で長く接している所は、部屋の境目ではない）', () => {
   const ub = [[0, 0, 2, 0], [2, 0, 2, 1.6], [2, 1.6, 0, 1.6], [0, 1.6, 0, 0]], w = [[-T, -T, 2 + T, -T], [2 + T, -T, 2 + T, 1.6 + T], [2 + T, 1.6 + T, -T, 1.6 + T], [-T, 1.6 + T, -T, -T]], why = [];
   const r = splitToilets({ faces: [{ i: 1, no: 1, name: '', area: 3.2, poly: sq(0, 0, 2, 1.6) }], fixtures: [wc, { t: 'bath', b: [1.2, 0, 2, 1.6] }], segs: [...ub, ...w, [1.2, 0, 1.2, 1.6]], why }); assert.equal(r.done.length, 0); assert.match(why[0].r, /^line/);
+});
+/* 壁に付いた便器の絵：タンクの四角と、先の丸い便座（閉じた線） */
+const wcL = x => [...box(x, 0, x + 0.4, 0.18), ...Array.from({ length: 16 }, (_, k) => { const a = Math.PI * k / 8, b = Math.PI * (k + 1) / 8; return [x + 0.2 + 0.19 * Math.cos(a), 0.42 + 0.27 * Math.sin(a), x + 0.2 + 0.19 * Math.cos(b), 0.42 + 0.27 * Math.sin(b)]; })];
+test('便器が2つある、壁で囲まれた便所：両方の便器の下（タンクの下も）が床に入る', () => {
+  const S = [...box(0, 0, 2, 1.6), ...box(-T, -T, 2 + T, 1.6 + T), ...wcL(0.3), ...wcL(1.3)], fx = [{ t: 'toilet', b: [0.3, 0, 0.7, 0.69] }, { t: 'toilet', b: [1.3, 0, 1.7, 0.69] }];
+  const r = splitToilets({ faces: [{ i: 1, no: 1, name: '', area: 6, poly: sq(-T, -T, 2 + T, 3) }], fixtures: fx, segs: S }); assert.equal(r.done.length, 1); near(r.done[0].area, 3.2, 0.08);
 });
