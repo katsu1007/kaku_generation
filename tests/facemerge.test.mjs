@@ -125,3 +125,10 @@ test('消えた区画の番号を使い回しても、前の区画の扉は付�
   const G = fillGaps({ faces, open: { 1: [door], 2: [door] }, v2faces: [F(9, 10, 0, 12, 2)], v2open: {}, texts: [{ t: 'スタッフ室', x: 11, y: 1 }] });
   assert.deepEqual(G.added, [2]); assert.equal(G.open['2'], undefined); assert.deepEqual(G.open['1'], [door]);
 });
+
+test('広さの食い違いの印：真ん中のかたまりを抜いた部屋は、抜く前の広さどうしで比べる', () => {
+  const sq = (x, y, X, Y) => [[x, y], [X, y], [X, Y], [x, Y]], O = sq(0, 0, 20, 12), core = sq(7, 4, 13, 8).reverse(), cut = [[0, 0], [7, 4], ...core.slice(1), [7, 4], [0, 0], ...O.slice(1)];
+  const whole = [{ i: 0, area: 240, poly: O }], one = f => { const F = [f]; markReviewGaps(F, whole); return !!F[0].v2diff; };
+  assert.equal(one({ i: 1, area: 216, poly: cut, cores: [core] }), false); assert.equal(one({ i: 1, area: 216 - 40, poly: cut, cores: [core] }), true);   // ほかにも足りない時は、印を付ける
+  assert.equal(one({ i: 1, area: 200, poly: O }), true); assert.equal(one({ i: 1, area: 240, poly: O }), false);
+});

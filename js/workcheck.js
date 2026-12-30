@@ -87,6 +87,7 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
     if (!mine.length) { add('fx:' + t, 'warn', `図面に${label}が ${cnt[t]} 個ありますが、見積もりに${label}の行がありません。「器具を明細に入れる」で入れられます。`, { step: 2 }); return; }
     const tagged = lines.filter(l => l.fromFix === t && l.kind !== 'labor');
     if (tagged.length) {
+      tagged.push(...lines.filter(l => l.fixOf === t && l.kind !== 'labor' && words.some(w => (l.name || '').includes(w))));      // 行をコピーして品目を分けた分
       const q = tagged.reduce((s, l) => s + lineQty(l, rooms, o, lines), 0);
       if (q !== cnt[t]) add('fxN:' + t, 'warn', `${label}は図面で ${cnt[t]} 個ですが、見積もりの本体は ${q} 個です。`, { step: 3, lineId: tagged[0].id });
     }

@@ -160,9 +160,9 @@ export function columnBoxes(segs, boxes = []) {
 
 /* 部屋の床を壁の内側まで広げる。
  *   rooms：部屋の区画の形 [[輪, …], …]（輪が2つ以上なら、中の輪は穴）　others：ほかの区画の形 [輪, …]　bands：wallBands の結果　doors：開口の線 [[x0,y0,x1,y1], …]
- *   parts：部品が部屋に入れたかけらの場所と広さ [[x, y, ㎡], …]　cols：柱の形（columnBoxes の結果）
- * 戻り：{ area（床の広さ ㎡）, added（区画の形から増えた ㎡）, lap（区画どうしが重なっていて引いた ㎡）, perim（まわり m）, rings（外まわりの形）, cs・runs（増えた所を絵に出す用。横に並んだマスの帯 [[x0, x1, y], …] と、マスの大きさ） } */
-export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [], parts = [], cols = [], cs = 0.025, maxCells = 3e6 } = {}) {
+ *   parts：部品が部屋に入れたかけらの場所と広さ [[x, y, ㎡], …]　cols：柱の形（columnBoxes の結果）　cores：部屋の真ん中の、別の部屋のかたまりの形（js/ringroom.js）
+ * 戻り：{ area（床の広さ ㎡）, added（区画の形から増えた ㎡）, lap（区画どうしが重なっていて引いた ㎡）, perim（まわり m。かたまりのまわりも）, rings（外まわりの形）, holes（かたまりの所の穴の形）, cs・runs（増えた所を絵に出す用。横に並んだマスの帯 [[x0, x1, y], …] と、マスの大きさ） } */
+export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [], parts = [], cols = [], cores = [], cs = 0.025, maxCells = 3e6 } = {}) {
   const O = { line: 0.05, maxA: 6, midA: 1.2, thin: 0.25, minS: 0.15, minL: 0.4, maxX: 0.3, close: 0.075, slot: 0.075, spur: 0.125, inn: 0.4 };
   const R = (rooms || []).map(r => r.filter(P => P && P.length >= 3)).filter(r => r.length); if (!R.length) return null;
   const b0 = bbOf(R.flat(2)), m = 1.6, x0 = b0[0] - m, y0 = b0[1] - m; let W, H;
@@ -263,8 +263,14 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
   /* 絵に出す用：増えた所を2マスおきに見る（部屋ごとに覚えるので、細かくしすぎない） */
   const on = (r, c) => c < W && F[r * W + c] && g[r * W + c] !== 1, cs2 = cs * 2;
   for (let r = 0; r < H; r += 2) for (let c = 0; c < W; c += 2) { if (!on(r, c)) continue; const s = c; while (on(r, c + 2)) c += 2; runs.push([+(x0 + s * cs).toFixed(3), +(x0 + (c + 2) * cs).toFixed(3), +(y0 + r * cs).toFixed(3)]); }
+  /* 部屋の真ん中の、別の部屋のかたまり（便所・階段・EV など）：床に囲まれた所のうち、かたまりの半分より多くが入る物のまわりも、この部屋の壁（柱・台の穴は今まで通り数えない） */
+  const holes = []; if (cores.length) { const seen = new Uint8Array(N), st = new Int32Array(N); for (const P of cores) { if (!P || P.length < 3) continue; const q = bbOf(P), hit = new Map(); let all = 0;
+    for (let r = Math.max(0, Y(q[1])); r <= Math.min(H - 1, Y(q[3])); r += 2) for (let c = Math.max(0, X(q[0])); c <= Math.min(W - 1, X(q[2])); c += 2) if (pip(x0 + (c + 0.5) * cs, y0 + (r + 0.5) * cs, P)) { all++; const i = r * W + c; if (!F[i] && !seen[i]) hit.set(i, 1); }
+    if (hit.size < all * 0.5) continue; const M = new Uint8Array(N); let n = 0, off = false; const s = [...hit.keys()][hit.size >> 1]; st[n++] = s; seen[s] = 1; M[s] = 1;
+    for (let h = 0; h < n; h++) { const i = st[h], c = i % W, r = (i / W) | 0; if (!c || !r || c === W - 1 || r === H - 1) { off = true; continue; } for (const j of [i + 1, i - 1, i + W, i - W]) if (!F[j] && !seen[j]) { seen[j] = 1; M[j] = 1; st[n++] = j; } }
+    if (!off) holes.push(...shape(M, W, H, x0, y0, cs, O)); } }
   const lap = dup * cs * cs >= 0.3 ? dup * cs * cs : 0;
-  return { area: R.reduce((s, r) => s + r.reduce((t, P, k) => t + (k ? -1 : 1) * Math.abs(sArea(P)), 0), 0) - lap + added, added, lap, perim: rings.reduce((s, P) => s + ringLen(P), 0), rings, cs: cs2, runs };
+  return { area: R.reduce((s, r) => s + r.reduce((t, P, k) => t + (k ? -1 : 1) * Math.abs(sArea(P)), 0), 0) - lap + added, added, lap, perim: rings.concat(holes).reduce((s, P) => s + ringLen(P), 0), rings, holes, cs: cs2, runs };
 }
 
 /* 点から、形（輪の一覧）のふちまでの近さ */

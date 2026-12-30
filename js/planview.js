@@ -1,8 +1,11 @@
 import { floorPath } from './floor-shape.js';
+import { rimOf } from './lighting.js';
 import { ensureFaceNos } from './openmerge.js';
 /* 図面の表示：線・区画を SVG で描く。指で動かす・2本指で拡大・ホイールで拡大。区画をタップすると onTap(区画番号) */
 const COLORS = ['#ff8a3d', '#3ccf8e', '#5ab7ff', '#f3c04f', '#c084fc', '#ff6b9a', '#8bd450', '#9aa7b8'];
 export const roomColor = n => COLORS[(n || 0) % COLORS.length];
+/* 真ん中のかたまりを抜いた区画のふち：外まわりと穴をつなぐ切り込みの線（部屋を横切る斜めの線に見える）を抜いた線。切り込みの無い区画は '' */
+export const rimPath = rings => { const L = rings.map(rimOf); return L.some((r, k) => r.length < rings[k].length) ? L.map(r => r.map(([a, b], k) => `${k && r[k - 1][1] === a ? '' : `M${a[0]} ${-a[1]}`}L${b[0]} ${-b[1]}`).join('')).join('') : ''; };
 
 /* 器具の絵：種類ごとの色と形。背面（壁側）の向き back：N・S・E・W */
 const FIX_COLOR = { toilet: '#ff8a3d', urinal: '#5ab7ff', counter: '#3ccf8e', sink: '#3ccf8e', slop: '#c084fc', trough: '#3ccf8e', bath: '#5ab7ff', kitchen: '#f3c04f', unknown: '#f3c04f' };
@@ -163,7 +166,8 @@ export function planView(box, plan, opt = {}) {
     if (!symSegs) symSegs = segGrid(plan.segs || []);
     svg.querySelector('.syms').innerHTML = (opt.symbols ? opt.symbols() : []).map(s => symMark(s, lw, symSegs(s.b))).join('');
     const rjg = svg.querySelector('.rjudge');
-    if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${lw * (e.sw || 2)}" ${e.dash ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : ''}/>`).join('');
+    if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => { const rim = rimPath([e.poly]), line = `stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${lw * (e.sw || 2)}" ${e.dash ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : ''}`;
+      return `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" ${rim ? '' : line}/>${rim ? `<path d="${rim}" fill="none" ${line}/>` : ''}`; }).join('');
     const zng = svg.querySelector('.zones');
     if (zng) { const ZE = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
       zng.innerHTML = (opt.zones ? opt.zones() : []).map(e => e.poly
@@ -191,8 +195,9 @@ export function planView(box, plan, opt = {}) {
       const dash = m && m.s === 'hold' ? 'stroke-dasharray="6 4"' : todo ? 'stroke-dasharray="5 4"' : '';
       const sw = todo ? 1.5 : o != null && unp && !s ? 1.5 : 2.5, nsw = 'vector-effect="non-scaling-stroke"';   // 区画のふちも画面で同じ太さ（大きい図面で拡大すると太い帯になっていた）
       const floor = opt.floor?.(f);
-      if (floor) return `<path data-i="${f.i}" data-floor="continuous" d="${floorPath(floor.rings)}" fill-rule="evenodd" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" ${nsw} style="cursor:pointer"/>`;
-      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${fill}" fill-opacity="${op}" stroke="${st}" ${dash} stroke-width="${sw}" ${nsw} style="cursor:pointer"/>`;
+      const rim = st !== 'none' ? rimPath(floor ? floor.rings : [f.poly || []]) : '', st2 = rim ? 'none' : st, line = rim ? `<path class="rim" d="${rim}" fill="none" stroke="${st}" ${dash} stroke-width="${sw}" ${nsw} pointer-events="none"/>` : '';
+      if (floor) return `<path data-i="${f.i}" data-floor="continuous" d="${floorPath(floor.rings)}" fill-rule="evenodd" fill="${fill}" fill-opacity="${op}" stroke="${st2}" ${dash} stroke-width="${sw}" ${nsw} style="cursor:pointer"/>` + line;
+      return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${fill}" fill-opacity="${op}" stroke="${st2}" ${dash} stroke-width="${sw}" ${nsw} style="cursor:pointer"/>` + line;
     }).join('') + extraFaces.map(f => {
       /* 補足区画（線から起こした区画）：ふだんは塗らない。選んだ時だけエンジン区画と同じ強調にする（むぎ sw.57） */
       const s = sel.has(f.i);

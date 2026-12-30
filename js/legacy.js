@@ -10,6 +10,7 @@ import { pairDoorArcs, widenDoorRuns } from './doorpair.js';
 import { autoLines } from './reader2/autolines.js';
 import { rebuildBooths } from './boothlines.js';
 import { unitFactor, entPoints, scaleEnts } from './unitfit.js';
+import { FRESH_SCAN } from './openkeys.js';
 
 /* 区画の線で囲んだ器具（便所のブースなど）を、囲みの線を外して見分け直す（裏で動かす読み取りの中だけで包む。前のKAKUのファイルは変えない） */
 function wrapBuild(W) {
@@ -45,7 +46,7 @@ export function getReader() {
         const W = f.contentWindow;
         const ef = W && W.document && W.document.getElementById('engineFrame');
         /* 部品が最後まで開いてから使う（遅い端末では、途中で始めると後ろの方の部品がまだ無い） */
-        if (ef && ef.contentWindow && ef.contentWindow.KakuEngine && typeof W.runDrawingImport === 'function' && W.document.readyState !== 'loading' && W.eval('typeof KF_build') === 'function') { clearInterval(t); wrapBuild(W); wrapUnits(W); resolve(W); return; }
+        if (ef && ef.contentWindow && ef.contentWindow.KakuEngine && typeof W.runDrawingImport === 'function' && W.document.readyState !== 'loading' && W.eval('typeof KF_build') === 'function') { clearInterval(t); wrapBuild(W); wrapUnits(W); W.eval(FRESH_SCAN); resolve(W); return; }
       } catch (e) { clearInterval(t); readerPromise = null; reject(new Error('器具の読み取りの部品を開けませんでした：' + e.message)); return; }
       if (++n > 300) { clearInterval(t); readerPromise = null; reject(new Error('器具の読み取りの部品が起動しませんでした')); }
     }, 100);
@@ -110,7 +111,7 @@ export async function readWithFixtures(file, opt = {}) {
         faces:P.faces.map(f=>({i:f.i,name:f.name||'',area:f.area,peri:f.peri,ch:f.ch||0,poly:f.poly.map(p=>[q(p[0]),q(p[1])]),...(f.ps&&f.ps.length?{ps:f.ps}:{})})),titles:(P.titles||[]).slice(0,40),unitEst:P.unitEst||null,defCH:+P.defCH||0};
       let fixtures=[],open={};
       if(F&&F.fx){fixtures=F.fx.map(x=>{let o=null;try{o=KF_OUT[x.t]?KF_outPt(x):null}catch(e){}return{t:x.t,b:KF_gbox(x.b).map(q),back:KF_gback(x.back)||'',out:o?o.map(q):null}});
-        const O=(typeof KX_openScan==='function'&&KX_openScan())||{};
+        const O=window.__kxScan(KAKU_plan);
         Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))})}
       return JSON.stringify({plan,fixtures,open,doors:F&&F.doors?F.doors.length:0,doorList:(F&&F.doors||[]).filter(d=>d&&d.c).map(d=>({c:KF_G(d.c).map(q),m:KF_G(d.m||d.c).map(q),r:+d.r||0.8})),fixG:F&&F.g||'',fixGd:F&&F.gd||''})})()`);
     const out = JSON.parse(R);
@@ -285,8 +286,7 @@ export async function readWithFixtures(file, opt = {}) {
           E.__kxUse = null;
           if (P2 && P2.faces && P2.faces.length) {
             W.__kxP2 = P2;
-            const R2 = JSON.parse(G(`(()=>{const keep=KAKU_plan,P=window.__kxP2,q=v=>Math.round(v*1000)/1000,open={};let O={};
-              try{KAKU_plan=P;O=(typeof KX_openScan==='function'&&KX_openScan())||{}}finally{KAKU_plan=keep}
+            const R2 = JSON.parse(G(`(()=>{const P=window.__kxP2,q=v=>Math.round(v*1000)/1000,open={},O=window.__kxScan(P);
               Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))});
               return JSON.stringify({open,faces:P.faces.map(f=>({i:f.i,name:f.name||'',area:f.area,peri:f.peri,ch:f.ch||0,poly:f.poly.map(p=>[q(p[0]),q(p[1])])}))})})()`));
             W.__kxP2 = null;
@@ -409,9 +409,8 @@ export async function scanFaceOpenings(faces, doorPairs = []) {
   try {
     const W = await getReader();
     W.__kxSF = faces.map(f => ({ i: f.i, name: f.name || '', area: f.area, peri: f.peri, ch: f.ch || 0, poly: f.poly }));
-    /* 開口探しは区画の数などで結果を覚えている（同じ数だと前の結果が返る）ので、数が今の図面と同じ時は形の無い区画を1つ足して数を変える */
     const R = W.eval(`(()=>{const keep=KAKU_plan;if(!keep||!KAKU_fix)return '{}';const q=v=>Math.round(v*1000)/1000,open={};let O={};
-      const F2=window.__kxSF.slice();if(F2.length===(keep.faces||[]).length)F2.push({i:-1,poly:null});try{KAKU_plan={...keep,faces:F2};O=(typeof KX_openScan==='function'&&KX_openScan())||{}}finally{KAKU_plan=keep;window.__kxSF=null}
+      try{O=window.__kxScan({...keep,faces:window.__kxSF})}finally{window.__kxSF=null}
       Object.keys(O).forEach(k=>{open[k]=O[k].filter(r=>!(r.ty==='g'&&r.len<0.6)).map(r=>({ty:r.ty,len:Math.round(r.len*100)/100,a:r.a.map(q),b:r.b.map(q),n:r.n.map(q)}))});
       return JSON.stringify(open)})()`);
     const O = JSON.parse(R || '{}');

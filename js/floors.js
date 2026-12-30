@@ -2,12 +2,13 @@
  * 部屋ごとに「階・場所」（lv：1F・2F・外構など）を付けると、その単位で数え直して金額を分ける。
  *  - 部屋から数える行（床・壁・天井・巾木など）は、その階の部屋だけで数え直す（ロスの切り上げも階ごと）
  *  - 図面の壁の解体・カッター・照明・配線は、その階の範囲にある物だけで作り直す
- *  - 図面の器具から入れた行は、その階の器具の数で分ける（明細の数を直していたら、その割合で）
+ *  - 図面の器具から入れた行は、その階の器具の数で分ける（明細の数を直していたら、その割合で。足すと必ず明細の数と同じ）
  *  - 階の付いていない部屋、手で入れた行、配管とその継手、どの階にも入らない物は「共通」
  * 階ごとに切り上げ直すので、合計は見積もり全体と少しずれることがある（画面と書類に出す）。 */
 import { totals } from './calc.js';
-import { syncDemoLines } from './project.js';
-import { fixturesInUse } from './sheets.js';
+import { syncDemoLines, countedFixtures, boothFacesOf } from './project.js';
+import { legendList, legendState } from './legendui.js';
+import { splitQty } from './autoline.js';
 
 export const floorsOf = p => { const o = []; (p.rooms || []).forEach(r => { const f = String(r.lv || '').trim(); if (f && !o.includes(f)) o.push(f); }); return o; };
 
@@ -56,10 +57,12 @@ export function floorBreakdown(p, o) {
   const fxAt = x => floorAt((x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2);
   /* 器具の数（種類ごと・階ごと） */
   const fxc = {}; [...F, null].forEach(f => { fxc[f] = {}; });
-  /* 確認の流れで却下した器具は数えない・採用で決めた種類で数える */
-  const useF = fixturesInUse(d), RV = (d.review && d.review.fx) || {};
-  (d.fixtures || []).forEach((x, k) => { if (!useF[k]) return; const rec = RV[k]; if (rec && rec.d === 'reject') return; const t = (rec && rec.d === 'adopt' && rec.t) || x.t; const f = fxAt(x); fxc[f][t] = (fxc[f][t] || 0) + 1; });
-  const fixAll = t => [...F, null].reduce((s, f) => s + (fxc[f][t] || 0), 0);
+  /* 「器具を明細に入れる」と同じ数え方（種類の直し・却下・使わない図も同じ）。紙巻器は便器、ブースはブースの区画の場所で分ける */
+  countedFixtures(d).forEach(x => { if (!x || x.off || !x.b) return; const f = fxAt(x); fxc[f][x.t] = (fxc[f][x.t] || 0) + 1; });
+  [...F, null].forEach(f => { fxc[f].paper = fxc[f].toilet || 0; });
+  boothFacesOf(d).forEach(i => { const a = plan.faces.find(z => z.i === i), n = a.poly.length, f = floorAt(a.poly.reduce((t, q) => t + q[0] / n, 0), a.poly.reduce((t, q) => t + q[1] / n, 0)); fxc[f].booth = (fxc[f].booth || 0) + 1; });
+  const share = l => splitQty(l.qty, [...F, null].map(f => fxc[f][l.fromFix || l.fixOf] || 0));
+  const autoKeys = new Set(p.lines.map(l => l.fromDemo).filter(Boolean));
 
   const build = f => {
     const tp = clone(p), mine = r => (String(r.lv || '').trim() || null) === f;
@@ -75,20 +78,13 @@ export function floorBreakdown(p, o) {
         kept.push({ ...clone(l), basis: { ...l.basis, rooms: rs || 'all' } });
         return;
       }
-      if (l.fromFix) {
-        const all = fixAll(l.fromFix), n = fxc[f][l.fromFix] || 0;
-        if (!all || !n) return;
-        /* 階ごとに四捨五入、残りは「共通」に（合計が明細とそろうように） */
-        if (f !== null) { const q = Math.round(Number(l.qty || 0) * n / all); if (q > 0) kept.push({ ...clone(l), qty: q }); }
-        return;
+      if (l.fromFix || l.fixOf) {
+        const q = share(l);                  // 図面に無い種類の行（数が1つも無い）は、分けずに「共通」に
+        if (q) { const n = q[f === null ? F.length : F.indexOf(f)]; if (n > 0) kept.push({ ...clone(l), qty: n }); return; }
       }
       if (f === null) kept.push(clone(l));   // 手で入れた行・配管と継手は共通
     });
-    if (f === null) {
-      /* 器具の行の残り：明細の数 − 各階に分けた数 */
-      p.lines.filter(l => l.fromFix).forEach(l => { const all = fixAll(l.fromFix); if (!all) return; const given = F.reduce((s, g) => s + Math.round(Number(l.qty || 0) * (fxc[g][l.fromFix] || 0) / all), 0); const q = Number(l.qty || 0) - given; if (q > 0) kept.push({ ...clone(l), qty: q }); });
-    }
-    tp.lines = kept;
+    tp.lines = kept; delete tp.noAuto;
     if (tp.drawing) {
       tp.drawing.walls = (d.walls || []).filter(w => wallAt(w) === f).map(clone);
       tp.drawing.hatsu = (d.hatsu || []).filter(h => hatsuAt(h) === f).map(clone);
@@ -98,7 +94,12 @@ export function floorBreakdown(p, o) {
       tp.drawing.places = (d.places || []).map(x => { const c = clone(x); if (c.where === 'pt') return c.p && floorAt(c.p[0], c.p[1]) === f ? c : null; c.pts = (c.pts || []).filter(q => floorAt(q[0], q[1]) === f); return c.pts.length ? c : null; }).filter(Boolean);
       if (d.panel && floorAt(d.panel[0], d.panel[1]) !== f) tp.drawing.panel = null;
       if (d.panels) tp.drawing.panels = d.panels.filter(q => floorAt(q.x, q.y) === f);
+      /* 凡例の色から入れた物も、その階にある所だけ */
+      legendList(d).forEach(e => { const u = (d.legendUse || {})[e.id]; if (!u || !u.on) return; const mid = m => floorAt(m.q.reduce((t, q) => t + q[0], 0) / m.q.length, m.q.reduce((t, q) => t + q[1], 0) / m.q.length), M = legendState(d, e).Q.marks, here = M.filter(m => m.on && mid(m) === f); tp.drawing.legendUse[e.id] = { ...clone(u), off: M.filter(m => !here.includes(m)).map(m => m.i), add: here.map(m => m.i) }; });
       syncDemoLines(tp);
+      /* 見積もりに無い行（人が消した行）は出さない。カッター屋さんの出張は全体で1つなので「共通」に */
+      tp.lines = tp.lines.filter(l => !l.fromDemo || (autoKeys.has(l.fromDemo) && l.fromDemo !== 'h|base'));
+      if (f === null) p.lines.filter(l => l.fromDemo === 'h|base').forEach(l => tp.lines.push(clone(l)));
     }
     const t = totals(tp, o);
     const rows = tp.lines.map((l, i) => ({ l, qty: t.lines[i].qty, amount: t.lines[i].amount })).filter(x => x.qty > 0);

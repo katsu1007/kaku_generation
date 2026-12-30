@@ -24,7 +24,12 @@ export function util(K) {
   for (let i = 1; i < UT.length; i++) if (K <= UT[i][0]) { const a = UT[i - 1], b = UT[i]; return a[1] + (b[1] - a[1]) * (K - a[0]) / (b[0] - a[0]); }
   return UT[UT.length - 1][1];
 }
-const perimOf = P => P.reduce((s, a, i) => { const b = P[(i + 1) % P.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0);
+/* 区画のふちの線 [[a, b], …]。真ん中の柱・かたまりを抜くための細い切り込み（同じ所を行って戻る線。floorfill.js の bridge）は、壁でもふちでもないので入れない */
+export function rimOf(P) {
+  const r = v => Math.round(v * 1000) / 1000, k = (a, b) => r(a[0]) + ',' + r(a[1]) + '|' + r(b[0]) + ',' + r(b[1]), E = P.map((a, i) => [a, P[(i + 1) % P.length]]), S = new Set(E.map(([a, b]) => k(a, b)));
+  return E.filter(([a, b]) => !S.has(k(b, a)));
+}
+const perimOf = P => rimOf(P).reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
 export const areaOf = P => Math.abs(P.reduce((s, a, i) => { const b = P[(i + 1) % P.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0)) / 2;
 
 /* 光束法の必要台数（用途なしは 0） */

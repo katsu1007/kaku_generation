@@ -407,6 +407,8 @@ export function markReviewGaps(faces, whole, { append = false } = {}) {
   }
   for (const f of faces) {
     const g = best.get(f)?.other;
-    if (g && best.get(g)?.other === f && Math.abs(g.area - f.area) > .10 * f.area + 1e-9) f.v2diff = true;
+    /* 真ん中の便所・階段のかたまりを抜いた部屋（cores。js/ringroom.js）は、抜く前の広さどうしで比べる（抜いた分は食い違いではない） */
+    const A = f.area + (g && !g.cores ? (f.cores || []).reduce((s, P) => s + Math.abs(P.reduce((t, p, i) => { const q = P[(i + 1) % P.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2, 0) : 0);
+    if (g && best.get(g)?.other === f && Math.abs(g.area - A) > .10 * A + 1e-9) f.v2diff = true;
   }
 }

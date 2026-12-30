@@ -547,6 +547,42 @@ export function nameNear({ faces = [], texts = [], off = {}, marks = null } = {}
   return r;
 }
 
+/* 札の点（cx・cy。番号と名前を出す所で、「ほかの区画の中に入っているか」の見分けにも使う）が、形の外にある区画は、中へ移す。
+ * 札は角の点の平均なので、L字の部屋や、後からまとめた区画では外に出る（45㎡ の部屋の名前が 5m 離れた隣の部屋に出ていた。バグ探し・2026-12-30） */
+export function fixLabels(faces = []) {
+  let n = 0; const F = faces.map(f => { if (!f || !f.poly || f.poly.length < 3 || inPoly(f.cx, f.cy, f.poly)) return f; const c = labelPt(f.poly, [f.cx, f.cy]); if (!c) return f; n++; return { ...f, cx: Math.round(c[0] * 1000) / 1000, cy: Math.round(c[1] * 1000) / 1000 }; });
+  return n ? F : faces;
+}
+/* 札の点：形の中で、ふちから 1.2m（狭い部屋は、いちばん広い所の7割）離れた点のうち、near にいちばん近い所 */
+export function labelPt(P, near) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; P.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); if (!(x1 > x0) || !(y1 > y0)) return null;
+  const dist = (x, y) => { let m = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0; m = Math.min(m, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } return m; };
+  for (const n of [28, 84]) { const sx = (x1 - x0) / n, sy = (y1 - y0) / n, L = []; for (let x = x0 + sx / 2; x < x1; x += sx) for (let y = y0 + sy / 2; y < y1; y += sy) if (inPoly(x, y, P)) L.push([x, y, dist(x, y)]); if (!L.length) continue;   // 細い区画は、細かい目でもう一度探す
+    const need = Math.min(1.2, Math.max(...L.map(q => q[2])) * 0.7); let best = null, bd = Infinity; for (const q of L) { if (q[2] < need) continue; const d = near && Number.isFinite(near[0]) ? Math.hypot(q[0] - near[0], q[1] - near[1]) : -q[2]; if (d < bd) { bd = d; best = q; } } return [best[0], best[1]]; }
+  return null;
+}
+
+/* 1つの区画が2つ以上の候補に入っている時に、1つの候補にする（バグ探し・2026-12-30）。
+ * 切れ端をまとめて1つの区画にすると、切れ端を持っていた候補が全部、そのまとめた区画を持つ。同じ部屋が名前違い・名前なしで何回も一覧に出て、
+ * 2つ目を部屋にすると、1つ目で作った部屋が消えていた（事務所A の 128.62㎡ が「営業課」「施工管理課」「事務」の3つに出ていた）。
+ *  ・区画が全部ほかの候補に入っている候補は、その候補に合わせる（名前は「・」でつなぐ）
+ *  ・一部だけ重なる時は、名前のある候補に残す。どちらもある時は、その区画が占める割合が大きい方
+ *  ・人が直した候補（fixed）は変えない。そこに入っている区画は、ほかの候補から外す
+ * 広さと札の位置は、今の区画から出し直す。区画の無い候補（開けた場所の下書き）はそのまま */
+export function tidyZones(zones = [], faces = []) {
+  const byI = new Map((faces || []).filter(Boolean).map(f => [f.i, f])), area = L => L.reduce((s, i) => s + (+(byI.get(i) || {}).area || 0), 0), clean = s => String(s || '').normalize('NFKC').replace(/\s+/g, '');
+  const Z = (zones || []).map(z => ({ z, had: (z.faces || []).length > 0, F: [...new Set((z.faces || []).filter(i => byI.has(i)))], names: zoneLabel(z) ? [z.name] : [] }));
+  const live = Z.filter(o => o.had), fixed = new Set(live.filter(o => o.z.fixed).flatMap(o => o.F)); live.forEach(o => { if (!o.z.fixed) o.F = o.F.filter(i => !fixed.has(i)); });
+  const auto = live.filter(o => !o.z.fixed && o.F.length).sort((a, b) => b.F.length - a.F.length || b.names.length - a.names.length || Z.indexOf(a) - Z.indexOf(b)), keep = [];
+  for (const o of auto) { const h = keep.find(k => o.F.every(i => k.F.includes(i))); if (!h) { keep.push(o); continue; } h.join = h.join || [h]; h.join.push(o); o.F = []; }
+  for (const h of keep) if (h.join) { const L = h.join.sort((a, b) => Z.indexOf(a) - Z.indexOf(b)).flatMap(o => o.names), N = L.filter((n, k) => !L.some((m, j) => j !== k && (clean(m) === clean(n) ? j < k : clean(m).includes(clean(n))))); h.names = N; }
+  for (const i of new Set(keep.flatMap(o => o.F))) { const own = keep.filter(o => o.F.includes(i)); if (own.length < 2) continue; const best = own.reduce((a, b) => { const na = a.names.length > 0, nb = b.names.length > 0; if (na !== nb) return nb ? b : a; return area([i]) / area(b.F) > area([i]) / area(a.F) ? b : a; }); own.forEach(o => { if (o !== best) o.F = o.F.filter(k => k !== i); }); }
+  return Z.filter(o => !o.had || o.z.fixed || o.F.length).map(({ z, had, F, names, join }) => { if (!had || z.fixed || !F.length) return z;
+    const r = { ...z, faces: F, area: Math.round(area(F) * 10) / 10 }; if (join && names.length) r.name = names.slice(0, 3).join('・');
+    if (!F.some(i => inPoly(z.x, z.y, byI.get(i).poly))) { const f = byI.get(F.reduce((a, b) => (area([b]) > area([a]) ? b : a))); r.x = f.cx; r.y = f.cy; }
+    return r; });
+}
+
 /* 区画をまとめた時の、ゾーンの区画の付け替え。fs：このゾーンの区画の番号、to：元の番号→まとめた区画の番号、zones：付け替える前の全部のゾーン、faces：まとめる前の区画。
  * まとめた区画の広さの大半を別のゾーンが持っていて、このゾーンに入っていたのが半分より少ない時は入れない（応接室の隅の 0.7㎡ の切れ端が廊下にまとまって、廊下 110㎡ が応接室にも入っていた。kaku_generation・2026-12-27）。
  * このゾーンの区画が無くなる時は、今まで通り入れる */

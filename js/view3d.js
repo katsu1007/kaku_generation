@@ -6,7 +6,7 @@ import { opts, masterItems } from './app.js';
 import { finCode } from './hinban.js';
 import { planCH } from './drawing.js';
 import { lightWires, symList, typeFixMap, shownFixType } from './project.js';
-import { pip } from './lighting.js';
+import { pip, rimOf } from './lighting.js';
 import { fixturesInRegions, sheetsOf, wrapsMany } from './sheets.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -124,7 +124,7 @@ export function wallSegs(segs, faces, fxBoxes = []) {
   if (FXB.length) segs = segs.filter(s => !FXB.some(b => (inB(s[0], s[1], b, 0.03) && inB(s[2], s[3], b, 0.03))
     || (Math.hypot(s[2] - s[0], s[3] - s[1]) < 0.2 && inB((s[0] + s[2]) / 2, (s[1] + s[3]) / 2, b, 0.5))));
   const C = 1, E = new Map(), key = (x, y) => x + ',' + y;
-  faces.forEach((f, fi) => f.poly.forEach((a, k) => { const b = f.poly[(k + 1) % f.poly.length];
+  faces.forEach((f, fi) => rimOf(f.poly).forEach(([a, b]) => {   // 切り込みの線はふちではない（近くの机が壁になっていた）
     const x0 = Math.floor((Math.min(a[0], b[0]) - 0.6) / C), x1 = Math.floor((Math.max(a[0], b[0]) + 0.6) / C), y0 = Math.floor((Math.min(a[1], b[1]) - 0.6) / C), y1 = Math.floor((Math.max(a[1], b[1]) + 0.6) / C);
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const K = key(x, y); if (!E.has(K)) E.set(K, []); E.get(K).push([a, b, fi]); } }));
   const dEdge = (x, y) => { const L = E.get(key(Math.floor(x / C), Math.floor(y / C))); if (!L) return Infinity; let m = Infinity;

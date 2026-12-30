@@ -11,6 +11,7 @@
  * 作り直した区画に、線の無い境目（60cm 以上）で接している 4㎡ までの名前の無い区画（玄関の扉の前など。区画探しが引いた見えない線で分かれただけの所）は、1つにする。
  * segs：区画探しに使った線。rooms：区画になっていないが、別の部屋と分かっている形（{ poly, area }）。戻り：{ faces, done: [{ i, was, area, inner, cut, join }] } */
 import { traceCells } from './openmerge.js';
+import { labelPt } from './zones.js';
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 const pip = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const pArea = P => { let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; }); return Math.abs(a) / 2; };
@@ -63,8 +64,11 @@ export function uncoverRooms({ faces = [], segs = [], rooms = null, strip = 0.16
     const shape = q => { const P = traceCells((i, j) => i >= 0 && j >= 0 && i < W && j < H && lab[j * W + i] === q.id, W, H, G.x0, G.y0, cs, false, [q.ia, q.ja, q.ib, q.jb]); return P && P.length > 3 ? P : null; };
     const P = shape(M); if (!P) { no('shape'); continue; } const A = pArea(P); if (A > f.area * 0.97) { no('same ' + r2(A)); continue; } if (A < f.area * 0.4) { no('small ' + r2(A)); continue; }
     if (innerRooms({ ...f, poly: P, area: A }, inner).length) { no('ring'); continue; }   // まだ中に別の部屋がある（部屋の真ん中の便所など）
-    const geo = P => ({ area: r3(pArea(P)), peri: r3(pLen(P)), poly: P.map(p => [r3(p[0]), r3(p[1])]) }); swap.set(f, { ...f, ...geo(P) }); const cut = [];
-    for (const q of Q) { if (q === M || q.n * cs * cs < 1 || 2 * q.n * cs / Math.max(1, q.e) < 0.4) continue; const Z = shape(q); if (!Z) continue; const g = { ...f, i: next++, name: '', ch: 0, ...geo(Z), apart: true }; delete g.ps; more.push(g); cut.push(g.area); }
+    const geo = P => ({ area: r3(pArea(P)), peri: r3(pLen(P)), poly: P.map(p => [r3(p[0]), r3(p[1])]) });
+    /* 札の点が形の外になったら、中へ移す（「中に入っているか」の見分けにも使う点なので）。かけら（棚など、部品が一緒に数えた所）は、新しい形の中の物だけ残す */
+    const at = (o, P) => { if (pip(o.cx, o.cy, P)) return {}; const c = labelPt(P, [o.cx, o.cy]) || P[0]; return { cx: r3(c[0]), cy: r3(c[1]) }; };
+    swap.set(f, { ...f, ...geo(P), ...at(f, P), ...(f.ps ? { ps: f.ps.filter(o => pip(o[0], o[1], P)) } : {}) }); const cut = [];
+    for (const q of Q) { if (q === M || q.n * cs * cs < 1 || 2 * q.n * cs / Math.max(1, q.e) < 0.4) continue; const Z = shape(q); if (!Z) continue; const g = { ...f, i: next++, name: '', ch: 0, ...geo(Z), ...at({}, Z), apart: true }; delete g.ps; more.push(g); cut.push(g.area); }
     done.push({ i: f.i, was: r2(f.area), area: r2(A), inner: inner.map(g => r2(g.area)), cut, _in: inner.map(g => g.i) }); }
   if (!done.length) return { faces, done };
   let out = (faces || []).map(f => swap.get(f) || f).concat(more); for (const d of done) { const J = joinOpen(out, d.i, segs, d._in); delete d._in; if (J) { out = J.faces; d.join = J.from; d.area = J.area; } }
