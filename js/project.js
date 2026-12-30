@@ -65,6 +65,7 @@ import { roomTypes } from './fixroom.js';
 import { findTroughs, findLabelled, findTubs, curvesOf } from './fixextra.js';
 import { findByForm } from './fixform.js';
 import { mergeBowls, bowlNote } from './bowltable.js';
+import { splitToilets, rezoneToilets } from './toiletroom.js';
 import { fixFloor } from './fixfloor.js';
 import { USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
 import { buildReviewQueue, shiftFxDecisions, fixtureState, typeCandidates, carryFixtureDecisions, fxFingerprint, furnFingerprint, withFxDecision, withFurnDecision, withFaceDecision, fxDecision, furnDecision, faceDecision, rejectedFxKeys, CATEGORY_TYPE } from './review.js';
@@ -2870,7 +2871,11 @@ function stepRooms(ctx) {
           if (DD.faces !== D.plan.faces) { const to = new Map(DD.gone.flatMap(g => g.from.map(k => [k, g.i]))), op = { ...(D.open || {}) }; to.forEach((_, k) => delete op[String(k)]); D.plan = { ...D.plan, faces: DD.faces }; D.open = op;
             D.zones = (D.zones || []).map(z => ((z.faces || []).some(i => to.has(i)) ? { ...z, faces: [...new Set(z.faces.map(i => (to.has(i) ? to.get(i) : i)))] } : z)); }
           let SX = allFixtures; try { const m = shownFixtures(D); if (m.length) SX = m.map((x, k) => ({ ...(m.length === allFixtures.length ? allFixtures[k] : {}), ...x })); } catch (e3) { /* 種類の直しができない時は、読み取りの種類のまま */ }   // 画面に出す種類で見る（柱・机を流しと間違えた所の床を、となりの部屋に足さない）
-          const S0 = [...(D.plan.segs || []), ...(D.plan.ignSegs || [])], FF = fixFloor({ faces: D.plan.faces, fixtures: SX, segs: S0, texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
+          const S0 = [...(D.plan.segs || []), ...(D.plan.ignSegs || [])];
+          /* 便器が1つある壁で囲まれた小部屋を、廊下・通路・玄関の区画から切り分ける（PDF の線の切れ目から床がもれて、1つの区画になっていた。js/toiletroom.js・2026-12-30）。元は cut に覚える */
+          try { const TR = splitToilets({ faces: D.plan.faces, fixtures: SX, segs: S0, dims: new Set(innerDimSegs(D.plan.segs || [], tx, D.plan.faces, { all: true })), texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
+            if (TR.done.length) { D.plan = { ...D.plan, faces: TR.faces, cut: { ...(D.plan.cut || {}), ...TR.cut } }; D.open = TR.open; if ((D.zones || []).length) D.zones = rezoneToilets(D.zones, TR.done, TR.faces, tx, () => uid('z')); } } catch (e3) { console.warn('トイレを廊下から分けられませんでした', e3); }
+          const FF = fixFloor({ faces: D.plan.faces, fixtures: SX, segs: S0, texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
           if (FF.added.length || FF.moved.length) { D.plan = { ...D.plan, faces: FF.faces }; D.open = FF.open; }
           D.open = liveOpen(D.plan.faces, D.open);   // もう無い区画の扉を残さない（番号を使い回した時に、別の区画へ付かないように）
           const S = snapFaces(D.plan.faces, D.plan.segs || []); if (S.n) D.plan = { ...D.plan, faces: S.faces };
