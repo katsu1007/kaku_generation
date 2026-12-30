@@ -316,6 +316,7 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
     }
     if (n < 4) { no(f2, 'few'); continue; }
     if (hit > n * 0.1) { no(f2, 'covered ' + Math.round(hit / n * 100)); continue; }
+    /* apart：大きい部屋にのみ込まれていて、切り離した所（壁の向こうの収納など。js/swallow.js）。まわりが埋まっていても、前は床に数えていた所なので補う（2026-12-30） */
     /* まわり（ring m）も今の区画がほとんど無い所だけ補う（今の読み取りがまとめて取りこぼした所。便所Aの便所）。
        まわりが今の区画で埋まっている所の穴（エレベーター・壁ぎわの細い所・机の間）は補わない */
     let rn = 0, rh = 0; const rs = Math.max(0.15, (x1 - x0 + y1 - y0 + 4 * ring) / 40);
@@ -328,7 +329,7 @@ export function fillGaps({ faces, open = {}, v2faces = [], v2open = {}, texts = 
     /* 中に部屋の名前の字がある所も、まわりが埋まっていても部屋として補う（「スタッフ室」が、机と流しで切れて丸ごと抜けていた・2026-12-27）。
        ただし、すぐ外（6cm）が1つの区画でぐるっと囲まれている所（まわりの8割超。寝室の中の「BED1」と書いたベッドなど）は、壁が無い＝家具なので補わない */
     if (named && !booth && hugged(f2.poly, cur) > 0.8) { no(f2, 'furniture'); continue; }
-    if (!booth && !named && rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
+    if (!booth && !named && !f2.apart && rn && rh > rn * ringMax) { no(f2, 'surrounded ' + Math.round(rh / rn * 100)); continue; }
     /* エレベーター・パイプスペース・階段の文字がある所は補わない */
     if ((texts || []).some(t => t && NOFILL_TX.test(String(t.t || '').normalize('NFKC').trim()) && pip(t.x, t.y, f2.poly))) { no(f2, 'evps'); continue; }
     const i = next++;

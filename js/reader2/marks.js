@@ -79,10 +79,15 @@ export function leaderLines(segs, texts) {
   segs.forEach((s, i) => { [[s[0], s[1], 0], [s[2], s[3], 1]].forEach(([x, y, e]) => { const k = K(x, y); if (!E.has(k)) E.set(k, []); E.get(k).push([i, e, x, y]); }); });
   const at = (x, y, g) => { const o = [], a = Math.round(x * 50), b = Math.round(y * 50); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) (E.get((a + i) + ',' + (b + j)) || []).forEach(q => { if (segs[q[0]][4] === g && Math.hypot(q[2] - x, q[3] - y) <= 0.01) o.push(q); }); return o; };
   const other = (s, e) => e ? [s[0], s[1]] : [s[2], s[3]];
+  /* 四角の対角線（壁の下地・柱の×印）は矢印ではない：矢じりに見えた短い線の先が、軸の反対の端と、短い線1本でつながっている。
+   * これを矢印と見ると、×印の角からつながる壁の線まで、引き出し線として外してしまう（ホテルAのPDF・2026-12-30） */
+  const pts = (x, y) => { const o = [], a = Math.round(x * 50), b = Math.round(y * 50); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) (E.get((a + i) + ',' + (b + j)) || []).forEach(q => { if (Math.hypot(q[2] - x, q[3] - y) <= 0.01) o.push(q); }); return o; };
+  const boxed = (s, e, W, x, y) => { const o = other(s, e); return W.some(j => { const q = segs[j], p = Math.hypot(q[0] - x, q[1] - y) <= Math.hypot(q[2] - x, q[3] - y) ? [q[2], q[3]] : [q[0], q[1]];
+    return pts(p[0], p[1]).some(([k, f]) => { if (k === j) return false; const r = other(segs[k], f); return Math.hypot(r[0] - o[0], r[1] - o[1]) <= 0.015; }); }); };
   /* 矢印：線の端から後ろへ、同じ長さの短い線が両側に1本ずつ、同じくらい開く */
   const arrow = (i, e) => { const s = segs[i], l = len(s), [x, y] = other(s, 1 - e), o = other(s, e), bx = (o[0] - x) / l, by = (o[1] - y) / l, W = [[], []];
     at(x, y, s[4]).forEach(([j, f]) => { if (j === i) return; const q = segs[j], m = len(q); if (m < 0.04 || m > 0.4 || m > l * 0.8) return; const p = other(q, f), dx = (p[0] - x) / m, dy = (p[1] - y) / m, c = dx * bx + dy * by, z = dx * by - dy * bx; if (c < 0.7 || Math.abs(z) < 0.08) return; W[z > 0 ? 1 : 0].push([j, m, Math.abs(z)]); });
-    for (const a of W[0]) for (const b of W[1]) if (Math.abs(a[1] - b[1]) <= 0.03 && Math.abs(a[2] - b[2]) <= 0.12) return [a[0], b[0]]; return null; };
+    for (const a of W[0]) for (const b of W[1]) if (Math.abs(a[1] - b[1]) <= 0.03 && Math.abs(a[2] - b[2]) <= 0.12 && !boxed(s, e, [a[0], b[0]], x, y)) return [a[0], b[0]]; return null; };
   const near = s => { const w = s[2] - s[0], h = s[3] - s[1], l2 = w * w + h * h; return T.some(t => [0, 0.3].some(d => { const x = t.x + d, k = Math.max(0, Math.min(1, ((x - s[0]) * w + (t.y - s[1]) * h) / l2)); return Math.hypot(s[0] + w * k - x, s[1] + h * k - t.y) <= 0.4; })); };
   const out = new Set();
   segs.forEach((s, i) => { if (out.has(i) || len(s) < 0.15) return;

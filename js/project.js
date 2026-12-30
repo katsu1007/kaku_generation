@@ -2873,7 +2873,7 @@ function stepRooms(ctx) {
           let SX = allFixtures; try { const m = shownFixtures(D); if (m.length) SX = m.map((x, k) => ({ ...(m.length === allFixtures.length ? allFixtures[k] : {}), ...x })); } catch (e3) { /* 種類の直しができない時は、読み取りの種類のまま */ }   // 画面に出す種類で見る（柱・机を流しと間違えた所の床を、となりの部屋に足さない）
           const S0 = [...(D.plan.segs || []), ...(D.plan.ignSegs || [])];
           /* 便器が1つある壁で囲まれた小部屋を、廊下・通路・玄関の区画から切り分ける（PDF の線の切れ目から床がもれて、1つの区画になっていた。js/toiletroom.js・2026-12-30）。元は cut に覚える */
-          try { const TR = splitToilets({ faces: D.plan.faces, fixtures: SX, segs: S0, dims: new Set(innerDimSegs(D.plan.segs || [], tx, D.plan.faces, { all: true })), texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
+          try { const TR = splitToilets({ faces: D.plan.faces, fixtures: SX, segs: S0, walls: res.wallSegs || null, dims: new Set(innerDimSegs(D.plan.segs || [], tx, D.plan.faces, { all: true })), texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
             if (TR.done.length) { D.plan = { ...D.plan, faces: TR.faces, cut: { ...(D.plan.cut || {}), ...TR.cut } }; D.open = TR.open; if ((D.zones || []).length) D.zones = rezoneToilets(D.zones, TR.done, TR.faces, tx, () => uid('z')); } } catch (e3) { console.warn('トイレを廊下から分けられませんでした', e3); }
           const FF = fixFloor({ faces: D.plan.faces, fixtures: SX, segs: S0, texts: tx, open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || {} });
           if (FF.added.length || FF.moved.length) { D.plan = { ...D.plan, faces: FF.faces }; D.open = FF.open; }

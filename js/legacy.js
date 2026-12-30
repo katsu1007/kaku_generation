@@ -2,6 +2,7 @@
  * 前のKAKU（old/）の読み取りの部分を、画面に出さずに裏で動かして結果だけもらう。
  * 読み取りの精度を変えないため、前のKAKUのコードには手を入れない（テスト図面22枚と実図面で同じ結果になることを確かめてある）。
  * 前のKAKUの保存場所には、作業用の案件と図面を残さない（読み終わったら消す）。 */
+import { uncoverRooms } from './swallow.js';
 import { furnitureComponents } from './lineroles.js';
 import { stitchTexts } from './textstitch.js';
 import { dropTwins, twinNames } from './reader2/text.js';
@@ -274,11 +275,14 @@ export async function readWithFixtures(file, opt = {}) {
           const so=(typeof rgSingleLines==='function')?rgSingleLines():new Set();n=so.size;
           (window.__kxFurn||[]).forEach(i=>so.add(i));n=so.size;
           if(!window.__kxOff.length&&!n){window.__kxP2=null;return 0}
-          if(RG.userOff)RG.userOff.forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan()}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)Object.assign(RG,snap)}return n})()`);
+          if(RG.userOff)RG.userOff.forEach(i=>so.add(i));RG.segOff=so;rgCompute();window.__kxP2=KakuEngine.plan();const on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key)),us=[];RG.segs.forEach((s,i)=>{if(!so.has(i)&&on.has(gkey(s))&&!(RG.autoHatch&&RG.hatch&&RG.hatch.has(i)))us.push(i)});window.__kxUse=us}finally{delete RG.segOff;RG.groups.forEach((g,i)=>{g.on=keep[i]});if(n||window.__kxOff.length)Object.assign(RG,snap)}return n})()`);
         const n1 = compute();
         out.single = +n1 || 0;
         if (off.length || out.single) {
           const P2 = E.__kxP2; E.__kxP2 = null;
+          /* 大きい部屋が、壁の中の切れ端をつないで、別の部屋（便所・収納など）をのみ込んだ区画を作り直す（js/swallow.js・担当表42番） */
+          if (P2 && P2.faces && P2.faces.length) { try { const use = (E.__kxUse || []).map(i => raw.segs[i]); out.wallSegs = use; const U = uncoverRooms({ faces: P2.faces, segs: use }); if (U.done.length) { P2.faces = U.faces; out.swallow = U.done; } } catch (e) { console.warn('ほかの部屋をのみ込んだ区画を直せませんでした', e); } }
+          E.__kxUse = null;
           if (P2 && P2.faces && P2.faces.length) {
             W.__kxP2 = P2;
             const R2 = JSON.parse(G(`(()=>{const keep=KAKU_plan,P=window.__kxP2,q=v=>Math.round(v*1000)/1000,open={};let O={};
