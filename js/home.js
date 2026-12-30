@@ -143,7 +143,7 @@ ${feed.length ? `<details class="hfeed"><summary>最近の動き</summary><div c
   const ok = $('#openKaku'); if (ok) ok.onchange = async e => {
     const files = await Promise.all([...e.target.files].map(async f => ({ name: f.name, text: await f.text() }))); e.target.value = '';
     try { const sy = await import('./sync.js'); const got = await sy.openProjectFiles(files);
-      if (!got.length) { toast('KAKU の案件のファイル（.kaku.json）ではありませんでした', { bad: true }); return; }
+      if (!got.length) { if (!got.stopped) toast('KAKU の案件のファイル（.kaku.json）ではありませんでした', { bad: true }); return; }
       await reload(); toast(`${got.length} 件の案件を開きました`); if (got.length === 1) go('#/p/' + encodeURIComponent(got[0].id) + '/1'); else render();
     } catch (er) { toast('開けませんでした：' + (er.message || er), { bad: true }); }
   };

@@ -125,13 +125,19 @@ export async function readWithFixtures(file, opt = {}) {
         return JSON.stringify(o)})()`));
       if (Array.isArray(all) && all.length > out.plan.segs.length) { out.plan.segsThin = out.plan.segs.length; out.plan.segs = all; }
       /* 線ごとの種類（レイヤー｜色｜線種。「線を外す」で同じ種類の線をまとめて外すのに使う）と、外した線（薄く出す） */
-      const GK = JSON.parse(E.eval(`(()=>{const M=rgM(),on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key)),q=v=>Math.round(v*1000)/1000,k=[],ix=new Map(),sg=[],off=[],ign=[],U=window.__kxUO&&new Set(window.__kxUO.keys||[]);
+      const GK = JSON.parse(E.eval(`(()=>{const M=rgM(),on=new Set(RG.groups.filter(g=>g.on).map(g=>g.key)),q=v=>Math.round(v*1000)/1000,k=[],ix=new Map(),sg=[],sa=[],off=[],ign=[],U=window.__kxUO&&new Set(window.__kxUO.keys||[]);
         RG.segs.forEach((s,i)=>{const g=gkey(s);if(RG.autoHatch&&RG.hatch&&RG.hatch.has(i))return;const user=(RG.userOff&&RG.userOff.has(i))||(U&&U.has(g));
           if(!ix.has(g)){ix.set(g,k.length);k.push(g)}const a=KAKU_rerot([s[1]*M,s[2]*M],M),b=KAKU_rerot([s[3]*M,s[4]*M],M);
-          if(!on.has(g)&&!user){if(ign.length<20000)ign.push([q(a[0]),q(a[1]),q(b[0]),q(b[1]),ix.get(g)]);return}
-          if(user){if(off.length<20000)off.push([q(a[0]),q(a[1]),q(b[0]),q(b[1])]);return}
-          sg.push(ix.get(g))});return JSON.stringify({k,sg,off,ign})})()`));
-      if (GK && Array.isArray(GK.sg) && GK.sg.length === out.plan.segs.length) { out.plan.gk = GK.k; out.plan.sg = GK.sg; }
+          if(on.has(g)){sa.push(ix.get(g));if(!user)sg.push(ix.get(g))}
+          else if(!user){if(ign.length<20000)ign.push([q(a[0]),q(a[1]),q(b[0]),q(b[1]),ix.get(g)]);return}
+          if(user&&off.length<20000)off.push([q(a[0]),q(a[1]),q(b[0]),q(b[1])])});return JSON.stringify({k,sg,sa,off,ign})})()`));
+      /* 画面に出す線（plan.segs）には、1本だけ外した線と、自動で外した照明・引き出し線なども残っている。その分だけ数が合わず、種類の無い図面になっていた
+       * （本物の図面のほとんどで「同じ種類を全部外す」が出ず、1本外した後は、ほかの部屋の読み方まで変わる事があった。2026-12-30） */
+      const SG = GK && [GK.sa, GK.sg].find(v => Array.isArray(v) && v.length === out.plan.segs.length), lamps = !!(AUTO && AUTO.off.length);
+      /* 照明などを自動で外した図面は、画面の「線を外す」だけに使う（plan.kinds）。読み取りの直しは、この図面では種類と使わなかった線を見ない形で確かめてある
+       * （渡すと、ホテルAの居間・トイレと、電気のレイヤーがある平面図の器具の数が悪くなった） */
+      if (SG && lamps) out.plan.kinds = { gk: GK.k, sg: SG, ign: GK.ign || [] };
+      else if (SG) { out.plan.gk = GK.k; out.plan.sg = SG; }
       if (GK && GK.off && GK.off.length) out.plan.offSegs = GK.off;
       /* 読み取りが使わなかった線（寸法・図枠・家具などと見て外したレイヤーの線）。「線を外す・対象外」で薄く出し、種類ごとに使うに戻せる */
       if (GK && GK.ign && GK.ign.length && out.plan.gk) out.plan.ignSegs = GK.ign;

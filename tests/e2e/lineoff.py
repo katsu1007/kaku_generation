@@ -11,11 +11,11 @@ with sync_playwright() as p:
   pg.goto(f'http://localhost:8765/#/p/{pid}/2');pg.wait_for_timeout(300);pg.set_input_files('#dwgFile',F)
   pg.wait_for_selector('#dwgFaces button',state='attached',timeout=300000);pg.wait_for_timeout(1500)
   D="async()=>{const a=await import('./js/app.js');return a.state.projects[0].drawing}"
-  d0=pg.evaluate("async()=>{const a=await import('./js/app.js');const d=a.state.projects[0].drawing;return {n:d.plan.faces.length,gk:d.plan.gk,sg:d.plan.sg&&d.plan.sg.length,segs:d.plan.segs.length}}")
+  d0=pg.evaluate("async()=>{const a=await import('./js/app.js');const d=a.state.projects[0].drawing;const K=d.plan.kinds||d.plan;return {n:d.plan.faces.length,gk:K.gk,sg:K.sg&&K.sg.length,segs:d.plan.segs.length}}")
   ok=lambda c,m: print(('OK  ' if c else 'NG  ')+m)
   ok(d0['gk'] and d0['sg']==d0['segs'],f"線ごとの種類がある（{d0['sg']}/{d0['segs']}）")
   key=next((k for k in d0['gk'] if k.startswith('LAYER23|1')),None);print('外す種類',key)
-  idx=pg.evaluate(f"async()=>{{const a=await import('./js/app.js');const d=a.state.projects[0].drawing;const k=d.plan.gk.indexOf({json.dumps(key)});return d.plan.sg.indexOf(k)}}")
+  idx=pg.evaluate(f"async()=>{{const a=await import('./js/app.js');const d=a.state.projects[0].drawing;const K=d.plan.kinds||d.plan,k=K.gk.indexOf({json.dumps(key)});return K.sg.indexOf(k)}}")
   pg.click('[data-mode=lineoff]');pg.wait_for_timeout(200)
   # 線をタップした事にする（その線のまん中を画面の座標にして押す）
   xy=pg.evaluate(f"""async()=>{{const a=await import('./js/app.js');const s=a.state.projects[0].drawing.plan.segs[{idx}];const svg=document.querySelector('svg.pv');const pt=svg.createSVGPoint();pt.x=(s[0]+s[2])/2;pt.y=-(s[1]+s[3])/2;const g=svg.querySelector('g')||svg;const m=g.getScreenCTM();const q=pt.matrixTransform(m);return [q.x,q.y]}}""")

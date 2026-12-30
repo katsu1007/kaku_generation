@@ -380,10 +380,10 @@ export function check(project, opt = DEFAULTS) {
 }
 
 /* 見積もりの比較（前に出した見積もり vs 今）。行は名前＋規格で突き合わせる */
-export function compare(before, after, opt = DEFAULTS) {
+export function compare(before, after, opt = DEFAULTS, optBefore = opt) {
   const key = l => `${l.name || ''}｜${l.spec || ''}`;
-  const rowsOf = p => {
-    const t = totals(p, opt), m = new Map();
+  const rowsOf = (p, o) => {
+    const t = totals(p, o), m = new Map();
     void lineQty;
     (p.lines || []).forEach((l, i) => {
       const k = key(l), r = m.get(k) || { name: l.name, spec: l.spec, unit: l.unit, qty: 0, amount: 0 };
@@ -391,7 +391,7 @@ export function compare(before, after, opt = DEFAULTS) {
     });
     return { t, m };
   };
-  const A = rowsOf(before), B = rowsOf(after);
+  const A = rowsOf(before, optBefore), B = rowsOf(after, opt);
   const rows = [];
   new Set([...A.m.keys(), ...B.m.keys()]).forEach(k => {
     const a = A.m.get(k), b = B.m.get(k);

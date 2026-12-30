@@ -1516,6 +1516,9 @@ function nearestSeg(plan, x, y, tol) {
   return best;
 }
 const segLen = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
+/* 「線を外す」で使う、線の種類（gk：レイヤー｜色｜線種の並び、sg：線ごとの番号〈plan.segs と同じ順〉、ign：読み取りで使わなかった線）。
+ * 照明などの線を自動で外した図面は plan.kinds に入っている（js/legacy.js） */
+const lineKinds = plan => (plan && plan.kinds) || { gk: plan && plan.gk, sg: plan && plan.sg, ign: (plan && plan.ignSegs) || [] };
 
 /* 選んだ壁がどの部屋の壁か：壁の上に点を並べ、部屋の形の辺から6cm以内に来る点が多い順（半分以上の部屋だけ）。
  * 寸法で作った間取りの間仕切りのように両側の部屋に当たる時は、両方を候補にして先頭を選んでおく */
@@ -1956,13 +1959,13 @@ function stepRooms(ctx) {
     if (mode === 'lineoff') {
       (d.plan.offSegs || []).forEach(q => { h += ln(q, '#9aa0a6', 1.5, true); });
       /* 読み取りが使わなかった線（薄い青の点線）。選んだ種類は青で */
-      const IG = d.plan.ignSegs || [], useK = new Set((d.lineOff && d.lineOff.use) || []), ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1;
-      IG.forEach((q, i) => { if (i !== loIgn) h += ln(q, q[4] === ik ? '#1a73e8' : useK.has(d.plan.gk[q[4]]) ? '#188038' : '#8ab4f8', q[4] === ik ? 2.5 : 1.2, true); });
+      const LK = lineKinds(d.plan), IG = LK.ign, useK = new Set((d.lineOff && d.lineOff.use) || []), ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1;
+      IG.forEach((q, i) => { if (i !== loIgn) h += ln(q, q[4] === ik ? '#1a73e8' : useK.has(LK.gk[q[4]]) ? '#188038' : '#8ab4f8', q[4] === ik ? 2.5 : 1.2, true); });
       if (ik >= 0) h += ln(IG[loIgn], '#1a73e8', 5);
       const LO = d.lineOff || {}, K = new Set(LO.keys || []);
-      if (K.size && d.plan.gk && d.plan.sg) d.plan.segs.forEach((q, i) => { if (K.has(d.plan.gk[d.plan.sg[i]])) h += ln(q, '#d93025', 2.5, true); });
+      if (K.size && LK.gk && LK.sg) d.plan.segs.forEach((q, i) => { if (K.has(LK.gk[LK.sg[i]])) h += ln(q, '#d93025', 2.5, true); });
       (LO.segs || []).forEach(q => { h += ln(q, '#d93025', 3, true); });
-      if (loSel >= 0 && d.plan.segs[loSel]) { const k = d.plan.sg ? d.plan.sg[loSel] : -1; if (k >= 0) d.plan.segs.forEach((q, i) => { if (d.plan.sg[i] === k && i !== loSel) h += ln(q, '#f29900', 2.5); }); h += ln(d.plan.segs[loSel], '#e8710a', 5); }
+      if (loSel >= 0 && d.plan.segs[loSel]) { const k = LK.sg ? LK.sg[loSel] : -1; if (k >= 0) d.plan.segs.forEach((q, i) => { if (LK.sg[i] === k && i !== loSel) h += ln(q, '#f29900', 2.5); }); h += ln(d.plan.segs[loSel], '#e8710a', 5); }
       if (outA) h += `<circle cx="${outA[0]}" cy="${-outA[1]}" r="${lw * 6}" fill="#d93025"/>`;
     }
     (d.outZones || []).forEach((z, k) => { const pts = z.poly.map(q => `${q[0]},${-q[1]}`).join(' '); let x0 = Infinity, y1 = -Infinity, x1 = -Infinity; z.poly.forEach(q => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
@@ -2133,14 +2136,14 @@ function stepRooms(ctx) {
         const d = p.drawing, LO = d.lineOff || { keys: [], segs: [] }, nOff = (LO.keys || []).length + (LO.segs || []).length + (LO.use || []).length, Z = d.outZones || [];
         const tabs = `<div class="seg" style="width:100%">${[['line', '線を外す'], ['out', '工事対象外の範囲']].map(t => `<button data-loway="${t[0]}" class="${loway === t[0] ? 'on' : ''}">${t[1]}</button>`).join('')}</div>`;
         if (loway === 'line') {
-          const plan = d.plan, k = loSel >= 0 && plan.sg ? plan.sg[loSel] : -1, same = k >= 0 ? plan.sg.filter(v => v === k).length : 0;
-          const IG = plan.ignSegs || [], ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1, ikey = ik >= 0 && plan.gk ? plan.gk[ik] : '', isUse = !!ikey && (LO.use || []).includes(ikey);
+          const plan = d.plan, LK = lineKinds(plan), k = loSel >= 0 && LK.sg ? LK.sg[loSel] : -1, same = k >= 0 ? LK.sg.filter(v => v === k).length : 0;
+          const IG = LK.ign, ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1, ikey = ik >= 0 && LK.gk ? LK.gk[ik] : '', isUse = !!ikey && (LO.use || []).includes(ikey);
           if (ik >= 0) { const n = IG.filter(q => q[4] === ik).length;
             bar.innerHTML = tabs + `<div class="small" style="width:100%"><b>読み取りで使わなかった線</b>：長さ ${segLen(IG[loIgn]).toFixed(2)}m・同じ種類 ${n}本を青で出しています。寸法・図枠・家具などと見て、部屋の区切りに使っていません。壁なのに使われていない時は、区切りに使うようにできます。</div>
               <button class="btn" data-act="${isUse ? 'loUnuse' : 'loUse'}">${isUse ? 'この種類を使うのをやめる' : `この種類の線を部屋の区切りに使う（${n}本）`}</button><button class="btn sm ghost" data-act="loCancel">選ぶのをやめる</button>
               ${nOff ? `<div class="small" style="width:100%">変えた線：外す種類 ${(LO.keys || []).length}・外す1本 ${(LO.segs || []).length}・使う種類 ${(LO.use || []).length}${d.lineOffDirty ? '（まだ区画に効いていません）' : ''}</div><button class="btn primary" data-act="loApply" ${d.lineOffDirty ? '' : 'disabled'}>変えた線で区画を作り直す</button>` : ''}`;
             return; }
-          bar.innerHTML = tabs + `<div class="small" style="width:100%">${loSel >= 0 ? `<b>選んだ線</b>：長さ ${segLen(plan.segs[loSel]).toFixed(2)}m${same ? `・同じ種類（同じレイヤー・色・線種）の線 ${same}本を橙で出しています` : ''}` : `寸法線・ビニールカーテンなど、部屋の区切りではない線をタップしてください。${(plan.ignSegs || []).length ? '薄い青の点線は、読み取りで使わなかった線です（タップすると、部屋の区切りに使うようにできます）。' : ''}`}</div>
+          bar.innerHTML = tabs + `<div class="small" style="width:100%">${loSel >= 0 ? `<b>選んだ線</b>：長さ ${segLen(plan.segs[loSel]).toFixed(2)}m${same ? `・同じ種類（同じレイヤー・色・線種）の線 ${same}本を橙で出しています` : ''}` : `寸法線・ビニールカーテンなど、部屋の区切りではない線をタップしてください。${IG.length ? '薄い青の点線は、読み取りで使わなかった線です（タップすると、部屋の区切りに使うようにできます）。' : ''}`}</div>
             ${loSel >= 0 ? `<button class="btn" data-act="loOne">この線だけ外す</button>${same > 1 ? `<button class="btn" data-act="loKind">同じ種類を全部外す（${same}本）</button>` : ''}<button class="btn sm ghost" data-act="loCancel">選ぶのをやめる</button>` : ''}
             ${nOff ? `<div class="small" style="width:100%">外す線：種類 ${(LO.keys || []).length}・1本ずつ ${(LO.segs || []).length}${(LO.use || []).length ? `・使う種類 ${LO.use.length}` : ''}${d.lineOffDirty ? '（まだ区画に効いていません）' : ''}</div><button class="btn primary" data-act="loApply" ${d.lineOffDirty ? '' : 'disabled'}>外した線で区画を作り直す</button><button class="btn sm ghost" data-act="loClear">外した線を全部戻す</button>` : ''}`;
         } else {
@@ -2468,8 +2471,8 @@ function stepRooms(ctx) {
           }
           if (mode === 'lineoff') {
             const d = p.drawing;
-            if (loway === 'line') { let i = nearestSeg(d.plan, x, y, sc * 18), j = d.plan.ignSegs ? nearestSeg({ segs: d.plan.ignSegs }, x, y, sc * 18) : -1;
-              if (i >= 0 && j >= 0) { if (segDist(d.plan.ignSegs[j], x, y) < segDist(d.plan.segs[i], x, y)) i = -1; else j = -1; }   // 近い方（使っている線・使わなかった線）を選ぶ
+            if (loway === 'line') { let i = nearestSeg(d.plan, x, y, sc * 18); const IG = lineKinds(d.plan).ign; let j = IG.length ? nearestSeg({ segs: IG }, x, y, sc * 18) : -1;
+              if (i >= 0 && j >= 0) { if (segDist(IG[j], x, y) < segDist(d.plan.segs[i], x, y)) i = -1; else j = -1; }   // 近い方（使っている線・使わなかった線）を選ぶ
               loSel = i >= 0 && i !== loSel ? i : -1; loIgn = j >= 0 && j !== loIgn ? j : -1; paintSel(); return; }
             const q = snapAt(sc * 44);
             if (!outA) { outA = q; paintSel(); return; }
@@ -3451,13 +3454,13 @@ function stepRooms(ctx) {
       if (a === 'outCancel') { outA = null; paintSel(); return; }
       if (a === 'loCancel') { loSel = -1; loIgn = -1; paintSel(); return; }
       if (a === 'loUse' || a === 'loUnuse') {
-        const d = p.drawing, plan = d.plan, q = (plan.ignSegs || [])[loIgn], key = q && plan.gk ? plan.gk[q[4]] : '';
+        const d = p.drawing, LK = lineKinds(d.plan), q = LK.ign[loIgn], key = q && LK.gk ? LK.gk[q[4]] : '';
         if (key) { const LO = d.lineOff = d.lineOff || { keys: [], segs: [] }; LO.use = (LO.use || []).filter(k => k !== key); if (a === 'loUse') LO.use.push(key); d.lineOffDirty = true; touch(p); }
         loIgn = -1; paintSel(); return;
       }
       if (a === 'loOne' || a === 'loKind') {
-        const d = p.drawing, plan = d.plan, LO = d.lineOff = d.lineOff || { keys: [], segs: [] };
-        if (a === 'loKind' && plan.gk && plan.sg) { const key = plan.gk[plan.sg[loSel]]; if (key && !LO.keys.includes(key)) LO.keys.push(key); }
+        const d = p.drawing, plan = d.plan, LK = lineKinds(plan), LO = d.lineOff = d.lineOff || { keys: [], segs: [] };
+        if (a === 'loKind' && LK.gk && LK.sg) { const key = LK.gk[LK.sg[loSel]]; if (key && !LO.keys.includes(key)) LO.keys.push(key); }
         else { const sg = plan.segs[loSel]; if (sg) LO.segs.push(sg.slice(0, 4)); }
         d.lineOffDirty = true; loSel = -1; touch(p); paintSel(); return;
       }
@@ -4208,8 +4211,7 @@ async function cadExport(p) {
   });
   if (!ch) return;
   const u8 = ch === 'jww' ? jwwBytes(G, 50) : dxfBytes(G);
-  await share(new Blob([u8], { type: ch === 'jww' ? 'application/octet-stream' : 'application/dxf' }), base + '.' + ch);
-  toast(`${ch.toUpperCase()} を書き出しました`);
+  if (await share(new Blob([u8], { type: ch === 'jww' ? 'application/octet-stream' : 'application/dxf' }), base + '.' + ch)) toast(`${ch.toUpperCase()} を書き出しました`);
 }
 
 /* 前の読み取りでコンセントの位置が無い器具（前に読んだ図面・自分で足した器具）：背面の壁に沿って

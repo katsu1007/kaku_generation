@@ -1,7 +1,7 @@
 /* 保存先フォルダと揃える時の決め方 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { syncPlan, projectFile, companyPlan, companyPack, sig } from '../js/syncplan.js';
+import { syncPlan, projectFile, companyPlan, companyPack, sig, newerHere } from '../js/syncplan.js';
 
 const P = (id, updatedAt) => ({ id, updatedAt });
 
@@ -38,4 +38,9 @@ test('会社の設定：端末ごとの物は入れない・並び順が違っ�
   assert.equal(companyPlan('b', 'r', 'b'), 'pull');
   assert.equal(companyPlan('l', 'b', 'b'), 'push');
   assert.equal(companyPlan('l', 'r', 'b'), 'ask');
+});
+
+test('バックアップを足す時：今の方が新しい案件だけ選ぶ（同じ・バックアップの方が新しい・ここに無い物は入れてよい）', () => {
+  const here = [{ id: 'a', updatedAt: 5 }, { id: 'b', updatedAt: 5 }, { id: 'c', updatedAt: 5 }, { id: 'e' }], back = [{ id: 'a', updatedAt: 4 }, { id: 'b', updatedAt: 5 }, { id: 'c', updatedAt: 6 }, { id: 'd', updatedAt: 1 }, { id: 'e' }, null];
+  assert.deepEqual(newerHere(back, here), ['a']); assert.deepEqual(newerHere(back, []), []); assert.deepEqual(newerHere(null, here), []);
 });

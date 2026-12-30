@@ -5,7 +5,8 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import { BUILTIN_ITEMS } from './master-data.js';
 import { loadPreset, clearPreset, describePreset } from './finpreset.js';
-import { icon, esc, yen, toast, modal, ask, share, matchItem, $ } from './ui.js';
+import { icon, esc, yen, toast, modal, ask, choose, share, matchItem, $ } from './ui.js';
+import { newerHere, companyPack, sig } from './syncplan.js';
 import { codesOfItem, normCodes } from './hinban.js';
 import { EST_NOTE_DEFAULT } from './docs.js';
 
@@ -236,10 +237,13 @@ registerView('settings', async el => {
     const f = e.target.files[0]; if (!f) return;
     try {
       const obj = JSON.parse(await f.text());
-      const mode = obj && Array.isArray(obj.projects) && state.projects.length && await ask('今の案件をどうしますか？', '「足す」：今の案件は残して、バックアップの案件を足します（同じ案件は上書き）。\n「入れ替える」：今の案件を全部消して、バックアップの中身にします。', { ok: '入れ替える', cancel: '足す', danger: true }) ? 'replace' : 'merge';
-      const n = await store.importAll(obj, mode);
-      await reload(); applyTheme();
-      toast(`${n} 件の案件を読み込みました`);
+      await flush();
+      const how = await importHow(obj);
+      if (how) {
+        const n = await store.importAll(how.obj, how.mode, how.skip);
+        await reload(); applyTheme();
+        toast(`${n} 件の案件を読み込みました${how.kept ? `（${how.skip ? 'もうある' : '今の方が新しい'} ${how.kept} 件は、そのままにしました）` : ''}`, { ms: how.kept ? 5000 : 2600 });
+      }
       render();
     } catch (err) { toast(err.message.startsWith('Unexpected') ? 'ファイルを読めませんでした。KAKUのバックアップか確かめてください。' : err.message, { bad: true }); }
     e.target.value = '';
@@ -297,12 +301,37 @@ registerView('help', async el => {
 
 
 /* ---------- はじめにお読みください（最初の1回。確認しないと進めない） ---------- */
+/* バックアップの入れ方を聞く。やめる・× の時は null（何も読み込まない）。
+ * 足す時は、同じ案件は新しい方を残し、会社の設定（単価・会社情報など）は今の物を使う。バックアップの方に戻したい時だけ印を付ける */
+async function importHow(obj) {
+  /* 前のKAKUのバックアップ：前に取り込んで、こちらで直した案件があれば聞く（聞かずに前の中身へ戻していた） */
+  const old = store.oldProjects(obj);
+  if (old) {
+    const have = old.filter(p => state.projects.some(x => x.id === p.id)); if (!have.length) return { obj, mode: 'merge', kept: 0 };
+    const k = await choose('前のKAKUの案件がもうあります', `${old.length} 件のうち ${have.length} 件は、前に取り込んであります（${have.slice(0, 3).map(p => `「${p.name || '名前のない案件'}」`).join('')}${have.length > 3 ? ' ほか' : ''}）。\n「上書きする」と、こちらで直した所は消えて、前のKAKUの中身に戻ります。`, ['無い案件だけ足す', '上書きする'], { danger: 1 });
+    return k < 0 ? null : k ? { obj, mode: 'merge', kept: 0 } : { obj, mode: 'merge', kept: have.length, skip: new Set(have.map(p => p.id)) };
+  }
+  if (!obj || obj.app !== 'KAKU' || !Array.isArray(obj.projects) || !state.projects.length) return { obj, mode: 'merge', kept: 0 };
+  const newer = new Set(newerHere(obj.projects, state.projects)), names = state.projects.filter(p => newer.has(p.id)).map(p => `「${p.name || '名前のない案件'}」`);
+  const now = companyPack({ company: state.company, priceOverrides: state.priceOverrides, codeOverrides: state.codeOverrides, customItems: state.customItems, settings: state.settings });
+  const blank = !(now.company && now.company.name) && !Object.keys(now.priceOverrides).length && !Object.keys(now.codeOverrides).length && !now.customItems.length;
+  const diff = !!obj.kv && sig(companyPack({ ...obj.kv, settings: { ...now.settings, ...(obj.kv.settings || {}) } })) !== sig(now);
+  const box = (k, on, t) => `<label class="row small" style="margin-top:12px;gap:10px;flex-wrap:nowrap;cursor:pointer"><input type="checkbox" data-how="${k}" ${on ? 'checked' : ''} style="width:22px;height:22px;flex:none"><span>${esc(t)}</span></label>`;
+  return choose('今の案件をどうしますか？', '「足す」：今の案件は残して、バックアップの案件を足します。同じ案件は、新しい方を残します。\n「入れ替える」：今の案件と設定を全部消して、バックアップの中身にします。', ['足す', '入れ替える'], { danger: 1,
+    html: (newer.size ? box('old', false, `「足す」時、今の方が新しい案件（${newer.size}件：${names.slice(0, 3).join('')}${names.length > 3 ? ' ほか' : ''}）も、バックアップの中身に戻す`) : '') + (diff ? box('kv', blank, '「足す」時、会社の情報・単価・計算の決まりも、バックアップの物にする') : ''),
+    read: (i, m) => {
+      if (i === 1) return { obj, mode: 'replace', kept: 0 };
+      const on = k => { const c = m.querySelector(`[data-how="${k}"]`); return !!(c && c.checked); }, old = on('old');
+      return { obj: { ...obj, projects: old ? obj.projects : obj.projects.filter(p => !(p && newer.has(p.id))), kv: diff && !on('kv') ? {} : obj.kv }, mode: 'merge', kept: old ? 0 : newer.size };
+    } });
+}
 /* バックアップを書き出す（設定とホームのボタンから）。書き出せたら true */
 export async function backupNow() {
   try {
     const data = await store.exportAll();
     const d = new Date();
-    await share(new Blob([JSON.stringify(data)], { type: 'application/json' }), `KAKU_バックアップ_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`);
+    const ok = await share(new Blob([JSON.stringify(data)], { type: 'application/json' }), `KAKU_バックアップ_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`);
+    if (!ok) return false;
     state.settings.lastBackup = Date.now(); await saveSettings();
     toast(`${data.projects.length} 件の案件を書き出しました`);
     return true;
@@ -408,7 +437,7 @@ function bindSync(el, render) {
   if (nameEl) sync.folderName().then(n => { nameEl.textContent = n ? `保存先：${n}` : 'まだ選んでいません'; nameEl.className = 'pill ' + (n ? 'ok' : 'warn'); });
   const after = async r => {
     await reload(); render();
-    const msg = [`読み込み ${r.pulled.length} 件`, r.pushed != null && sync.mode() !== 'share' ? `書き出し ${r.pushed} 件` : '', r.company === 'pull' ? '会社の設定を読み込み' : '', r.kept ? `この端末で消した ${r.kept} 件は戻していません` : ''].filter(Boolean).join('・');
+    const msg = [`読み込み ${r.pulled.length} 件`, r.pushed != null && sync.mode() !== 'share' ? `書き出し ${r.pushed} 件` : '', r.company === 'pull' ? '会社の設定を読み込み' : '', r.kept ? `この端末で消した ${r.kept} 件は戻していません` : '', r.later ? `決めていない ${r.later} 件はそのまま` : ''].filter(Boolean).join('・');
     toast(msg || '揃っています', { ms: 5000 });
   };
   const pick = $('#syPick'); if (pick) pick.onclick = async () => {

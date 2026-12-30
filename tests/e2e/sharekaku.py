@@ -17,7 +17,7 @@ with sync_playwright() as p:
   pg.goto('http://localhost:8765/#/');pg.wait_for_timeout(600)
   pg.set_input_files('#openKaku',path);pg.wait_for_timeout(600)
   ok(pg.locator('.modal').count()==1,'同じ案件がある時は聞く')
-  pg.click('.modal [data-no]');pg.wait_for_timeout(1200)
+  pg.locator('.modal button',has_text='別の案件として入れる').click();pg.wait_for_timeout(1200)
   ps=pg.evaluate("async()=>{const a=await import('./js/app.js');return a.state.projects.map(p=>p.name)}")
   ok(len(ps)==2 and any('受け取り' in n for n in ps),f'別の案件として入った：{ps}')
   ok('/p/' in pg.evaluate('location.hash'),'開いた案件の画面に移る')

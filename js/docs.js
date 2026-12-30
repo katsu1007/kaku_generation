@@ -57,9 +57,9 @@ export function docsStep({ p, body, refresh }) {
       if (k === 'invoice') return printDoc(invoiceHtml(p));
       if (k === 'breakdown') return printDoc(breakdownHtml(p));
       if (k === 'survey') return surveyDeps(p).then(fx => printDoc(surveyHtml(p, opts(), fx)));
-      if (k === 'xlsx') { await share(projectXlsx(p, opts()), fileBase(p) + '.xlsx'); toast('Excel を書き出しました'); return; }
-      if (k === 'csv') { await share(projectCsv(p, opts()), fileBase(p) + '.csv'); toast('CSV を書き出しました'); return; }
-      if (k === 'kaku') { try { const sy = await import('./sync.js'); await flush(); await sy.shareProject(p); toast('案件のファイルを渡しました'); } catch (er) { if (er && er.name === 'AbortError') return; toast('渡せませんでした：' + (er.message || er), { bad: true }); } return; }
+      if (k === 'xlsx') { if (await share(projectXlsx(p, opts()), fileBase(p) + '.xlsx')) toast('Excel を書き出しました'); return; }
+      if (k === 'csv') { if (await share(projectCsv(p, opts()), fileBase(p) + '.csv')) toast('CSV を書き出しました'); return; }
+      if (k === 'kaku') { try { const sy = await import('./sync.js'); await flush(); if (await sy.shareProject(p)) toast('案件のファイルを渡しました'); } catch (er) { if (er && er.name === 'AbortError') return; toast('渡せませんでした：' + (er.message || er), { bad: true }); } return; }
     }
     const c = e.target.closest('[data-cmp]');
     if (c) return showCompare(p, +c.dataset.cmp);
@@ -116,7 +116,7 @@ async function boardDeps(p) {
 /* ---------- 比較 ---------- */
 function showCompare(p, no) {
   const h = p.history.find(x => x.no === no); if (!h) return;
-  const r = compare({ ...h.data, rooms: h.data.rooms, lines: h.data.lines }, p, opts());
+  const r = compare(h.data, p, opts(), h.opt || opts());   // 前の版は、出した時の計算の決まりで（履歴の一覧・もう一度印刷と同じ金額になる）
   const kindLab = { added: ['増えた', 'warn'], removed: ['なくなった', 'info'], changed: ['変わった', 'acc'] };
   modal({
     title: `第${no}版と今の見積もりを比べる`, wide: true,

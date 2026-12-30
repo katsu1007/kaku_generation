@@ -41,7 +41,7 @@ with sync_playwright() as p:
     A.evaluate("async()=>{const a=await import('./js/app.js');await a.flush()}")
     A.click('#syNow');A.wait_for_timeout(1000)
     print('聞かれた:',A.inner_text('.modal').replace('\n',' / ') if A.locator('.modal').count() else '聞かれなかった')
-    if A.locator('.modal [data-ok]').count(): A.click('.modal [data-ok]');A.wait_for_timeout(1000)
+    if A.locator('.modal button',has_text='フォルダの方にする').count(): A.locator('.modal button',has_text='フォルダの方にする').click();A.wait_for_timeout(1000)
     print('A 結果:',A.evaluate("async()=>{const a=await import('./js/app.js');return a.state.projects.map(p=>[p.name,p.customer])}"))
     print('ファイル:',{k:(v[:30] if v.startswith('B64') else len(v)) for k,v in FOLDER.items()})
     print(A.errs+B.errs or 'no errors')
