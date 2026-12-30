@@ -11,6 +11,7 @@
  * 手で囲んだ区画・対象外の区画には使わない。元の区画は cut に覚える。
  * 戻り：{ faces, open, cut: { 元の番号: { face, open, into } }, done: [{ i, area, from, taken }] } */
 import { polyUnion, traceCells } from './openmerge.js';
+import { uncoverRooms, wallShare } from './swallow.js';
 import { liveOpen } from './openkeys.js';
 import { scopeKind } from './outscope.js';
 import { isRoomName } from './reader2/text.js';
@@ -87,19 +88,7 @@ export function closeDoors(segs, open = {}, box = null) {
 const slant = (P, segs) => { let ax = 0, best = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > best) { best = l; ax = Math.atan2(q[1] - p[1], q[0] - p[0]); } }); const bb = boxOf(P), E = P.map((p, i) => [p, P[(i + 1) % P.length]]).filter(([p, q]) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), t = Math.abs(((Math.atan2(q[1] - p[1], q[0] - p[0]) - ax) * 180 / Math.PI % 90 + 90) % 90); return l < 0.25 || Math.min(t, 90 - t) > 5; }); let n = 0; if (!E.length) return 0;
   for (const s of segs) { const l = Math.hypot(s[2] - s[0], s[3] - s[1]), x = (s[0] + s[2]) / 2, y = (s[1] + s[3]) / 2; if (l < 0.004 || l > 0.4 || x < bb[0] - 0.03 || x > bb[2] + 0.03 || y < bb[1] - 0.03 || y > bb[3] + 0.03) continue; const t = Math.abs(((Math.atan2(s[3] - s[1], s[2] - s[0]) - ax) * 180 / Math.PI % 90 + 90) % 90); if (Math.min(t, 90 - t) < 10 || !E.some(e => edgeD(x, y, e) <= 0.03)) continue; n += l; } return n; };
 
-/* まわりのうち、壁（すぐ外の線から 5〜40cm の間に、もう1本の線がある所）の割合と、壁の帯と、壁の無い所（bare：すぐ外 4cm の点と長さ） */
-export function wallShare(P, segs) {
-  const bb = boxOf(P), near = segs.filter(s => s && Math.max(s[0], s[2]) >= bb[0] - 0.5 && Math.min(s[0], s[2]) <= bb[2] + 0.5 && Math.max(s[1], s[3]) >= bb[1] - 0.5 && Math.min(s[1], s[3]) <= bb[3] + 0.5); let all = 0, wall = 0; const E = [], bare = [];
-  P.forEach((a, i) => { const c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); all += L; if (L < 0.03) return; const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2, N = pip(mx - uy * 0.02, my + ux * 0.02, P) ? [uy, -ux] : [-uy, ux], n = Math.max(1, Math.round(L / 0.05)), D = [];
-    for (let e = 0; e < n; e++) { const t = (e + 0.5) * L / n, p = [a[0] + ux * t, a[1] + uy * t], H = []; for (const s of near) { const dx = s[2] - s[0], dy = s[3] - s[1], l = Math.hypot(dx, dy), d = N[0] * dy - N[1] * dx; if (Math.abs(d) < l * 0.9 || l < 0.03) continue; const h = ((s[0] - p[0]) * dy - (s[1] - p[1]) * dx) / d, u = ((s[0] - p[0]) * N[1] - (s[1] - p[1]) * N[0]) / d; if (h >= -0.03 && h <= 0.45 && u >= -0.002 && u <= 1.002) H.push(h); }
-      const h0 = H.length ? Math.min(...H) : 0, F = H.filter(h => h - h0 >= 0.05 && h - h0 <= 0.4); if (F.length) { wall += L / n; D.push(Math.min(...F)); } else bare.push([p[0] + N[0] * 0.04, p[1] + N[1] * 0.04, L / n]); }
-    if (L >= 0.06) E.push({ a, c, ux, uy, N, d: D.length > n * 0.5 ? D.sort((p, q) => p - q)[D.length >> 1] : 0 }); });
-  /* 帯の角は、隣のふちも壁の時だけ伸ばす（扉の横で伸ばすと、廊下の床が欠ける） */
-  const band = E.map((e, i) => { if (!e.d) return null; const s0 = E[(i + E.length - 1) % E.length].d, s1 = E[(i + 1) % E.length].d, { a, c, ux, uy, N, d } = e, A = [a[0] - ux * s0, a[1] - uy * s0], C = [c[0] + ux * s1, c[1] + uy * s1]; return [A, C, [C[0] + N[0] * d, C[1] + N[1] * d], [A[0] + N[0] * d, A[1] + N[1] * d]]; }).filter(Boolean);
-  return { share: all ? wall / all : 0, band, bare };
-}
-
-export function splitToilets({ faces = [], fixtures = [], segs = [], dims = null, texts = [], open = {}, off = {}, marks = {}, why = null } = {}) {
+export function splitToilets({ faces = [], fixtures = [], segs = [], walls = null, dims = null, texts = [], open = {}, off = {}, marks = {}, why = null } = {}) {
   const res = { faces, open, cut: {}, done: [] }, no = (x, r) => { if (why) why.push({ b: x.b, r }); };
   /* 寸法線：分かっている物と、長さとぴったり同じ数字（1cm 以内）がすぐ横（20cm 以内・中ほど）にある線（部屋の内のりの寸法。壁の線と 25cm ほどしか離れていないと、壁の2本線と見分けられず残っている） */
   const nums = (texts || []).map(t => ({ v: /^\d{1,2},?\d{3}$|^\d{3}$/.test(String(t.t).trim()) ? +String(t.t).replace(',', '') / 1000 : 0, x: +t.x, y: +t.y })).filter(t => t.v >= 0.6 && t.v <= 12);
@@ -137,23 +126,28 @@ export function splitToilets({ faces = [], fixtures = [], segs = [], dims = null
       if (L.slice(1).some(q => q.area > 0.5 && q.thin > 0.25 && !stand(q))) return { bad: 'split' };
       const q = L[0], P = traceCells((i, j) => i >= 0 && j >= 0 && i < K.W && j < K.H && g[j * K.W + i] === q.id, K.W, K.H, K.x0, K.y0, c2, false, [q.ia, q.ja, q.ib, q.jb]); if (!P || P.length < 4 || pArea(P) - q.area > 0.15 + Math.max(0, pArea(o.f.poly) - n0 * c2 * c2)) return { bad: 'shape2' };
       return { o, poly: P, area: r2(Math.max(0.01, Math.min(o.f.area, o.f.area - (n0 * c2 * c2 - q.area)))) }; };
+    /* 便所のまわりの壁の中をぐるっと回って輪になっている（残りの真ん中に便所の穴が空く）時は、壁の中の切れ端を外して作り直す（js/swallow.js・担当表42番）。
+     * 線は、家具を外した線（walls）に、便所を囲む壁の線を足した物。家具を外す時に、建物の壁から離れた便所の壁まで「机などのかたまり」と間違えて外していることがあるため */
+    const ringOff = (o, R, w, S1) => { const on = p => edgeD(p[0], p[1], R.poly) <= 0.05 || w.band.some(P => pip(p[0], p[1], P) || edgeD(p[0], p[1], P) <= 0.03), ring = S1.filter(s => on([s[0], s[1]]) && on([s[2], s[3]]) && on([(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]));
+      const U = uncoverRooms({ faces: [o.f], segs: walls.concat(ring), rooms: [{ poly: R.poly, area: Math.max(1, R.area) }] }); return U.done.length ? { o, poly: U.faces[0].poly, area: r2(U.faces[0].area), more: U.faces.slice(1) } : null; };   // more：壁の向こうに離れた所（収納など）。別の区画にする
     /* 広い区画（マスが 40万より多い）は、3倍粗いマスで先に試し、だめなら細かくは見ない（速さのため） */
-    for (const o of big) { const fb = boxOf(o.f.poly), w2 = fb[2] - fb[0], h2 = fb[3] - fb[1], c2 = Math.max(0.02, Math.max(w2, h2) / 1500); let r = w2 * h2 / (c2 * c2) > 4e5 ? carve(o, fb, c2 * 3) : {}; if (!r.bad) r = carve(o, fb, c2); if (r.bad) { bad = r.bad; break; } parts.push(r); }
+    for (const o of big) { const fb = boxOf(o.f.poly), w2 = fb[2] - fb[0], h2 = fb[3] - fb[1], c2 = Math.max(0.02, Math.max(w2, h2) / 1500); let r = w2 * h2 / (c2 * c2) > 4e5 ? carve(o, fb, c2 * 3) : {}; if (!r.bad) r = carve(o, fb, c2); if (r.bad === 'shape2' && walls && big.length === 1) r = ringOff(o, R, w, S1) || r; if (r.bad) { bad = r.bad; break; } parts.push(r); }
     if (bad) { no(x, bad); continue; }
     if (!op) op = liveOpen(F, open);
     /* 部屋の名前：中にある部屋名の字。無ければ、今の区画が部屋そのものの時だけ、その名前 */
     const nm = (texts || []).filter(t => t && isRoomName(t.t) && pip(+t.x, +t.y, R.poly)).map(t => String(t.t).normalize('NFKC').replace(/\s+/g, ''))[0] || (isRoom ? own.f.name : '') || '';
     const strip = f => { const { i, no: n, name, area, peri, poly, cx, cy, ps, ...rest } = f; return rest; }, geo = P => ({ poly: P.map(p => [r3(p[0]), r3(p[1])]), peri: r3(pLen(P)) });
     const T = { ...(isRoom ? own.f : strip(big[0] ? big[0].f : {})), i: isRoom ? own.f.i : nextI++, no: isRoom ? own.f.no : nextNo++, name: nm, ...geo(R.poly), area: r2(R.area), cx: r3(c[0]), cy: r3(c[1]), wcRoom: true };
-    const swap = new Map(), gone = []; parts.forEach(p => { const f = p.o.f, i = nextI++, near = (t => (t ? { cx: +t.x, cy: +t.y } : {}))((texts || []).find(t => t && f.name && String(t.t).normalize('NFKC').replace(/\s+/g, '') === f.name && pip(+t.x, +t.y, p.poly)));
+    const swap = new Map(), gone = [], extra = []; parts.forEach(p => { const f = p.o.f, i = nextI++, near = (t => (t ? { cx: +t.x, cy: +t.y } : {}))((texts || []).find(t => t && f.name && String(t.t).normalize('NFKC').replace(/\s+/g, '') === f.name && pip(+t.x, +t.y, p.poly)));
       const keep = f.name && !near.cx && f.name === nm ? '' : f.name; const z = { ...f, i, name: keep, ...geo(p.poly), area: p.area, ...near, nameCut: f.i }; swap.set(f, z); gone.push(f.i);
       const runs = (op[String(f.i)] || []), ofT = r => r.a && r.b && edgeD((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, R.poly) < edgeD((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, p.poly);
       op[String(i)] = runs.filter(r => !ofT(r)); const mv = runs.filter(r => ofT(r) && r.ty === 'd'); if (mv.length) op[String(T.i)] = [...(op[String(T.i)] || []), ...mv]; delete op[String(f.i)];
-      res.cut[f.i] = { face: { ...f }, open: runs, into: isRoom ? [i] : [i, T.i] }; });
+      const ex = (p.more || []).map(m => { const { nameCut, ...b } = strip(f), z = { ...b, i: nextI++, no: nextNo++, name: '', ...geo(m.poly), area: r2(m.area), cx: r3(m.poly.reduce((t, q) => t + q[0], 0) / m.poly.length), cy: r3(m.poly.reduce((t, q) => t + q[1], 0) / m.poly.length) }; extra.push(z); return z.i; });
+      res.cut[f.i] = { face: { ...f }, open: runs, into: isRoom ? [i, ...ex] : [i, T.i, ...ex] }; });
     /* 部屋の途中になった「扉の無い開口」は消す */
     if (op[String(T.i)]) { op[String(T.i)] = op[String(T.i)].filter(r => r.ty === 'd' || !r.a || !r.b || edgeD((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, R.poly) <= 0.06); if (!op[String(T.i)].length) delete op[String(T.i)]; }
-    F = F.map(f => (swap.has(f) ? swap.get(f) : isRoom && f === own.f ? T : f)); if (!isRoom) F = F.concat([T]);
-    res.done.push({ i: T.i, area: T.area, name: nm, room: !!isRoom, from: gone, rest: parts.map(p => swap.get(p.o.f).i), wall: r2(w.share), taken: big.map(o => r2(o.in)), was: own ? own.f.area : 0 });
+    F = F.map(f => (swap.has(f) ? swap.get(f) : isRoom && f === own.f ? T : f)); if (!isRoom) F = F.concat([T]); F = F.concat(extra);
+    res.done.push({ i: T.i, area: T.area, name: nm, room: !!isRoom, from: gone, rest: parts.map(p => swap.get(p.o.f).i), wall: r2(w.share), taken: big.map(o => r2(o.in)), was: own ? own.f.area : 0, ...(extra.length ? { extra: extra.map(z => z.i) } : {}) });
   }
   if (res.done.length) { res.faces = F; res.open = op; }
   return res;
@@ -166,6 +160,7 @@ export function rezoneToilets(zones = [], done = [], faces = [], texts = [], new
   const F = new Map((faces || []).filter(Boolean).map(f => [f.i, f])), sum = L => Math.round(L.reduce((s, i) => s + ((F.get(i) || {}).area || 0), 0) * 10) / 10; let Z = (zones || []).map(z => ({ ...z, faces: [...(z.faces || [])] })), n = 0;
   const id = i => (newId ? newId() : 'zwc' + i + '_' + n++), mk = (name, L) => { const f = F.get(L[0]) || {}; return { id: id(L[0]), fixed: false, name, faces: L, area: sum(L), x: f.cx, y: f.cy }; };
   for (const d of done) { const T = F.get(d.i); if (!T) continue;
+    (d.extra || []).forEach(k => Z.push(mk('', [k])));   // 壁の向こうに離れた所（収納など）は、名前の無い候補にする
     d.from.forEach((k, a) => Z.forEach(z => { if (z.faces.includes(k)) { z.faces = [...new Set(z.faces.map(i => (i === k ? d.rest[a] : i)))]; z.area = sum(z.faces); } }));
     if (Z.some(z => z.faces.includes(d.i))) continue;
     const holds = z => z.faces.some(i => { const f = F.get(i); return f && (texts || []).some(t => t && nk(t.t) === nk(z.name) && pip(+t.x, +t.y, f.poly)); });
