@@ -1,7 +1,7 @@
 /* 壁で囲まれたトイレを廊下から切り分ける決まり（js/toiletroom.js）のテスト。線と区画だけで決まりを確かめる（図面の正解・読み取りの点数ではない） */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitToilets, rezoneToilets, roomOfToilet } from '../js/toiletroom.js';
+import { splitToilets, rezoneToilets, roomOfToilet, glassSeals } from '../js/toiletroom.js';
 const sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]], box = (a, b, c, d) => [[a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]];
 /* 1.5×1.6m のトイレ（x 0〜1.5・y 0〜1.6）。右の 0.45m は手洗いの台（手前の線 x=1.05・y 0.9〜1.6。その下は壁）。まわりは 12cm の壁（線2本）。上が廊下（y 1.72〜3） */
 const T = 0.12, inner = [[0, 0, 1.05, 0], [1.05, 0, 1.05, 1.6], [1.05, 0.9, 1.5, 0.9], [1.5, 0.9, 1.5, 1.6], [0, 1.6, 1.5, 1.6], [0, 0, 0, 1.6]], outer = [[-T, -T, 1.05 + T, -T], [1.05 + T, -T, 1.05 + T, 0.9 - T], [1.05 + T, 0.9 - T, 1.5 + T, 0.9 - T], [1.5 + T, 0.9 - T, 1.5 + T, 1.72], [-T, 1.72, 1.5 + T, 1.72], [-T, -T, -T, 1.72]];
@@ -62,4 +62,26 @@ const wcL = x => [...box(x, 0, x + 0.4, 0.18), ...Array.from({ length: 16 }, (_,
 test('便器が2つある、壁で囲まれた便所：両方の便器の下（タンクの下も）が床に入る', () => {
   const S = [...box(0, 0, 2, 1.6), ...box(-T, -T, 2 + T, 1.6 + T), ...wcL(0.3), ...wcL(1.3)], fx = [{ t: 'toilet', b: [0.3, 0, 0.7, 0.69] }, { t: 'toilet', b: [1.3, 0, 1.7, 0.69] }];
   const r = splitToilets({ faces: [{ i: 1, no: 1, name: '', area: 6, poly: sq(-T, -T, 2 + T, 3) }], fixtures: fx, segs: S }); assert.equal(r.done.length, 1); near(r.done[0].area, 3.2, 0.08);
+});
+/* 洗面所 3×3.2m の右下の角に、ガラスで囲んだトイレ 1.5×1.25m（x 1.5〜3・y 0〜1.25）。上の仕切り（y 1.25）は右の壁の 8cm 手前で終わり、左（x 1.5）は 60cm の扉と、両わきの線の無い所 */
+const G = { room: [[0, 0, 3, 0], [3, 0, 3, 3.2], [3, 3.2, 0, 3.2], [0, 3.2, 0, 0]], wall: [[-T, -T, 3 + T, -T], [3 + T, -T, 3 + T, 3.2 + T], [3 + T, 3.2 + T, -T, 3.2 + T], [-T, 3.2 + T, -T, -T]], top: [[1.5, 1.25, 2.92, 1.25]], door: [[1.5, 0.3, 1.5, 0.9]] };
+/* 扉の円弧（吊元 1.5,0.3・半径 0.6。左へ 90度） */
+const arc = Array.from({ length: 12 }, (_, k) => [k, k + 1].flatMap(j => { const a = Math.PI / 2 + j / 12 * Math.PI / 2; return [1.5 + 0.6 * Math.cos(a), 0.3 + 0.6 * Math.sin(a)]; }));
+const gSegs = [...G.room, ...G.wall, ...G.top, ...G.door, ...arc], gWc = { t: 'toilet', b: [2.25, 0.4, 2.95, 0.85] }, gSink = { t: 'sink', b: [0.6, 2.7, 1.1, 3.1] }, gFace = { i: 3, no: 1, name: '洗面所', area: 9.5, poly: sq(0, 0, 3, 3.2) };
+test('洗面所の中の、ガラスで囲んだトイレを切り分ける。扉はトイレと洗面所の両方に付く（担当表46番）', () => {
+  const s = glassSeals(gWc.b, gSegs); assert.ok(s.length > 0); near(s[0].area, 1.5 * 1.25, 0.1, 'だいたいの広さ');
+  const r = splitToilets({ faces: [gFace], fixtures: [gWc, gSink], segs: gSegs, texts: [{ t: '洗面所', x: 1, y: 2 }] }); assert.equal(r.done.length, 1);
+  const t = r.faces.find(f => f.i === r.done[0].i), h = r.faces.find(f => f.i === r.done[0].rest[0]); near(t.area, 1.875, 0.1, 'トイレ'); near(h.area, 9.6 - 1.875, 0.25, '洗面所'); assert.equal(h.name, '洗面所');
+  assert.deepEqual([t.i, h.i].map(i => (r.open[i] || []).map(o => [o.ty, o.len])), [[['d', 0.6]], [['d', 0.6]]]);
+  assert.equal(splitToilets({ faces: r.faces, fixtures: [gWc, gSink], segs: gSegs, open: r.open }).done.length, 0, '2回目は何もしない');
+});
+test('ガラスのトイレ：洗面台・浴槽の無い所、小便器やほかの便器のある所（便所のブース）、扉の線が無い所には使わない', () => {
+  const n = o => splitToilets({ faces: [gFace], fixtures: [gWc, gSink], segs: gSegs, ...o }).done.length; assert.equal(n({}), 1);
+  assert.equal(n({ fixtures: [gWc] }), 0, '洗面台が無い'); assert.equal(n({ fixtures: [gWc, gSink, { t: 'urinal', b: [0.02, 1.2, 0.3, 1.5] }] }), 0, '小便器'); assert.equal(n({ fixtures: [gWc, gSink, { t: 'toilet', b: [0.1, 0.4, 0.8, 0.8] }] }), 0, 'ほかの便器');
+  assert.equal(n({ segs: [...G.room, ...G.wall, ...G.top] }), 0, '扉の線が無い'); assert.equal(n({ segs: [...G.room, ...G.wall, ...G.door, ...arc] }), 0, '仕切りが無い'); assert.equal(n({ faces: [{ ...gFace, hand: true }] }), 0, '手で囲んだ区画');
+});
+test('切り分けたトイレの字の名前だけが、となりの切れ端に残らない。字がある区画・便器のある区画の名前は残す（担当表46番）', () => {
+  const rest = { i: 4, no: 2, name: 'トイレ', area: 1.5, poly: sq(1.5, 1.25, 3, 2.25) }, main = { ...gFace, area: 7.9, poly: [[0, 0], [3, 0], [3, 1.25], [1.5, 1.25], [1.5, 2.25], [3, 2.25], [3, 3.2], [0, 3.2]] }, wcT = { t: 'トイレ', x: 2, y: 0.9 };
+  const go = texts => { const r = splitToilets({ faces: [main, rest], fixtures: [gWc, gSink], segs: gSegs, texts }); assert.equal(r.done.length, 1); return [r.faces.find(f => f.i === r.done[0].i).name, r.faces.find(f => f.i === 4).name]; };
+  assert.deepEqual(go([wcT]), ['トイレ', '']); assert.deepEqual(go([wcT, { t: 'トイレ', x: 2, y: 2 }]), ['トイレ', 'トイレ']);
 });

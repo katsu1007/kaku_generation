@@ -870,9 +870,10 @@ export function countedFixtures(d) {
     return { t: (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k), b: x.b || null, off: !use[k], ...(x.built ? { built: true } : {}) }; });
 }
 
-/* トイレブースの区画の番号（2.5㎡以下で便器が1つ・ドアのある区画）。「器具を明細に入れる」と、階ごとの内訳が使う */
+/* トイレブースの区画の番号（2.5㎡以下で便器が1つ・ドアのある区画）。「器具を明細に入れる」と、階ごとの内訳が使う。壁やガラスで囲まれたトイレの部屋（wcRoom。js/toiletroom.js が切り分けた物）は、パネルのブースではないので数えない（担当表46番） */
 export function boothFacesOf(d) {
-  try { return Object.keys(boothHosts(((d && d.plan && d.plan.faces) || []).filter(f => f.poly && f.area >= .6), countedFixtures(d).filter(x => x && !x.off), d.doors || [])).map(Number); }
+  const F = ((d && d.plan && d.plan.faces) || []).filter(f => f.poly && f.area >= .6), room = new Set(F.filter(f => f.wcRoom).map(f => String(f.i)));
+  try { return Object.keys(boothHosts(F, countedFixtures(d).filter(x => x && !x.off), d.doors || [])).filter(i => !room.has(i)).map(Number); }
   catch (e) { console.warn('ブースを数えられませんでした', e); return []; }
 }
 
@@ -1704,7 +1705,7 @@ function facePartsOf(plan, F) {
   const u = new Set(); return out.filter(o => { const k = o.join(','); if (u.has(k)) return false; u.add(k); return true; });
 }
 /* 壁の内側いっぱいの床とまわり（js/roomshell.js）。出せない時・前の数え方とかけ離れた時は null（前の数え方を使う）。同じ区画の組は、図面が変わるまで覚えておく */
-const shellCache = new WeakMap();
+const shellCache = new WeakMap(), STAND_T = new Set(['counter', 'sink', 'slop', 'kitchen', 'trough']);   // STAND_T：下も床に入れる台
 function shellOf(p, F, old = null) {
   const d = p.drawing, plan = d.plan, segs = plan.segs || []; if (!segs.length || !F.length || F.some(f => !f.poly || f.poly.length < 3)) return null;
   const k = userCoef(d); if (k && Math.abs(k - 1) > 0.15) return null;   // 縮尺が違う図面は、壁の厚みで見分けられない
@@ -1718,7 +1719,7 @@ function shellOf(p, F, old = null) {
   if (!c.map.has(key)) { const ringsOf = f => floorShapeOf(d, f)?.rings || [f.poly], auto = d.offAuto || {}, OFF = d.faceOff || {};
     /* 読み取りが「区画ではない」にした所（机の島・建物の外）は、ほかの部屋として扱わない。人が外した所（PS など）は床に入れない */
     const others = plan.faces.filter(f => !F.includes(f) && f.poly && !(OFF[f.i] && auto[f.i])).map(f => f.poly);
-    let r = null; try { r = roomShell({ rooms: F.map(ringsOf), others, segs, bands: c.bands, doors: c.doors, parts: facePartsOf(plan, F), cols: c.cols, cores: F.flatMap(f => f.cores || []), ids: new Set(F.map(f => f.i)) }); } catch (e) { console.warn('壁の内側の床を数えられませんでした', e); }
+    let r = null; try { r = roomShell({ rooms: F.map(ringsOf), others, segs, bands: c.bands, doors: c.doors, parts: facePartsOf(plan, F), cols: c.cols, cores: F.flatMap(f => f.cores || []), under: (d.fixtures || []).filter(x => x && x.b && STAND_T.has(x.t)).map(x => [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])]), ids: new Set(F.map(f => f.i)) }); } catch (e) { console.warn('壁の内側の床を数えられませんでした', e); }
     c.map.set(key, r && r.rings.length ? r : null); }
   const r = c.map.get(key); if (!r) return null;
   if (old != null) old = Math.max(0, old - (r.lap || 0));   // 区画の中にもう1つ区画がある時は、前の数え方が二重なので、その分を引いて比べる

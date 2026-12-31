@@ -51,3 +51,21 @@ test('同じ名前が2つの部屋に書いてある時は、部屋ごとに分�
   const F = [face(1, 0, 0, 5, 4, 'BEDROOM'), hole], texts = [{ t: 'BEDROOM', x: 2, y: 2 }, { t: 'BEDROOM', x: 7, y: 2 }];
   assert.deepEqual(get(partZones({ zones: [zone('BEDROOM', [1, 2])], faces: F, segs: wall(), texts })), [['BEDROOM', [1]], ['BEDROOM', [2]]].sort((a, b) => (a[1][0] === 1 ? -1 : 1)));
 });
+
+test('洗面所・廊下の候補に入っている、便器が1つの小さい区画は分ける。便所のブースは分けない（担当表46番）', () => {
+  /* 左 5×4m、壁をはさんで右 1.5×1.6m（便器1つ） */
+  const wc = [{ t: 'toilet', b: [5.4, 0.4, 5.8, 1.1] }], two = (name, more = {}) => ({ faces: [face(1, 0, 0, 5, 4, name), face(2, 5.1, 0, 6.6, 1.6)], segs: wall(), zones: [zone(name, [1, 2])], fixtures: wc, ...more });
+  assert.deepEqual(get(partZones(two('洗面所'))).map(q => q[0]).sort(), ['トイレ', '洗面所'].sort());
+  assert.deepEqual(partZones(two('廊下')).parted, [2]);
+  assert.deepEqual(partZones(two('男子便所')).parted, [], '便所のブース');
+  assert.deepEqual(partZones(two('洗面所', { fixtures: [...wc, { t: 'urinal', b: [1, 0.1, 1.4, 0.5] }] })).parted, [], '小便器のある所は大きい便所');
+  assert.deepEqual(partZones(two('洗面所', { fixtures: [...wc, { t: 'toilet', b: [6, 0.4, 6.4, 1.1] }] })).parted, [], '便器が2つの区画');
+  /* 名前の無い候補は、便器が候補全体で1つの時だけ */
+  assert.deepEqual(partZones(two('CH=2400')).parted, [2]);
+  assert.deepEqual(partZones(two('CH=2400', { fixtures: [...wc, { t: 'toilet', b: [1, 0.4, 1.4, 1.1] }] })).parted, [], '名前の無い便所のブース');
+  /* ユニットバス（浴槽も中にある）は、名前を決めない */
+  assert.deepEqual(get(partZones(two('廊下', { fixtures: [...wc, { t: 'bath', b: [5.9, 0.1, 6.5, 1.5] }] }))).map(q => q[0]).sort(), ['', '廊下'].sort());
+  /* 浴槽の所が区画から切り取られていても同じ（右の壁ぎわ x 5.9〜6.6 が浴槽） */
+  const cut = { i: 2, name: '', area: 1.44, cx: 5.4, cy: 0.8, poly: [[5.1, 0], [5.9, 0], [5.9, 1.4], [6.6, 1.4], [6.6, 1.6], [5.1, 1.6]] };
+  assert.deepEqual(get(partZones(two('廊下', { faces: [face(1, 0, 0, 5, 4, '廊下'), cut], fixtures: [...wc, { t: 'bath', b: [5.9, 0, 6.6, 1.4] }] }))).map(q => q[0]).sort(), ['', '廊下'].sort());
+});

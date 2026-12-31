@@ -1,7 +1,7 @@
 /* 名前の無い区画の、名前の候補と天井高（js/headname.js）のテスト。期待値は決まりから手で書いた */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headNames, toiletNames } from '../js/headname.js';
+import { headNames, toiletNames, tubIn } from '../js/headname.js';
 const sq = (i, x, y, w, h, o = {}) => ({ i, area: w * h, cx: x + w / 2, cy: y + h / 2, poly: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], ...o }), hd = (n, x, y, c) => [{ t: n, x, y }, { t: `CH：≒${c}`, x: x + 1.2, y }], box = (t, x, y) => ({ t, b: [x - 0.2, y - 0.3, x + 0.2, y + 0.3] });
 
 test('縦に2段並ぶ図：見出しは図の上と分かるので、それぞれの下の図に名前と天井高が付く', () => {
@@ -22,4 +22,11 @@ test('便所：小便器があれば男子トイレ、便器だけならトイ�
 test('名前のある部屋・浴槽もある所は、便所と言わない', () => {
   const r = toiletNames({ faces: [sq(1, 0, 0, 3, 3, { name: '倉庫' }), sq(2, 5, 0, 2, 2)], zones: [{ name: '倉庫', faces: [1] }], fixtures: [box('toilet', 1, 1), box('toilet', 5.5, 1), box('bath', 6.5, 1)] });
   assert.ok(!r.faces[1]); assert.equal(r.faces[2].guess, '浴室・トイレ');
+});
+
+test('浴槽の所が区画から切り取られているユニットバスは「浴室・トイレ」。壁の向こうの浴槽は数えない（担当表46番）', () => {
+  const P = [[0, 0], [0.9, 0], [0.9, 1.4], [1.6, 1.4], [1.6, 2], [0, 2]], tub = [0.9, 0, 1.6, 1.4];
+  assert.equal(tubIn(tub, P), true); assert.equal(tubIn([1, 0, 1.7, 1.3], P), false, '10cm の壁の向こう'); assert.equal(tubIn([0.1, 0.1, 0.8, 1.4], P), true, '真ん中が中');
+  const f = { i: 1, name: '', area: 2.2, poly: P, cx: 0.5, cy: 1 }, wc = { t: 'toilet', b: [0.2, 1.3, 0.6, 2] };
+  assert.equal(toiletNames({ faces: [f], fixtures: [wc, { t: 'bath', b: tub }] }).faces[1].guess, '浴室・トイレ'); assert.equal(toiletNames({ faces: [f], fixtures: [wc] }).faces[1].guess, 'トイレ');
 });
