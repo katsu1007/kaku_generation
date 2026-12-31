@@ -120,3 +120,19 @@ test('エレベーターの籠・吹抜の大きい×印の箱の中は、部品
   const segs = [[0, 0, 4, 0], [0, 0, 0, 3], [4, 0, 4, 3], [0, 3, 1, 3], [3, 3, 4, 3], [1, 3, 1, 5], [3, 3, 3, 5], [1, 5, 3, 5]], go = q => roomShell({ rooms: [[sq(0, 0, 4, 3)]], segs: q, parts: [[2, 3.4, 1]] });
   near(go([...segs, ...X]).area, 12, 0.06, '床');
 });
+
+test('入口の壁の厚み（両面の開口の線にはさまれた所）は、どちらの部屋の床にも入れない（担当表44番）', () => {
+  /* 部屋 x 0〜4 と廊下 x 4.1〜6 の間の壁（10cm）に、y 1〜2 の扉の無い開口 */
+  const segs = [[0, 0, 4, 0], [0, 3, 4, 3], [0, 0, 0, 3], [4, 0, 4, 1], [4, 2, 4, 3], [4.1, 0, 4.1, 1], [4.1, 2, 4.1, 3], [4, 1, 4.1, 1], [4, 2, 4.1, 2], [4.1, 0, 6, 0], [4.1, 3, 6, 3], [6, 0, 6, 3]];
+  const a = sq(0, 0, 4, 3), b = sq(4.1, 0, 6, 3), doors = [[4, 1, 4, 2, 1], [4.1, 1, 4.1, 2, 2]], go = (rooms, others, ids) => roomShell({ rooms, others, segs, bands: [], doors, ids: new Set(ids) });
+  near(go([[a]], [b], [1]).area, 12, 0.03, '部屋'); near(go([[b]], [a], [2]).area, 5.7, 0.03, '廊下');
+  /* 開口の線が壁の面より 30cm 手前にある時は、壁の切り口の線がある 10cm の分だけ */
+  const c = [[0, 0], [4, 0], [4, 1], [3.7, 1], [3.7, 2], [4, 2], [4, 3], [0, 3]], r = roomShell({ rooms: [[c]], others: [b], segs, bands: [], doors: [[3.7, 1, 3.7, 2, 1], [4.1, 1, 4.1, 2, 2]], ids: new Set([1]) });
+  near(r.area, 12, 0.08, '手前の床は残る');
+});
+
+test('並んだ器具と器具の間（小便器の間 35cm）は壁ではない', () => {
+  const u = [[0, 0.5, 0.3, 0.85], [0, 1.2, 0.3, 1.55], [0, 1.9, 0.3, 2.25]], segs = [...walls, ...u.flatMap(b => box(...b))], id = new Set(u.flatMap((_, k) => [0, 1, 2, 3].map(j => walls.length + k * 4 + j)));
+  const inU = B => B.filter(q => q.a != null && id.has(q.a) && id.has(q.b)).length;
+  assert.equal(inU(wallBands(segs, u, { fixtures: u, small: 0 })), 0); assert.ok(inU(wallBands(segs, u, { small: 0 })) > 0, '器具の箱を渡さなければ、今まで通り');
+});

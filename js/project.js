@@ -58,7 +58,7 @@ import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
 import { createShapeIndex } from './fixshape.js';
 import { planPropagation, outlinePoints, outlineSized, outlineDistance, signatureOf, signatureDistance, PROP_DIST_MAX } from './fixpropagate.js';
 import { judgeRooms, ROOM_JUDGE } from './roomjudge.js';
-import { computeZones, splitFacesByLine, detectTableAreas, nameLate, moveZone, nameNear, zoneLabel, fixLabels, tidyZones } from './zones.js';
+import { computeZones, splitFacesByLine, detectTableAreas, nameLate, moveZone, nameNear, zoneLabel, fixLabels, tidyZones, partZones } from './zones.js';
 import { supplementFaces, polygonizeFaces } from './polygonize.js';
 import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
@@ -1710,13 +1710,13 @@ function shellOf(p, F, old = null) {
   if (!c || c.fx !== d.fixtures || c.fu !== d.furn || c.open !== d.open || c.shapes !== d.floorShapes || c.off !== off) {
     const box = b => [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])];
     const boxes = [...(d.furn || []).filter(x => x && x.b).map(x => box(x.b)).filter(b => Math.min(b[2] - b[0], b[3] - b[1]) >= 0.3), ...(d.fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => box(x.b))];
-    c = { fx: d.fixtures, fu: d.furn, open: d.open, shapes: d.floorShapes, off, bands: wallBands(segs, boxes, { doors: d.doors || [] }), cols: columnBoxes(segs, boxes), doors: Object.values(d.open || {}).flat().filter(r => r && r.a && r.b).map(r => [r.a[0], r.a[1], r.b[0], r.b[1]]), map: new Map() };
+    c = { fx: d.fixtures, fu: d.furn, open: d.open, shapes: d.floorShapes, off, bands: wallBands(segs, boxes, { doors: d.doors || [], fixtures: (d.fixtures || []).filter(x => x && x.b && x.t !== 'other').map(x => box(x.b)) }), cols: columnBoxes(segs, boxes), doors: Object.entries(d.open || {}).flatMap(([i, L]) => (L || []).filter(r => r && r.a && r.b).map(r => [r.a[0], r.a[1], r.b[0], r.b[1], +i])), map: new Map() };
     shellCache.set(plan, c); }
   const key = F.map(f => f.i).sort((a, b) => a - b).join(',');
   if (!c.map.has(key)) { const ringsOf = f => floorShapeOf(d, f)?.rings || [f.poly], auto = d.offAuto || {}, OFF = d.faceOff || {};
     /* 読み取りが「区画ではない」にした所（机の島・建物の外）は、ほかの部屋として扱わない。人が外した所（PS など）は床に入れない */
     const others = plan.faces.filter(f => !F.includes(f) && f.poly && !(OFF[f.i] && auto[f.i])).map(f => f.poly);
-    let r = null; try { r = roomShell({ rooms: F.map(ringsOf), others, segs, bands: c.bands, doors: c.doors, parts: facePartsOf(plan, F), cols: c.cols, cores: F.flatMap(f => f.cores || []) }); } catch (e) { console.warn('壁の内側の床を数えられませんでした', e); }
+    let r = null; try { r = roomShell({ rooms: F.map(ringsOf), others, segs, bands: c.bands, doors: c.doors, parts: facePartsOf(plan, F), cols: c.cols, cores: F.flatMap(f => f.cores || []), ids: new Set(F.map(f => f.i)) }); } catch (e) { console.warn('壁の内側の床を数えられませんでした', e); }
     c.map.set(key, r && r.rings.length ? r : null); }
   const r = c.map.get(key); if (!r) return null;
   if (old != null) old = Math.max(0, old - (r.lap || 0));   // 区画の中にもう1つ区画がある時は、前の数え方が二重なので、その分を引いて比べる
@@ -2922,7 +2922,9 @@ function stepRooms(ctx) {
           { const mk5 = (D.analysis && D.analysis.marks) || {}, RR = ringRooms({ faces: D.plan.faces, open: D.open || {}, segs: D.plan.segs || [], skip: f => !!(D.faceOff || {})[f.i] || !!(mk5[f.i] && (mk5[f.i].s === 'out' || mk5[f.i].type === 'frame')) });
             if (RR.done.length) { D.plan = { ...D.plan, faces: RR.faces }; D.open = RR.open; if ((D.zones || []).length) D.zones = ringZones(D.zones, RR.done, RR.faces, () => uid('z')); } }
           /* 最後に、名前・番号の札を形の中へ入れ、同じ区画が2つ以上の候補に入っている所を1つにする（js/zones.js） */
-          { const LF = fixLabels(D.plan.faces); if (LF !== D.plan.faces) D.plan = { ...D.plan, faces: LF }; if ((D.zones || []).length) D.zones = tidyZones(D.zones, D.plan.faces); }
+          { const LF = fixLabels(D.plan.faces); if (LF !== D.plan.faces) D.plan = { ...D.plan, faces: LF }; if ((D.zones || []).length) D.zones = tidyZones(D.zones, D.plan.faces);
+            /* 名前の違う部屋・壁の向こうの部屋が1つの候補に入っているのを分ける（担当表44番） */
+            if ((D.zones || []).length) D.zones = tidyZones(partZones({ zones: D.zones, faces: D.plan.faces, texts: tx, segs: D.plan.segs || [], open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || null, fixtures: SX }, () => uid('z')).zones, D.plan.faces); }
           res.plan = D.plan;
         } catch (e2) { console.warn('区画の仕上げに失敗', e2); } }
         /* 疎な小記号の候補化（js/sparsecand.js、Manus吸収・第1弾）：現況図のように
