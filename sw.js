@@ -1,6 +1,6 @@
 /* KAKU Service Worker — オフライン対応とキャッシュ管理
  * アプリを更新したら VERSION の数字を上げてください（古いキャッシュが自動で消えます）。 */
-const VERSION = "2026-12-30.5";
+const VERSION = "2026-12-30.8";
 const CACHE = "kaku-generation-" + VERSION;
 
 /* 最初に必ず保存するもの（これが揃えばオフラインで起動できる） */
@@ -16,6 +16,7 @@ const CORE = [
   "./js/viewkind.js",
   "./js/undo.js",
   "./js/makers.js",
+  "./js/mastercsv.js",
   "./js/reader2/frame.js",
   "./js/reader2/score.js",
   "./js/reader2/text.js", "./js/reader2/lines.js", "./js/reader2/marks.js", "./js/reader2/autolines.js",
@@ -64,7 +65,7 @@ const CORE = [
   "./js/openings.js",
   "./js/facerepair.js",
   "./js/facemerge.js",
-  "./js/openkeys.js", "./js/openmerge.js",
+  "./js/openkeys.js", "./js/autoline.js", "./js/ringroom.js", "./js/reread.js", "./js/openmerge.js",
   "./js/polysnap.js",
   "./js/outside.js",
   "./js/outband.js", "./js/openfix.js", "./js/glassdoor.js", "./js/gapfit.js",

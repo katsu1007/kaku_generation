@@ -118,6 +118,13 @@ test('比較：増えた・減った・変わった行と差額', () => {
   assert.deepEqual(r.rows.map(x => x.kind).sort(), ['added', 'changed', 'removed']);
 });
 
+test('比較：前の版は、その時の計算の決まり（ロス率・消費税など）で数える', () => {
+  const p = { rooms: [room], lines: [{ id: 'a', name: '床', unit: '㎡', kind: 'mat', price: 1000, basis: { measure: 'floor', rooms: 'all' } }] };
+  const old = { loss: 0 }, now = { loss: 20 }, r = compare(p, p, now, old);
+  assert.equal(r.before, totals(p, old).grand); assert.equal(r.after, totals(p, now).grand); assert.ok(r.diff > 0);
+  assert.equal(compare(p, p, now).diff, 0);   // 決まりを1つだけ渡した時は、両方それで
+});
+
 test('品目の検索：名前と太さを空白で区切って探せる', async () => {
   const { matchItem } = await import('../js/ui.js');
   const it = { name: 'HIVP管（耐衝撃性塩ビ管）', spec: '呼び径 20' };

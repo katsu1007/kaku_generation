@@ -100,7 +100,20 @@ export function ask(title, text, { ok = 'はい', cancel = 'やめる', danger =
       onClose: () => res(false)
     });
     m.el.querySelector('[data-no]').onclick = () => { m.close(); };
-    m.el.querySelector('[data-ok]').onclick = () => { res(true); m.el.remove(); };
+    m.el.querySelector('[data-ok]').onclick = () => { res(true); m.close(); };
+  });
+}
+/* 2つ以上から選んでもらう（選んだ番号を返す）。「やめる」・× ・外側で閉じた時は -1（何もしない）。
+ * ask の「やめる」の側に別の働きを付けると、× で閉じただけで動いてしまう（バックアップで新しい案件が古い中身に戻っていた。2026-12-30） */
+export function choose(title, text, labels, { danger = -1, html = '', read = null } = {}) {
+  return new Promise(res => {
+    const m = modal({
+      title, body: `<p style="margin:0;white-space:pre-wrap">${esc(text)}</p>${html}`,
+      foot: `<button class="btn" data-no>やめる</button>${labels.map((t, i) => `<button class="btn ${i === danger ? 'danger' : 'primary'}" data-pick="${i}">${esc(t)}</button>`).join('')}`,
+      onClose: () => res(read ? null : -1)
+    });
+    m.el.querySelector('[data-no]').onclick = () => { m.close(); };
+    m.el.querySelectorAll('[data-pick]').forEach(b => { b.onclick = () => { res(read ? read(+b.dataset.pick, m.el) : +b.dataset.pick); m.close(); }; });
   });
 }
 
@@ -114,24 +127,26 @@ export function download(blob, name) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 /* iPhone ではファイルを「共有」から保存できるようにする（できなければダウンロード） */
+/* 渡せたら true。共有メニューを途中でやめた時は false（「書き出しました」と出したり、バックアップした日を進めたりしない） */
 export async function share(blob, name) {
   /* iPhoneアプリの中：アプリの共有メニューに渡す（ブラウザのダウンロードはアプリでは動かないため） */
   const H = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.share;
   if (H) {
     const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
     H.postMessage({ name, b64 });
-    return;
+    return true;
   }
   try {
     const file = new File([blob], name, { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad/.test(navigator.userAgent)) {
       await navigator.share({ files: [file], title: name });
-      return;
+      return true;
     }
   } catch (e) {
-    if (e && e.name === 'AbortError') return;
+    if (e && e.name === 'AbortError') return false;
   }
   download(blob, name);
+  return true;
 }
 
 /* 品目の検索：空白で区切った言葉が全部入っている物（例「HIVP 20」）。全角・半角の違いは無視 */

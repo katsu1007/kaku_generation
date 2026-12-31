@@ -239,18 +239,22 @@ export async function exportAll(opt = {}) {
   return { app: 'KAKU', dataVersion: DATA_VERSION, exportedAt: new Date().toISOString(), projects, kv };
 }
 
-export async function importAll(obj, mode = 'merge') {
+/* 前のKAKUのバックアップの中の案件（今の形に直した物）。前のKAKUの物でなければ null */
+export function oldProjects(obj) {
   /* 前のKAKUの「まるごとバックアップ」（kind:'backup'、data に localStorage の中身） */
   if (obj && obj.app === 'KAKU' && obj.kind === 'backup' && obj.data) {
     let arr;
     try { arr = JSON.parse(obj.data[OLD_KEY] || obj.data['kaku-estimate-v1'] || '[]'); }   // この試し場の前のKAKU（kaku-generation-v1）と、KAKU 本体（kaku-estimate-v1）のどちらも
     catch (e) { throw new Error('前のKAKUのバックアップの中身を読めませんでした。'); }
-    return importOldArray(arr);
+    return convertOld(arr);
   }
-  if (!obj || obj.app !== 'KAKU' || !Array.isArray(obj.projects)) {
-    if (Array.isArray(obj)) return importOldArray(obj);
-    throw new Error('KAKUのバックアップファイルではありません。');
-  }
+  return Array.isArray(obj) ? convertOld(obj) : null;
+}
+/* skip：入れない案件の id（前のKAKUの物だけ。もう取り込んで、こちらで直してある案件を残す時） */
+export async function importAll(obj, mode = 'merge', skip = null) {
+  const old = oldProjects(obj);
+  if (old) { const L = old.filter(p => !(skip && skip.has(p.id))); for (const p of L) await putProject(p); return L.length; }
+  if (!obj || obj.app !== 'KAKU' || !Array.isArray(obj.projects)) throw new Error('KAKUのバックアップファイルではありません。');
   /* 先に全部の案件の形を確かめる。おかしい物があれば、何も書かずに止める */
   const bad = obj.projects.findIndex(p => !p || typeof p !== 'object' || typeof p.id !== 'string' || !p.id || (p.rooms != null && !Array.isArray(p.rooms)) || (p.lines != null && !Array.isArray(p.lines)));
   if (bad >= 0) throw new Error(`バックアップの ${bad + 1} 件目の案件が壊れているので、読み込みをやめました（今の案件はそのままです）。`);
@@ -261,12 +265,6 @@ export async function importAll(obj, mode = 'merge') {
   for (const [k, v] of Object.entries(obj.kv || {})) if (k !== 'migratedOld' && !DEVICE_ONLY.includes(k)) await setKV(k, v);
   return n;
 }
-async function importOldArray(arr) {
-  const list = convertOld(arr);
-  for (const p of list) await putProject(p);
-  return list.length;
-}
-
 /* iPhoneアプリ：IndexedDB が空なのにアプリのファイルに前回の中身がある時（アプリの更新でブラウザ側の保存が消えた時など）は戻す */
 export async function restoreFromApp() {
   if (!NATIVE || mem) return 0;

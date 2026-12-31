@@ -7,3 +7,9 @@ export function liveOpen(faces, open) {
   for (const k of Object.keys(open || {})) if (S.has(k)) out[k] = open[k];
   return out;
 }
+
+/* 前のKAKUの開口探し（KX_openScan）を、必ず調べ直させる（2026-12-30）。裏の読み取りの画面の中で動かす文。
+ * KX_openScan は、線・区画・ドアの数と、最初と最後の線が同じなら、前に調べた結果をそのまま返す。
+ * 同じ図面を別の読み方で読むと線は同じなので、区画の数までたまたま同じだと、前の区画の扉・開口が、同じ番号の別の部屋に付いてしまう
+ * （客席の入口が、5m 離れた洗面所に付いて壁から引かれていた）。先に空の図面を1回調べさせて、覚えた結果を捨ててから調べる。 */
+export const FRESH_SCAN = `window.__kxScan=P=>{if(typeof KX_openScan!=='function')return{};const keep=KAKU_plan;try{KAKU_plan={segs:[[0,0,0,0]],faces:[]};KX_openScan();KAKU_plan=P;return KX_openScan()||{}}finally{KAKU_plan=keep}}`;

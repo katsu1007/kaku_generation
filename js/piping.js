@@ -6,6 +6,7 @@
  *   配管の手間 ＝ 長さ
  *   配管そのものはロス5%込み */
 import { uid } from './store.js';
+import { keepEdits } from './autoline.js';
 
 export const SYS = { w: '給水', h: '給湯', d: '排水', v: '通気', r: '雨水' };
 export const MANY = [['0.6', '少ない（まっすぐ）'], ['1', 'ふつう'], ['1.5', '多い（曲がりが多い）']];
@@ -26,8 +27,8 @@ export const PIPE_LOSS = 5;
 /* その管で選べる系統（管の use：'w' 'wh' 'dvr' など） */
 export const sysOptions = pipe => [...(pipe && pipe.use || 'w')].filter(k => SYS[k]);
 
-/* 子の行を作る。items は単価マスター、keepPrice は前に付けた子の行の単価（品目ごと）を引き継ぐため */
-export function buildChildren(pipeLine, items, keepPrice = {}) {
+/* 子の行を作る。items は単価マスター */
+export function buildChildren(pipeLine, items) {
   const P = pipeLine.pipe, set = pipeLine.pipeSet || {};
   if (!P) return [];
   const sys = set.sys || sysOptions(P)[0];
@@ -39,7 +40,7 @@ export function buildChildren(pipeLine, items, keepPrice = {}) {
     if (!it) return;
     out.push({
       id: uid('l'), itemId: it.id, name: it.name, spec: it.spec || '', unit: it.unit, kind: it.kind, cat: it.cat,
-      price: keepPrice[it.id] != null ? keepPrice[it.id] : (it.price || ''), cost: '', loss: '', sheet: 0, qty: '',
+      price: it.price || '', cost: '', loss: '', sheet: 0, qty: '',
       basis: { measure: 'link', line: pipeLine.id, rate: Math.round(rate * 1000) / 1000, ceil }, parent: pipeLine.id, sys, why
     });
   };
@@ -53,14 +54,12 @@ export function buildChildren(pipeLine, items, keepPrice = {}) {
   return out;
 }
 
-/* 配管の行の子の行を付け直す（系統・継手の多さ・保温を変えた時）。単価を変えていた子の行は単価を引き継ぐ */
+/* 配管の行の子の行を付け直す（系統・継手の多さ・保温を変えた時）。子の行を直していた所（単価・名前など）は引き継ぐ */
 export function rebuild(project, pipeLine, items) {
   const old = project.lines.filter(l => l.parent === pipeLine.id);
-  const keep = {};
-  old.forEach(l => { if (l.itemId) keep[l.itemId] = l.price; });
   project.lines = project.lines.filter(l => l.parent !== pipeLine.id);
   const at = project.lines.indexOf(pipeLine) + 1;
-  const kids = buildChildren(pipeLine, items, keep);
+  const kids = buildChildren(pipeLine, items).map(k => keepEdits(old.find(o => o.itemId === k.itemId), k));
   project.lines.splice(at, 0, ...kids);
   return kids.length;
 }

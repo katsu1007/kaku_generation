@@ -41,7 +41,8 @@ function sheetXml(rows, widths) {
   const cols = widths ? '<cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
   const body = rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => {
     const ref = colName(ci) + (ri + 1);
-    if (v && typeof v === 'object' && 'f' in v) return `<c r="${ref}" s="${v.s || 0}"><f>${xe(v.f)}</f></c>`;
+    /* 式には答え（v）も書く。開かずに見るだけの画面（iPhone の「ファイル」・メールなど）は式を計算しないので、答えが無いと金額が空になる */
+    if (v && typeof v === 'object' && 'f' in v) return `<c r="${ref}" s="${v.s || 0}"><f>${xe(v.f)}</f>${Number.isFinite(v.v) ? `<v>${v.v}</v>` : ''}</c>`;
     const style = v && typeof v === 'object' ? v.s || 0 : 0;
     const val = v && typeof v === 'object' ? v.v : v;
     if (typeof val === 'number' && Number.isFinite(val)) return `<c r="${ref}" s="${style}"><v>${val}</v></c>`;
@@ -76,12 +77,12 @@ export function projectXlsx(p, opt) {
   const first = rows.length + 1;
   (p.lines || []).forEach((l, i) => {
     const r = rows.length + 1;
-    rows.push([l.name || '', specOf(l), { v: t.lines[i].qty, s: 3 }, l.unit || '', { v: Number(l.price) || 0, s: 2 }, { f: `ROUND(C${r}*E${r},0)`, s: 2 }, KINDS[l.kind] || '']);
+    rows.push([l.name || '', specOf(l), { v: t.lines[i].qty, s: 3 }, l.unit || '', { v: Number(l.price) || 0, s: 2 }, { f: `ROUND(C${r}*E${r},0)`, v: t.lines[i].amount, s: 2 }, KINDS[l.kind] || '']);
   });
   const last = rows.length;
   rows.push([]);
   const sr = rows.length + 1;
-  rows.push([B('小計'), '', '', '', '', { f: `SUM(F${first}:F${last})`, s: 2 }]);
+  rows.push([B('小計'), '', '', '', '', { f: `SUM(F${first}:F${last})`, v: t.subtotal, s: 2 }]);
   rows.push(['諸経費', `${Number(p.overheadPct) || 0}%`, '', '', '', { v: t.overhead, s: 2 }]);
   rows.push(['利益', `${Number(p.profitPct) || 0}%`, '', '', '', { v: t.profit, s: 2 }]);
   if (t.discount) rows.push(['値引き', '', '', '', '', { v: -t.discount, s: 2 }]);

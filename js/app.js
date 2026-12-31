@@ -184,9 +184,10 @@ export function setTop(title, right = '') {
   $('#top').innerHTML = `<b class="word">KAKU</b><h1>${esc(title)}</h1><span id="savestate" class="savestate"><i></i>保存しました</span>${right}
     <button class="iconbtn" id="themeBtn" aria-label="明るさの切り替え" title="暗い表示／明るい表示">${icon(state.settings.theme === 'light' ? 'moon' : 'sun')}</button>`;
   paintSave();
-  $('#themeBtn').onclick = () => {
+  /* 印だけ替える。帯を作り直すと、案件の「元に戻す」「やり直す」「複製」が押せなくなる */
+  $('#themeBtn').onclick = e => {
     state.settings.theme = state.settings.theme === 'light' ? 'dark' : 'light';
-    applyTheme(); saveSettings(); setTop(title, right);
+    applyTheme(); saveSettings(); e.currentTarget.innerHTML = icon(state.settings.theme === 'light' ? 'moon' : 'sun');
   };
 }
 

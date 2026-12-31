@@ -108,7 +108,7 @@ export function wasteKind(id) {
 }
 export const WASTE_ORDER = ['w-waste', 'w-gara', 'w-wGaraMix', 'w-wGyp', 'w-wWood'];
 /* 廃材のもとになる行：床・壁・天井の解体（㎡）。カッター・はつりは自分でガラの行を作るので入れない */
-export const isDemoArea = l => !!l && /^demo[FWC]$/.test(l.cat || '') && (l.unit || '').replace('m2', '㎡') === '㎡' && !(l.fromDemo && /^h\|/.test(l.fromDemo)) && !(l.basis && l.basis.measure === 'waste');
+export const isDemoArea = l => !!l && /^demo[FWC]$/.test(l.cat || '') && (l.unit || '').replace('m2', '㎡') === '㎡' && !/^h\|/.test(l.fromDemo || l.oldKey || '') && !(l.basis && l.basis.measure === 'waste');
 export const wasteThick = (l, opt = DEFAULTS) => { const m = String(l.name || '').match(/厚(\d+)/); return m ? +m[1] / 1000 : Math.max(0, num({ ...DEFAULTS, ...opt }.waste, 0.05)); };
 /* 廃材の行の内訳 [{ id, name, area, t, v }] と合計（m³、0.01 単位） */
 export function wasteRows(line, rooms, opt, lines) {
@@ -211,7 +211,7 @@ export function lineBasis(line, rooms, opt = DEFAULTS, lines) {
 export function lineSource(line, rooms, lines, seen = new Set()) {
   const one = s => ({ src: s, nDraw: s === 'drawing' ? 1 : 0, nMan: s === 'manual' ? 1 : 0 });
   if (!line) return one('manual');
-  if (line.fromFix || line.fromDemo) return one('drawing');
+  if (line.fromFix || line.fromDemo || line.oldPlan) return one('drawing');
   const b = line.basis;
   if (seen.has(line)) return one('manual');
   seen.add(line);
@@ -380,10 +380,10 @@ export function check(project, opt = DEFAULTS) {
 }
 
 /* 見積もりの比較（前に出した見積もり vs 今）。行は名前＋規格で突き合わせる */
-export function compare(before, after, opt = DEFAULTS) {
+export function compare(before, after, opt = DEFAULTS, optBefore = opt) {
   const key = l => `${l.name || ''}｜${l.spec || ''}`;
-  const rowsOf = p => {
-    const t = totals(p, opt), m = new Map();
+  const rowsOf = (p, o) => {
+    const t = totals(p, o), m = new Map();
     void lineQty;
     (p.lines || []).forEach((l, i) => {
       const k = key(l), r = m.get(k) || { name: l.name, spec: l.spec, unit: l.unit, qty: 0, amount: 0 };
@@ -391,7 +391,7 @@ export function compare(before, after, opt = DEFAULTS) {
     });
     return { t, m };
   };
-  const A = rowsOf(before), B = rowsOf(after);
+  const A = rowsOf(before, optBefore), B = rowsOf(after, opt);
   const rows = [];
   new Set([...A.m.keys(), ...B.m.keys()]).forEach(k => {
     const a = A.m.get(k), b = B.m.get(k);

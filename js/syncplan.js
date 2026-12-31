@@ -21,6 +21,12 @@ export function syncPlan(local, remote, base) {
   return out;
 }
 
+/* バックアップを「足す」時：今の方が新しい案件（そのまま入れると、後で直した所が消える）の id */
+export function newerHere(backup, local) {
+  const L = new Map((local || []).map(p => [p.id, p]));
+  return (backup || []).filter(p => p && L.has(p.id) && (L.get(p.id).updatedAt || 0) > (p.updatedAt || 0)).map(p => p.id);
+}
+
 /* ファイルの名前：最初に書いた時の名前をずっと使う（案件名を変えても同じファイルに書く） */
 export const safeName = s => String(s || '案件').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 40) || '案件';
 export const projectFile = p => `${safeName(p.name)}_${p.id}.kaku.json`;
