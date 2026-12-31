@@ -158,3 +158,11 @@ test('入れ子の四角の浴槽がある浴室：そばの人の絵の「浴�
   const two = roomTypes([{ t: 'bath', b: tub, how: 'tub' }, { t: 'bath', b: [2, 0, 3.7, 1] }], { faces: [], zones: [], texts: [], segs: [...segs, ...box4(2, 0, 3.7, 1), ...box4(2.06, 0.06, 3.64, 0.94)] });
   assert.equal(two[1], null, '隣の浴槽も入れ子の四角なら残す');
 });
+
+test('図面のほかの洗面台には全部鉢が描いてあるのに、1つだけ中が空の長い箱は、洗面台ではない（担当表44番）', () => {
+  const faces = [0, 1, 2, 3].map(k => ({ i: k + 1, name: '', area: 24, poly: sq(k * 10, 0, k * 10 + 6, 4) })), drawn = [0, 1, 2].map(k => [k * 10 + 1, 0, k * 10 + 2, 0.5]), long = [31, 0, 34, 0.6], short = [31, 0, 32, 0.5];
+  const base = drawn.flatMap(b => [...rect(...b), ...circle(b[0] + 0.5, 0.2, 0.02), ...circle(b[0] + 0.5, 0.4, 0.02)]);
+  const go = (b, name = '', n = 3) => roomTypes([...drawn.slice(0, n), b].map(q => ({ t: 'counter', b: q })), { faces, zones: faces.map(f => ({ faces: [f.i], name: f.i === 4 ? name : '' })), segs: [...base, ...rect(...b)], scale: 1 }).pop();
+  assert.equal(go(long).rule, 'sheet-bare'); assert.equal(go(long).confirm, true);
+  assert.equal(go(short), null, '普通の長さの台は残す'); assert.equal(go(long, '洗面所'), null, '名前のある水まわり'); assert.equal(go(long, '', 2), null, '比べる台が2つだけ');
+});

@@ -562,6 +562,56 @@ export function labelPt(P, near) {
   return null;
 }
 
+/* 名前の違う部屋・壁の向こうの部屋が、1つの候補に入っているのを分ける（担当表44番・2026-12-31）。
+ * 候補を作った後に、切れ端をまとめたり名前を付けたりして区画が変わるので、最後にもう一度見る（「ランドリー」が「WC」の候補に入ったままだった）。
+ * 分けるのは、線の無い所（40cm 以上。扉は閉まっている物として見る）でつながっていない区画だけ：
+ *   1. 候補と違う名前の区画（0.8㎡ 以上）。同じ名前でも、それぞれに名前の書いてある 3㎡ 以上の部屋（2つある「BEDROOM」。廊下・便所・階段は別）
+ *   2. 名前の無い 3㎡ 以上の区画（廊下の候補に入っていた、寮の浴室や 35㎡ の部屋）。便所の候補（ブースと手洗いの所）・階段の候補・器具が半分以上を占める区画（浴槽の所）は分けない。
+ *      廊下の候補では、器具の無い幅 2.5m 以下の区画も、廊下の続きと見て分けない
+ * 人が直した候補（fixed）は変えない。戻り：{ zones, parted: [分けた区画の番号] } */
+const HALL_RE = /廊下|通路|ホール|HALL|CORRIDOR|ロビー|前室/i, WC_RE = /便所|トイレ|化粧室|手洗|WC|TOILET|RESTROOM|LAVATORY/i, STAIR_RE = /階段|STAIR|EV|エレベ/i;
+export function partZones({ zones = [], faces = [], texts = [], segs = [], open = {}, off = {}, marks = null, fixtures = [] } = {}, id = null) {
+  const out = i => { const m = marks && (marks[i] || marks[String(i)]); return !!(off && off[i]) || !!(m && m.s === 'out'); }, byI = new Map((faces || []).filter(f => f && f.poly && f.poly.length >= 3).map(f => [f.i, f]));
+  const T = joinTexts(texts || []).texts.filter(t => isRoomName(t.t) && !isLabelName(t.t) && !SKIP_NAMES.has(t.t) && !SHAFT_RE.test(nkey(t.t))), all = [...byI.values()], loose = T.filter(t => !all.some(f => inPoly(t.x, t.y, f.poly)));
+  /* 家具の上に書いた名前（ベッドの上の「BEDROOM」）：区画の穴の中にある字。16方向に 2.5m まで見て、最初に当たる区画がほとんど同じ物 */
+  const over = new Map(); for (const t of loose) { const hit = new Map(); for (let k = 0; k < 16; k++) { const c = Math.cos(k * Math.PI / 8), s = Math.sin(k * Math.PI / 8); for (let r = 0.1; r <= 2.5; r += 0.1) { const f = all.find(f => inPoly(t.x + c * r, t.y + s * r, f.poly)); if (f) { hit.set(f.i, (hit.get(f.i) || 0) + 1); break; } } }
+    const top = [...hit.entries()].sort((a, b) => b[1] - a[1])[0]; if (top && top[1] >= 14 && !over.has(top[0])) over.set(top[0], t.t); }
+  const nameOf = f => (f.name ? String(f.name).split('・').filter(n => isRoomName(n) && !isLabelName(n)) : over.has(f.i) ? [over.get(f.i)] : []), same = (a, b) => { a = nkey(a); b = nkey(b); return !!a && !!b && (a.includes(b) || b.includes(a)); };
+  const narrow = f => { let w = Infinity; f.poly.forEach((a, i) => { const b = f.poly[(i + 1) % f.poly.length], n = Math.hypot(b[0] - a[0], b[1] - a[1]); if (n < 0.3) return; const c = (b[0] - a[0]) / n, s = (b[1] - a[1]) / n, V = f.poly.map(p => p[1] * c - p[0] * s); w = Math.min(w, Math.max(...V) - Math.min(...V)); }); return w <= 2.5; };
+  const inside = f => (fixtures || []).filter(x => x && x.b && x.t !== 'other' && inPoly((x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2, f.poly)), size = x => Math.abs((x.b[2] - x.b[0]) * (x.b[3] - x.b[1]));
+  const parted = [], Z = [], late = [];
+  const doorsOf = f => (open[f.i] || []).filter(r => r && r.ty === 'd' && r.a && r.b).map(r => [r.a[0], r.a[1], r.b[0], r.b[1]]);
+  for (const z of zones || []) {
+    const L = (z.faces || []).filter(i => byI.has(i) && !out(i)).map(i => byI.get(i)); Z.push(z); if (z.fixed || L.length < 2) continue;
+    /* 線の無い所でつながっている区画どうしを1組にする */
+    const box = f => { const xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]); return [Math.min(...xs) - 0.35, Math.min(...ys) - 0.35, Math.max(...xs) + 0.35, Math.max(...ys) + 0.35]; }, B = L.map(box), g = L.map((_, k) => k), root = k => (g[k] === k ? k : (g[k] = root(g[k])));
+    L.forEach((f, i) => L.forEach((h, j) => { if (i === j || root(i) === root(j) || B[i][2] < B[j][0] || B[j][2] < B[i][0] || B[i][3] < B[j][1] || B[j][3] < B[i][1]) return; if (joined(f, [h], segs, doorsOf(f))) g[root(i)] = root(j); }));
+    const by = new Map(); L.forEach((f, k) => { const r = root(k); if (!by.has(r)) by.set(r, []); by.get(r).push(f); }); if (by.size < 2) continue;
+    const zn = zoneLabel(z), zk = nkey(zn), G = [...by.values()].map(F => ({ F, area: F.reduce((t, f) => t + f.area, 0), names: [...new Set(F.flatMap(nameOf))] }));
+    const kin = G.filter(c => zn && c.names.some(n => same(n, zn))), main = (kin.length ? kin : G).reduce((p, q) => (q.area > p.area ? q : p)), fixedKind = HALL_RE.test(zn) || WC_RE.test(zk) || STAIR_RE.test(zk);
+    const go = G.filter(c => { if (c === main) return false;
+      if (kin.includes(c)) return c.area >= 3 && !fixedKind;
+      if (zn && c.names.length) return c.area >= 0.8;
+      if (c.names.length || c.F.some(f => f.name) || c.area < 3 || WC_RE.test(zk) || STAIR_RE.test(zk)) return false;
+      const X = c.F.flatMap(inside); return !(X.some(x => size(x) >= 0.5 * c.area) || HALL_RE.test(zn) && !X.length && c.F.every(narrow)); });
+    if (!go.length) continue;
+    const S = new Set(go.flatMap(c => c.F.map(f => f.i))), sum = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10, keep = z.faces.filter(i => !S.has(i)); Z[Z.length - 1] = { ...z, faces: keep, area: sum(keep) };
+    for (const c of go) { const I = c.F.map(f => f.i), f = c.F.reduce((p, q) => (q.area > p.area ? q : p)); parted.push(...I); const o = { ...(id ? { id: id(), fixed: false } : {}), name: c.names.slice(0, 2).join('・'), faces: I, area: sum(I), x: f.cx, y: f.cy }; (o.name ? Z : late).push(o); }
+  }
+  return { zones: parted.length ? [...Z, ...late] : zones, parted };
+}
+/* 区画 f のふちが、L の区画と、線の無い所（40cm 以上）でつながっているか。doors：扉の線（閉まっている物として見る） */
+function joined(f, L, segs, doors = []) {
+  const xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]), B = [Math.min(...xs) - 0.5, Math.min(...ys) - 0.5, Math.max(...xs) + 0.5, Math.max(...ys) + 0.5], S = [...(segs || []), ...doors].filter(s => Math.max(s[0], s[2]) >= B[0] && Math.min(s[0], s[2]) <= B[2] && Math.max(s[1], s[3]) >= B[1] && Math.min(s[1], s[3]) <= B[3]);
+  const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), cross = (a, b, s) => { const c = [s[0], s[1]], d = [s[2], s[3]]; return o(a, b, c) * o(a, b, d) <= 0 && o(c, d, a) * o(c, d, b) <= 0; };
+  for (let i = 0; i < f.poly.length; i++) {
+    const a = f.poly[i], b = f.poly[(i + 1) % f.poly.length], n = Math.hypot(b[0] - a[0], b[1] - a[1]); if (n < 0.4) continue; const nx = -(b[1] - a[1]) / n, ny = (b[0] - a[0]) / n; let run = 0;
+    for (let q = 0.05; q < n; q += 0.1) { const p = [a[0] + (b[0] - a[0]) * q / n, a[1] + (b[1] - a[1]) * q / n];
+      const free = [1, -1].some(k => { const u = [p[0] + nx * 0.3 * k, p[1] + ny * 0.3 * k], v = [p[0] - nx * 0.08 * k, p[1] - ny * 0.08 * k]; return !inPoly(u[0], u[1], f.poly) && L.some(g => inPoly(u[0], u[1], g.poly)) && !S.some(s => cross(v, u, s)); });
+      run = free ? run + 0.1 : 0; if (run >= 0.4) return true; } }
+  return false;
+}
+
 /* 1つの区画が2つ以上の候補に入っている時に、1つの候補にする（バグ探し・2026-12-30）。
  * 切れ端をまとめて1つの区画にすると、切れ端を持っていた候補が全部、そのまとめた区画を持つ。同じ部屋が名前違い・名前なしで何回も一覧に出て、
  * 2つ目を部屋にすると、1つ目で作った部屋が消えていた（事務所A の 128.62㎡ が「営業課」「施工管理課」「事務」の3つに出ていた）。

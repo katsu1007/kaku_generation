@@ -53,9 +53,12 @@ const corners = q => [atBand(q, q.t0, q.o0), atBand(q, q.t1, q.o0), atBand(q, q.
 const dSeg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let u = l ? ((x - a[0]) * dx + (y - a[1]) * dy) / l : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy); };
 
 /* 壁の帯。boxes＝家具・器具の箱 [x0,y0,x1,y1]。doors＝扉の円弧 [{ c:吊元, r:幅 }]。戻り：帯の一覧（a・b＝線の番号。無い物は扉・窓の所のつなぎ） */
-export function wallBands(segs, boxes = [], { small = 2, gap = 2.8, doors = [] } = {}) {
+export function wallBands(segs, boxes = [], { small = 2, gap = 2.8, doors = [], fixtures = [] } = {}) {
   const BG = new Map(); boxes.forEach(b => { for (let x = Math.floor(b[0]); x <= Math.floor(b[2]); x++) for (let y = Math.floor(b[1]); y <= Math.floor(b[3]); y++) push(BG, gk(x, y), b); });
   const furn = p => { const s = segs[p.a], t = segs[p.b]; return (BG.get(gk(Math.floor((s[0] + s[2]) / 2), Math.floor((s[1] + s[3]) / 2))) || []).some(b => inBox(s, b) && inBox(t, b)); };
+  /* 並んだ2つの器具の、向かい合うふちとふちの間（小便器と小便器の間 35cm）は壁ではない。壁の線は器具の箱より長いので、箱の中に収まらない（担当表44番・2026-12-31） */
+  const FX = new Map(); fixtures.forEach((b, n) => { for (let x = Math.floor(b[0] - 0.05); x <= Math.floor(b[2] + 0.05); x++) for (let y = Math.floor(b[1] - 0.05); y <= Math.floor(b[3] + 0.05); y++) push(FX, gk(x, y), n); });
+  const fxOf = s => (FX.get(gk(Math.floor((s[0] + s[2]) / 2), Math.floor((s[1] + s[3]) / 2))) || []).filter(n => inBox(s, fixtures[n], 0.01)), twoFx = p => { const a = fxOf(segs[p.a]); if (!a.length) return false; const b = fxOf(segs[p.b]); return b.length > 0 && a.some(n => b.some(m => m !== n)); };
   const all = pairs(segs, 0.012, 0.4), nb = new Map(); all.forEach(p => { push(nb, p.a, p.b); push(nb, p.b, p.a); });
   /* 2本の間に別の平行な線がある（ソファの背と壁の外側の線など）＝壁の両面ではない */
   const between = p => { const s = segs[p.a], cov = [];
@@ -73,7 +76,7 @@ export function wallBands(segs, boxes = [], { small = 2, gap = 2.8, doors = [] }
     for (const u of [...U].reverse()) if (u < u0) { if (u0 - u > 20 || bar(u, u0)) break; u0 = u; } for (const u of U) if (u > u1) { if (u - u1 > 20 || bar(u, u1)) break; u1 = u; } if (u1 - u0 < 40) return false;
     const In = O.filter(v => v[0] * 100 >= u0 - 0.6 && v[0] * 100 <= u1 + 0.6); if (new Set(In.map(v => Math.round(v[0] * 100))).size < 5) return false;
     const lo = Math.min(...In.map(v => v[1])), hi = Math.max(...In.map(v => v[2])); return new Set(In.flatMap(v => [v[1], v[2]]).filter(t => t > lo + 0.03 && t < hi - 0.03).map(t => Math.round(t * 50))).size >= 4; };
-  const cand = all.filter(p => Math.abs(p.d) >= 0.06 && !furn(p) && (!between(p) || cored(p)) && !(doors.length && leaf(p)) && !grain(p)).map(band).sort((a, b) => (b.t1 - b.t0) / (0.15 + b.o1 - b.o0) - (a.t1 - a.t0) / (0.15 + a.o1 - a.o0));
+  const cand = all.filter(p => Math.abs(p.d) >= 0.06 && !furn(p) && !twoFx(p) && (!between(p) || cored(p)) && !(doors.length && leaf(p)) && !grain(p)).map(band).sort((a, b) => (b.t1 - b.t0) / (0.15 + b.o1 - b.o0) - (a.t1 - a.t0) / (0.15 + a.o1 - a.o0));
   /* 1本の線は、片側だけが壁の中 */
   const side = new Map(), Q = [];
   for (const q of cand) { const E = [[q.a, Math.sign(q.ob - q.oa)], [q.b, Math.sign(q.oa - q.ob)]]; if (E.some(([k, s]) => (side.get(k) || []).some(r => r.s !== s && Math.min(r.t1, q.t1) - Math.max(r.t0, q.t0) > 0.05))) continue; Q.push(q); E.forEach(([k, s]) => push(side, k, { s, t0: q.t0, t1: q.t1 })); }
@@ -159,10 +162,10 @@ export function columnBoxes(segs, boxes = []) {
 }
 
 /* 部屋の床を壁の内側まで広げる。
- *   rooms：部屋の区画の形 [[輪, …], …]（輪が2つ以上なら、中の輪は穴）　others：ほかの区画の形 [輪, …]　bands：wallBands の結果　doors：開口の線 [[x0,y0,x1,y1], …]
+ *   rooms：部屋の区画の形 [[輪, …], …]（輪が2つ以上なら、中の輪は穴）　others：ほかの区画の形 [輪, …]　bands：wallBands の結果　doors：開口の線 [[x0,y0,x1,y1, 区画の番号], …]　ids：部屋の区画の番号
  *   parts：部品が部屋に入れたかけらの場所と広さ [[x, y, ㎡], …]　cols：柱の形（columnBoxes の結果）　cores：部屋の真ん中の、別の部屋のかたまりの形（js/ringroom.js）
  * 戻り：{ area（床の広さ ㎡）, added（区画の形から増えた ㎡）, lap（区画どうしが重なっていて引いた ㎡）, perim（まわり m。かたまりのまわりも）, rings（外まわりの形）, holes（かたまりの所の穴の形）, cs・runs（増えた所を絵に出す用。横に並んだマスの帯 [[x0, x1, y], …] と、マスの大きさ） } */
-export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [], parts = [], cols = [], cores = [], cs = 0.025, maxCells = 3e6 } = {}) {
+export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [], parts = [], cols = [], cores = [], ids = new Set(), cs = 0.025, maxCells = 3e6 } = {}) {
   const O = { line: 0.05, maxA: 6, midA: 1.2, thin: 0.25, minS: 0.15, minL: 0.4, maxX: 0.3, close: 0.075, slot: 0.075, spur: 0.125, inn: 0.4 };
   const R = (rooms || []).map(r => r.filter(P => P && P.length >= 3)).filter(r => r.length); if (!R.length) return null;
   const b0 = bbOf(R.flat(2)), m = 1.6, x0 = b0[0] - m, y0 = b0[1] - m; let W, H;
@@ -197,6 +200,14 @@ export function roomShell({ rooms, others = [], segs = [], bands = [], doors = [
       const out = o + sd * (q.o1 - q.o0), inn = o - sd * 0.15, at = (t, v) => { const p = atBand(q, t, v), i = id(p[0], p[1]); return i < 0 ? 0 : g[i]; }; if (at(tm, inn) !== 1) continue; let far = false; for (let u = 0.1; u <= 1.5 && !far; u += 0.05) for (const t of [tm, q.t0 + 0.05, q.t1 - 0.05]) { const v = at(t, out + sd * u); if (v === 1 || v === 2) far = true; } if (far) continue;
       cut.push(q); break; } });
   let cutN = 0; cut.forEach(q => { overBand(q, i => { if (g[i] === 1) { g[i] = 3; cutN++; } }); near.push(q); if (q.a != null) { wall.add(q.a); wall.add(q.b); } });
+  /* 開口（扉・扉の無い開口）の、壁の両面の線にはさまれた四角は、壁の厚みの中（玄関と廊下の間の 10cm など）。両側ともこの部屋の区画の開口（ブースの扉）は、そのまま。（担当表44番・2026-12-31） */
+  { const L = doors.filter(s => s.length > 4 && hitBB(segBB(s), win)).map(s => { const n = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1; return { s, n, ux: (s[2] - s[0]) / n, uy: (s[3] - s[1]) / n }; });
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const p = L[i], q = L[j]; if (p.s[4] === q.s[4] || p.n < 0.4 || q.n < 0.4 || (ids.has(p.s[4]) && ids.has(q.s[4])) || Math.abs(p.ux * q.uy - p.uy * q.ux) > 0.05) continue;
+      const f = (x, y) => [(x - p.s[0]) * p.ux + (y - p.s[1]) * p.uy, -(x - p.s[0]) * p.uy + (y - p.s[1]) * p.ux], a = f(q.s[0], q.s[1]), b = f(q.s[2], q.s[3]), d = (a[1] + b[1]) / 2, lo = Math.max(0, Math.min(a[0], b[0])), hi = Math.min(p.n, Math.max(a[0], b[0])); if (Math.abs(d) < 0.05 || Math.abs(d) > 0.4 || hi - lo < 0.7 * Math.min(p.n, q.n)) continue;
+      /* 両端の壁の切り口の線（開口に直角。6cm まで）がある奥行の分だけ。切り口の線が無い所・壁の厚みより 30cm 以上長く続く所（廊下が見えない線で2つに切れた所）は使わない */
+      const jamb = t => { let u = Infinity, v = -Infinity, far = false; for (const z of segs) { const k = f(z[0], z[1]), m = f(z[2], z[3]); if (Math.abs(k[0] - t) > 0.06 || Math.abs(m[0] - t) > 0.06) continue; const x = Math.max(Math.min(0, d), Math.min(k[1], m[1])), y = Math.min(Math.max(0, d), Math.max(k[1], m[1])); if (y - x < 0.03) continue; u = Math.min(u, x); v = Math.max(v, y); if (Math.abs(k[1] - m[1]) >= Math.abs(d) + 0.3) far = true; } return v > u ? { u, v, far } : null; };
+      const J = jamb(lo), K = jamb(hi); if (!J || !K || (J.far && K.far)) continue; const o0 = Math.max(J.u, K.u), o1 = Math.min(J.v, K.v); if (o1 - o0 < 0.03) continue;
+      const at = (t, o) => [p.s[0] + p.ux * t - p.uy * o, p.s[1] + p.uy * t + p.ux * o], nu = Math.ceil((hi - lo) / (cs * 0.5)), nv = Math.ceil((o1 - o0) / (cs * 0.5)); for (let a = 0; a <= nu; a++) for (let b = 0; b <= nv; b++) { const c = at(lo + (hi - lo) * a / nu, o0 + (o1 - o0) * b / nv), i = id(c[0], c[1]); if (i >= 0 && !g[i]) g[i] = 3; } } }
   near.forEach(q => overBand(q, i => { if (!g[i]) g[i] = 3; })); cols.forEach(P => { if (hitBB(bbOf(P), win)) fill([P], 3); });
   wall.forEach(k => line(segs[k], 3)); doors.forEach(s => { if (hitBB(segBB(s), win)) line(s, 3); }); segs.forEach((s, k) => { if (!wall.has(k) && hitBB(segBB(s), win)) line(s, 4); });
   /* 空いた所を、線で囲まれたかけらに分ける（マスは order に続けて入れて、かけらは始めと終わりだけ持つ） */

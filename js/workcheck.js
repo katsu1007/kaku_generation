@@ -9,10 +9,11 @@ import { fixturesInUse } from './sheets.js';
 import { legendCount } from './legend.js';
 import { roomFixtureGaps } from './roomcheck.js';
 import { doubledRooms } from './reread.js';
+import { countKey } from './fixextra.js';
 
 const FIX = {
   toilet: ['便器', ['便器', 'トイレ']], urinal: ['小便器', ['小便器']], counter: ['洗面台', ['洗面']], sink: ['手洗器・流し', ['手洗', '流し']],
-  slop: ['SK（掃除流し）', ['SK', '掃除流し']], trough: ['ステンレス流し', ['ステンレス流し']], bath: ['浴槽', ['ユニットバス', '浴']], kitchen: ['キッチン', ['キッチン']]
+  slop: ['SK（掃除流し）', ['SK', '掃除流し']], trough: ['ステンレス流し', ['ステンレス流し']], bath: ['浴槽', ['ユニットバス', '浴']], tub: ['造り付けの浴槽', ['造り付けの浴槽']], kitchen: ['キッチン', ['キッチン']]
 };
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const has = (lines, re) => lines.some(l => re.test(`${l.name || ''} ${l.spec || ''}`));
@@ -77,8 +78,8 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
   const cnt = {};
   /* 使わない図・表・表題欄の中の器具は数えない（off）。確認の流れ（js/review.js）で却下した器具は数えない・採用で決めた種類で数える */
   const FX = counted && counted.length === (d.fixtures || []).length ? counted : (() => { const use = fixturesInUse(d), RV = (d.review && d.review.fx) || {};
-    return (d.fixtures || []).map((x, k) => { const rec = RV[k]; return !x || (rec && rec.d === 'reject') ? null : { t: (rec && rec.d === 'adopt' && rec.t) || x.t, b: x.b, off: !use[k] }; }); })();
-  FX.forEach(x => { if (x && !x.off) cnt[x.t] = (cnt[x.t] || 0) + 1; });
+    return (d.fixtures || []).map((x, k) => { const rec = RV[k]; return !x || (rec && rec.d === 'reject') ? null : { t: (rec && rec.d === 'adopt' && rec.t) || x.t, b: x.b, off: !use[k], built: x.built }; }); })();
+  FX.forEach(x => { if (x && !x.off) { const t = countKey(x); cnt[t] = (cnt[t] || 0) + 1; } });
   if (cnt.unknown) add('fxUnknown', 'warn', `図面に「判定保留」の器具が ${cnt.unknown} 個あります。図面で種類を決めてください。`, { step: 2 });
   Object.keys(FIX).forEach(t => {
     const [label, words] = FIX[t];
@@ -87,7 +88,7 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
       if (old.length) add('fxOld:' + t, 'warn', `今の図面に${label}はありませんが、前に図面から入れた行が ${old.length} 行残っています（${old[0].name}）。要らなければ行を消してください。`, { step: 3, lineId: old[0].id });
       return;
     }
-    const mine = lines.filter(l => l.fromFix === t || !l.oldPlan && words.some(w => (l.name || '').includes(w)) && !(t === 'toilet' && (l.name || '').includes('小便器')));
+    const mine = lines.filter(l => l.fromFix === t || !l.oldPlan && words.some(w => (l.name || '').includes(w)) && !(t === 'toilet' && (l.name || '').includes('小便器')) && !(t === 'bath' && (l.fromFix === 'tub' || (l.name || '').includes('造り付けの浴槽'))));
     if (!mine.length) { add('fx:' + t, 'warn', `図面に${label}が ${cnt[t]} 個ありますが、見積もりに${label}の行がありません。「器具を明細に入れる」で入れられます。`, { step: 2 }); return; }
     const tagged = lines.filter(l => l.fromFix === t && l.kind !== 'labor');
     if (tagged.length) {
@@ -96,7 +97,7 @@ export function workChecks(project, opt = DEFAULTS, counted = null) {
       if (q !== cnt[t]) add('fxN:' + t, 'warn', `${label}は図面で ${cnt[t]} 個ですが、見積もりの本体は ${q} 個です。`, { step: 3, lineId: tagged[0].id });
     }
   });
-  if (cnt.toilet || cnt.urinal || cnt.counter || cnt.sink || cnt.slop || cnt.trough || cnt.bath || cnt.kitchen) {
+  if (cnt.toilet || cnt.urinal || cnt.counter || cnt.sink || cnt.slop || cnt.trough || cnt.bath || cnt.tub || cnt.kitchen) {
     if (lines.some(l => l.fromFix) && !lines.some(l => l.pipe || /^(pipe|spipe)$/.test(l.cat || ''))) add('fxPipe', 'tip', '設備の器具が入っていますが、給排水の配管の行がありません。配管もやり替える工事なら入れてください。', { step: 3 });
   }
 

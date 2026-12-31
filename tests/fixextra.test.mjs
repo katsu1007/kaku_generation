@@ -63,3 +63,17 @@ test('浴槽の拾い足し：「浴室」の字のそばの入れ子の四角�
   assert.equal(findTubs({ segs: two, texts: [{ t: '浴室', x: 9, y: 9 }] }).length, 0);
   assert.equal(findTubs({ segs: two, texts: bath, fixtures: [{ t: 'bath', b: [0, 0, 1.7, 1] }] }).length, 0);
 });
+
+test('湯口（同じ中心の半円が2つ以上）が内側を向いて付いている四角は、造り付けの浴槽。字が無くてもよい（担当表44番）', async () => {
+  const { findTubs, spoutsOf, countKey } = await import('../js/fixextra.js');
+  const sq = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+  /* 中心 (cx, cy)・丸い側が上（s=1）か下（s=-1）の半円 */
+  const half = (cx, cy, r, s = 1) => Array.from({ length: 16 }, (_, k) => [k, k + 1].flatMap(i => [cx + r * Math.cos(Math.PI * i / 16), cy + s * r * Math.sin(Math.PI * i / 16)]));
+  const tub = sq(0, 0, 2.3, 1.6), spout = s => [...half(0.5, 0.2, 0.1, s), ...half(0.5, 0.2, 0.06, s)];
+  assert.equal(spoutsOf([...tub, ...spout(1)]).length, 1);
+  const R = findTubs({ segs: [...tub, ...spout(1)] }); assert.deepEqual(R, [{ t: 'bath', b: [0, 0, 2.3, 1.6], built: true }]); assert.equal(countKey(R[0]), 'tub'); assert.equal(countKey(R[0], 'counter'), 'counter'); assert.equal(countKey({ t: 'bath' }), 'bath');
+  assert.equal(findTubs({ segs: [...tub, ...spout(-1)] }).length, 0, '湯口が壁の方を向いている');
+  assert.equal(findTubs({ segs: [...tub, ...half(0.5, 0.2, 0.1)] }).length, 0, '半円が1つだけ（椅子の背・便座など）');
+  assert.equal(findTubs({ segs: [...sq(0, 0, 6, 5), ...spout(1)] }).length, 0, '部屋の大きさの四角');
+  assert.equal(findTubs({ segs: [...tub, ...spout(1)], fixtures: [{ t: 'bath', b: [0, 0, 2.3, 1.6] }] }).length, 0, 'もう拾えている');
+});
