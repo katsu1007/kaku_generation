@@ -176,3 +176,12 @@ test('器具の数は、種類の直しを通した数で見る（渡した時�
   assert.deepEqual(k(), ['fxN:toilet', 'fx:bath']);   // 保存してある種類のまま：便器2・浴槽1
   assert.deepEqual(k([{ t: 'toilet', b: [0, 0, 1, 1] }, { t: 'other', b: [2, 0, 3, 1] }, { t: 'other', b: [4, 0, 5, 1] }]), []);   // 画面と同じ：便器1
 });
+
+test('造り付けの浴槽（湯口のある温泉）は、ユニットバスとは別に数える（担当表44番）', () => {
+  const p = base(); p.drawing = { fixtures: [{ t: 'bath' }, { t: 'bath', built: true }] };
+  assert.ok(keys(p).includes('fx:bath')); assert.ok(keys(p).includes('fx:tub'));
+  p.lines.push({ id: 't1', name: '造り付けの浴槽（温泉など）', kind: 'mat', price: 900000, qty: 1, fromFix: 'tub' });
+  assert.ok(!keys(p).includes('fx:tub')); assert.ok(keys(p).includes('fx:bath'), 'ユニットバスの行が無いことは、まだ知らせる');
+  p.lines.push({ id: 't2', name: 'ユニットバス 1616', kind: 'mat', price: 550000, qty: 1, fromFix: 'bath' });
+  assert.ok(!keys(p).some(k => /^fx/.test(k) && /bath|tub/.test(k)));
+});

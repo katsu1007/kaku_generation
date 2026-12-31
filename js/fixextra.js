@@ -68,13 +68,37 @@ export function nestedTubs(segs = [], scale = 1) {
   const inR = (o, q) => [q[0] - o[0], q[1] - o[1], o[2] - q[2], o[3] - q[3]].every(v => v >= 0.02 * sc && v <= 0.2 * sc), ok = r => { const w = (r[2] - r[0]) / sc, h = (r[3] - r[1]) / sc, S = Math.min(w, h), L = Math.max(w, h); return L >= 1 && L <= 2.1 && S >= 0.6 && S <= 1.2 && L / S >= 1.15; };
   const T = R.filter(r => ok(r) && R.some(q => q !== r && inR(r, q))); return T.filter(r => !T.some(o => o !== r && inR(o, r)));
 }
-const BATHROOM = /浴室|風呂|浴場|温泉|露天|ユニットバス|^UB$|[(（]UB[)）]|^bath/i;
-/* 「浴室」などの字の近く（2.5m）にある、入れ子の四角の浴槽で、まだ器具に無い物 */
-export function findTubs({ segs = [], texts = [], fixtures = [], scale = 1 } = {}) {
-  const sc = Number(scale) > 0 ? Number(scale) : 1, L = (texts || []).filter(t => t && BATHROOM.test(nk(t.t)) && nk(t.t).length <= 12); if (!L.length) return [];
-  const near = b => L.some(t => Math.hypot(Math.max(b[0] - t.x, t.x - b[2], 0), Math.max(b[1] - t.y, t.y - b[3], 0)) <= 2.5 * sc), S = segs.filter(s => s && near([Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])]));
-  return nestedTubs(S, sc).filter(b => near(b) && !(fixtures || []).some(x => x && x.b && x.t === 'bath' && lap(box(x.b), b) > 0.3)).map(b => ({ t: 'bath', b: b.map(v => Math.round(v * 1000) / 1000) }));
+/* 湯口（ゆぐち）：同じ中心の半円が2つ以上（水の広がり。幅 7〜36cm）。平らな側が浴槽のふちの側、丸い側が湯の側を向く（担当表44番・2026-12-31）。
+ * 戻り：[{ x, y（平らな側の真ん中）, dx, dy（丸い側の向き）, w（一番大きい半円の幅） }] */
+export function spoutsOf(segs = [], scale = 1) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1, S = (segs || []).filter(s => s && Math.hypot(s[2] - s[0], s[3] - s[1]) <= 0.06 * sc && Math.hypot(s[2] - s[0], s[3] - s[1]) > 1e-4), q = 0.002 * sc, E = new Map(), par = S.map((_, i) => i), f = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  S.forEach((s, i) => { for (const [x, y] of [[s[0], s[1]], [s[2], s[3]]]) for (const k of [Math.round(x / q) + ':' + Math.round(y / q)]) { if (E.has(k)) par[f(i)] = f(E.get(k)); else E.set(k, i); } });
+  const G = new Map(); S.forEach((s, i) => { const r = f(i); let g = G.get(r); if (!g) G.set(r, g = { n: 0, len: 0, b: [Infinity, Infinity, -Infinity, -Infinity], P: [] }); g.n++; g.len += Math.hypot(s[2] - s[0], s[3] - s[1]); g.P.push([s[0], s[1]], [s[2], s[3]]); g.b = [Math.min(g.b[0], s[0], s[2]), Math.min(g.b[1], s[1], s[3]), Math.max(g.b[2], s[0], s[2]), Math.max(g.b[3], s[1], s[3])]; });
+  const H = []; for (const g of G.values()) { if (g.n < 6) continue; const w = g.b[2] - g.b[0], h = g.b[3] - g.b[1], hz = w > h, W = Math.max(w, h), D = Math.min(w, h); if (W < 0.07 * sc || W > 0.36 * sc || D < 0.35 * W || D > 0.62 * W || g.len > 1.9 * W || g.len < 1.25 * W) continue;
+    /* 円の一部：どの点も、平らな側の真ん中から同じくらいの近さ。丸い側（上下・左右）を決める */
+    for (const e of [1, -1]) { const c = hz ? [(g.b[0] + g.b[2]) / 2, e > 0 ? g.b[1] : g.b[3]] : [e > 0 ? g.b[0] : g.b[2], (g.b[1] + g.b[3]) / 2]; if (g.P.every(p => Math.abs(Math.hypot(p[0] - c[0], p[1] - c[1]) - W / 2) <= 0.16 * W)) { H.push({ x: c[0], y: c[1], dx: hz ? 0 : e, dy: hz ? e : 0, w: W }); break; } } }
+  const out = []; for (const a of H.sort((p, r) => r.w - p.w)) { if (out.some(o => Math.hypot(o.x - a.x, o.y - a.y) <= 0.05 * sc)) continue; if (H.some(b => b !== a && b.dx === a.dx && b.dy === a.dy && a.w - b.w >= 0.02 * sc && Math.hypot(a.x - b.x, a.y - b.y) <= 0.04 * sc)) out.push(a); }
+  return out;
 }
+/* 湯口の付いた浴槽：湯口のうしろ 5〜40cm に1辺があり、湯口が中に入っている四角（長さ 1.2〜4m・幅 0.8〜2.5m）。ふちを1本線で描いた屋外の温泉など。いちばん小さい四角にする */
+export function spoutTubs(segs = [], scale = 1) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1, P = spoutsOf(segs, sc), out = []; if (!P.length) return out;
+  for (const o of P) { const near = segs.filter(s => s && Math.abs((s[0] + s[2]) / 2 - o.x) <= 4.2 * sc && Math.abs((s[1] + s[3]) / 2 - o.y) <= 4.2 * sc); let best = null;
+    for (const b of rectsOf(near, 0.8 * sc, 4 * sc)) { const w = (b[2] - b[0]) / sc, h = (b[3] - b[1]) / sc; if (Math.max(w, h) < 1.2 || Math.min(w, h) > 2.5 || o.x <= b[0] || o.x >= b[2] || o.y <= b[1] || o.y >= b[3]) continue;
+      const back = (o.dx > 0 ? o.x - b[0] : o.dx < 0 ? b[2] - o.x : o.dy > 0 ? o.y - b[1] : b[3] - o.y) / sc; if (back < 0.05 || back > 0.4) continue; if (!best || w * h < best.a) best = { a: w * h, b }; }
+    if (best && !out.some(q => lap(q, best.b) > 0.5)) out.push(best.b); }
+  return out;
+}
+const BATHROOM = /浴室|風呂|浴場|温泉|露天|ユニットバス|^UB$|[(（]UB[)）]|^bath/i;
+/* まだ器具に無い浴槽：「浴室」などの字の近く（2.5m）にある入れ子の四角と、湯口の付いた四角（字が無くてもよい。屋外の温泉など） */
+export function findTubs({ segs = [], texts = [], fixtures = [], scale = 1 } = {}) {
+  const sc = Number(scale) > 0 ? Number(scale) : 1, L = (texts || []).filter(t => t && BATHROOM.test(nk(t.t)) && nk(t.t).length <= 12), have = b => (fixtures || []).some(x => x && x.b && x.t === 'bath' && lap(box(x.b), b) > 0.3), out = b => ({ t: 'bath', b: b.map(v => Math.round(v * 1000) / 1000) });
+  const near = b => L.some(t => Math.hypot(Math.max(b[0] - t.x, t.x - b[2], 0), Math.max(b[1] - t.y, t.y - b[3], 0)) <= 2.5 * sc), S = segs.filter(s => s && near([Math.min(s[0], s[2]), Math.min(s[1], s[3]), Math.max(s[0], s[2]), Math.max(s[1], s[3])]));
+  const A = L.length ? nestedTubs(S, sc).filter(b => near(b) && !have(b)) : [];
+  return [...A.map(out), ...spoutTubs(segs, sc).filter(b => !have(b) && !A.some(a => lap(a, b) > 0.3)).map(b => ({ ...out(b), built: true }))];
+}
+/* 見積もりで数える時の種類。造り付けの浴槽（湯口のある屋外の温泉など。built）は、ユニットバスとは別の行にする（'tub'） */
+export const countKey = (x, t = x && x.t) => (t === 'bath' && x && x.built ? 'tub' : t);
 
 /* 名前 → 種類と、箱の大きさの帯（短い辺・長い辺 m） */
 const LABELS = [

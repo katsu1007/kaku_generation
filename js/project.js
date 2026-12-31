@@ -64,7 +64,7 @@ import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
 import { correctFixtureTypes, columnChecker, COLUMN_TYPES, tableChecker, TABLE_TYPES } from './typefix.js';
 import { roomTypes } from './fixroom.js';
-import { findTroughs, findLabelled, findTubs, curvesOf } from './fixextra.js';
+import { findTroughs, findLabelled, findTubs, curvesOf, countKey } from './fixextra.js';
 import { findByForm } from './fixform.js';
 import { mergeBowls, bowlNote } from './bowltable.js';
 import { splitToilets, rezoneToilets } from './toiletroom.js';
@@ -867,7 +867,7 @@ export function countedFixtures(d) {
   const fx = (d && d.fixtures) || []; if (!fx.length) return [];
   const TF = typeFixMap(d), use = fixturesInUse(d);
   return fx.map((x, k) => { const rec = fxDecision(d.review, k); if (!x || (rec && rec.d === 'reject')) return null;
-    return { t: (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k), b: x.b || null, off: !use[k] }; });
+    return { t: (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k), b: x.b || null, off: !use[k], ...(x.built ? { built: true } : {}) }; });
 }
 
 /* トイレブースの区画の番号（2.5㎡以下で便器が1つ・ドアのある区画）。「器具を明細に入れる」と、階ごとの内訳が使う */
@@ -882,7 +882,7 @@ function fixCountsOf(p) {
   const fx = (p.drawing && p.drawing.fixtures) || [];
   if (!fx.length) return null;
   const c = {};
-  countedFixtures(p.drawing).forEach(x => { if (x && !x.off) c[x.t] = (c[x.t] || 0) + 1; });
+  countedFixtures(p.drawing).forEach(x => { if (x && !x.off) { const t = countKey(x); c[t] = (c[t] || 0) + 1; } });
   return c;
 }
 
@@ -1433,7 +1433,7 @@ function fixLinesDialog(p, after) {
   /* 種類はタイプ補正後の表示で数える（保存してある判定は変えない。js/typefix.js）。
    * 確認の流れの判断も重ねる：却下は数えない、採用は決めた種類で数える（むぎ sw.60） */
   const TF = typeFixMap(p.drawing), R = p.drawing.review;
-  const effT = (x, k) => { const rec = fxDecision(R, k); if (rec && rec.d === 'reject') return null; return (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k); };
+  const effT = (x, k) => { const rec = fxDecision(R, k); if (rec && rec.d === 'reject') return null; return countKey(x, (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k)); };
   const c = {}; const corrIn = {}; let nCorr = 0, nRej = 0; const use = fixturesInUse(p.drawing); let nOff = 0;
   fx.forEach((x, k) => { if (!use[k]) { nOff++; return; } const t = effT(x, k); if (!t) { nRej++; return; } c[t] = (c[t] || 0) + 1; if (TF[k] && TF[k].shown) { corrIn[t] = (corrIn[t] || 0) + 1; nCorr++; } });
   /* 種類ごとの未確認（類似・要確認で未判断）の件数 */
@@ -1443,11 +1443,13 @@ function fixLinesDialog(p, after) {
   const items = masterItems();
   /* 紙巻器・トイレブース（前のKAKUの「器具の数を明細に入れる」にあった行。移す時に抜けていた・かつ「トイレ用パーテーションの選択無くなった？」）：
      紙巻器は便器1台に1個、ブースは図面のブースの区画（2.5㎡以下で便器が1つ・ドアのある区画）の数 */
-  const XN = { paper: '紙巻器', booth: 'トイレブース' }, XI = { paper: ['fx-paper', 'w-fxAcc'], booth: ['fx-boothM', 'w-booth'] }, XW = { paper: ['紙巻', 'トイレ小物'], booth: ['ブース'] };
+  const XN = { paper: '紙巻器', booth: 'トイレブース', tub: '造り付けの浴槽（温泉など）' }, XI = { paper: ['fx-paper', 'w-fxAcc'], booth: ['fx-boothM', 'w-booth'], tub: ['s-b-tub', 's-l-tub-on'] }, XW = { paper: ['紙巻', 'トイレ小物'], booth: ['ブース'], tub: ['造り付けの浴槽', 'ユニットバス'] };   // tub：湯口のある浴槽。ユニットバスの値段で入れない
   const XNOTE = {};
   if (c.toilet) { c.paper = c.toilet; XNOTE.paper = `便器1台に1個として ${c.toilet} 個`;
     const nb = boothFacesOf(p.drawing).length;
     c.booth = nb; XNOTE.booth = nb ? `ブースの区画から ${nb} 室` : '図面からブースが見つかりませんでした（数を入れてください）'; }
+  if (c.tub) XNOTE.tub = `図面で ${c.tub} 台`;
+  const XHELP = { tub: '湯口（お湯の出る所）のある浴槽です。ユニットバスではないので、単価は見積もりを取って入れてください。湯口と洗い場の水栓は、別の行で足してください。' };
   const NM = t => XN[t] || FIX_NAMES[t], IT = t => XI[t] || FIX_ITEMS[t];
   const types = Object.keys(c).filter(t => IT(t));
   /* もう一度入れる時は、前に選んだ品目・数・単価から始める（前は標準の品目と単価に戻っていた） */
@@ -1474,7 +1476,7 @@ function fixLinesDialog(p, after) {
     title: '図面の器具を明細に入れる', wide: true,
     body: `<p class="small muted" style="margin-top:0">種類ごとに、入れる品目と数を確かめてください。前に入れた器具の行は入れ直します。${skip ? `「判定保留」「器具ではない」の ${skip} 個は入れません。` : ''}${nOff ? `使わない図・表・表題欄の中の ${nOff} 個は入れません。` : ''}${nRej ? `確認で却下した ${nRej} 個は数えていません。` : ''}${nCorr ? `種類は辞書と寸法で照合した補正後の表示です（補正 ${nCorr} 件。理由は図面タブのシンボル判定の一覧で見られます）。` : ''}</p>${goneBox}
       <div class="grid" style="gap:10px">${types.map(t => `<div class="card" style="padding:12px" data-ft="${t}"><div class="row" style="margin-bottom:8px"><b>${esc(NM(t))}</b><span class="pill info">${XNOTE[t] ? esc(XNOTE[t]) : `図面で ${c[t]} 個`}</span>${bowlOf(t) ? `<span class="pill info">うち ${bowlOf(t)}</span>` : ''}${wasN(t) !== null && wasN(t) !== c[t] ? `<span class="pill warn">今の明細は ${fmt(wasN(t), 3)} 個</span>` : ''}${split(t) ? `<span class="pill warn">コピーした行に ${fmt(split(t), 3)} 個（残します）</span>` : ''}${corrIn[t] ? `<span class="pill warn">うち補正 ${corrIn[t]} 件</span>` : ''}${unrev[t] ? `<span class="pill warn">未確認 ${unrev[t]} 件</span>` : ''}${codeOfType(t) ? `<span class="pill ok">図面の品番 ${esc(codeOfType(t))}</span>` : ''}</div>
-        <div class="grid g3"><label class="f">本体<select class="in" data-k="body">${opts2(t, 'body')}</select></label>
+        ${XHELP[t] ? `<div class="small muted" style="margin:-2px 0 8px">${esc(XHELP[t])}</div>` : ''}<div class="grid g3"><label class="f">本体<select class="in" data-k="body">${opts2(t, 'body')}</select></label>
         <label class="f">取付の手間<select class="in" data-k="labor">${opts2(t, 'labor')}</select></label>
         <label class="f">数<input class="in num" type="number" inputmode="numeric" data-k="n" value="${startN(t)}"></label></div></div>`).join('') || '<p class="muted">明細に入れられる器具がありません。</p>'}</div>`,
     foot: `<button class="btn" data-close>やめる</button><button class="btn primary" id="fxGo">明細に入れる</button>`
@@ -1489,7 +1491,7 @@ function fixLinesDialog(p, after) {
         if (id && id[0] === '=' && prev[k]) { made.push({ ...prev[k], qty: n }); added++; return; }
         const it = id && items.find(i => i.id === id); if (!it) return;
         /* ステンレス流しは寸法で作ってもらう物なので、図面の大きさ（長さ×奥行）を規格に書いておく */
-        const dim = t === 'trough' && k === 'body' ? [...new Set(fx.filter((x, xi) => effT(x, xi) === t && x.b).map(x => { const a = Math.abs(x.b[2] - x.b[0]), b2 = Math.abs(x.b[3] - x.b[1]); return `長さ${fmt(Math.max(a, b2), 2)}m×奥行${fmt(Math.min(a, b2), 2)}m`; }))].join('・') : k === 'body' && bowlOf(t) ? `うち${bowlOf(t)}` : '';
+        const dim = (t === 'trough' || t === 'tub') && k === 'body' ? [...new Set(fx.filter((x, xi) => effT(x, xi) === t && x.b).map(x => { const a = Math.abs(x.b[2] - x.b[0]), b2 = Math.abs(x.b[3] - x.b[1]); return `長さ${fmt(Math.max(a, b2), 2)}m×奥行${fmt(Math.min(a, b2), 2)}m`; }))].join('・') : k === 'body' && bowlOf(t) ? `うち${bowlOf(t)}` : '';
         const L = keepEdits(prev[k], { id: uid('l'), itemId: it.id, name: it.name, spec: [it.spec, dim].filter(Boolean).join(' '), unit: it.unit, kind: it.kind, price: it.price || '', cost: '', loss: '', sheet: 0, cat: it.cat, qty: c[t], basis: null, fromFix: t, ...(k === 'body' && codeOfType(t) ? { code: codeOfType(t) } : {}) });
         L.qty = n; made.push(L); added++;
       });
@@ -2869,7 +2871,7 @@ function stepRooms(ctx) {
           const ssE = symScaleFor(p.drawing), I = { segs: [...(res.plan.segs || []), ...(res.plan.ignSegs || [])], texts: res.texts || [], fixtures: allFixtures, scale: (ssE && ssE.factor > 0) ? ssE.factor : 1 };
           const tr = findTroughs(I).filter(q => !q.over.length).map(q => ({ t: 'trough', b: q.b, src: 'extra', how: 'taps', taps: q.taps }));
           const lb = findLabelled({ ...I, fixtures: [...allFixtures, ...tr] }).map(q => ({ t: q.t, b: q.b, src: 'extra', how: 'label', label: q.label }));
-          const tb = findTubs({ ...I, fixtures: [...allFixtures, ...tr, ...lb] }).map(q => ({ t: 'bath', b: q.b, src: 'extra', how: 'tub' }));   // 浴室の、入れ子の四角の浴槽
+          const tb = findTubs({ ...I, fixtures: [...allFixtures, ...tr, ...lb] }).map(q => ({ t: 'bath', b: q.b, src: 'extra', how: 'tub', ...(q.built ? { built: true } : {}) }));   // 浴室の、入れ子の四角の浴槽と、湯口の付いた浴槽
           if (tr.length || lb.length || tb.length) { allFixtures = [...allFixtures, ...tr, ...lb, ...tb]; p.drawing.fixtures = allFixtures; }
         } catch (e2) { console.warn('器具の拾い足しに失敗', e2); } }
         /* 形で見つけた器具（レイヤーを見ない）を足す。壁も器具も1つのレイヤーに描いた図面・PDF で、丸ごと抜けていた便器・手洗いなど（js/fixform.js・2026-12-29） */

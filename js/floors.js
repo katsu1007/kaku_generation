@@ -6,6 +6,7 @@
  *  - 階の付いていない部屋、手で入れた行、配管とその継手、どの階にも入らない物は「共通」
  * 階ごとに切り上げ直すので、合計は見積もり全体と少しずれることがある（画面と書類に出す）。 */
 import { totals } from './calc.js';
+import { countKey } from './fixextra.js';
 import { syncDemoLines, countedFixtures, boothFacesOf } from './project.js';
 import { legendList, legendState } from './legendui.js';
 import { splitQty } from './autoline.js';
@@ -58,7 +59,7 @@ export function floorBreakdown(p, o) {
   /* 器具の数（種類ごと・階ごと） */
   const fxc = {}; [...F, null].forEach(f => { fxc[f] = {}; });
   /* 「器具を明細に入れる」と同じ数え方（種類の直し・却下・使わない図も同じ）。紙巻器は便器、ブースはブースの区画の場所で分ける */
-  countedFixtures(d).forEach(x => { if (!x || x.off || !x.b) return; const f = fxAt(x); fxc[f][x.t] = (fxc[f][x.t] || 0) + 1; });
+  countedFixtures(d).forEach(x => { if (!x || x.off || !x.b) return; const f = fxAt(x), t = countKey(x); fxc[f][t] = (fxc[f][t] || 0) + 1; });
   [...F, null].forEach(f => { fxc[f].paper = fxc[f].toilet || 0; });
   boothFacesOf(d).forEach(i => { const a = plan.faces.find(z => z.i === i), n = a.poly.length, f = floorAt(a.poly.reduce((t, q) => t + q[0] / n, 0), a.poly.reduce((t, q) => t + q[1] / n, 0)); fxc[f].booth = (fxc[f].booth || 0) + 1; });
   const share = l => splitQty(l.qty, [...F, null].map(f => fxc[f][l.fromFix || l.fixOf] || 0));

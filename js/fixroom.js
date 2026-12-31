@@ -139,5 +139,9 @@ export function roomTypes(items = [], { faces = [], zones = [], texts = [], segs
     if (!rooms.has(key)) rooms.set(key, []); rooms.get(key).push({ k, t, full: q.pairs > 0 || q.curves >= 8 || (q.dots.length > 0 && q.inner.length > 0), bare: !q.dots.length && !q.curves && !q.big && !q.inner.length && !q.slant && !q.lines.some(s => { const v = Math.abs(s[0] - s[2]) < Math.abs(s[1] - s[3]) ? 0 : 1, c = (s[v] + s[v + 2]) / 2; return c > q.b[v] + 0.03 * f && c < q.b[v + 2] - 0.03 * f; }) }); });   // bare：箱のふちの線は数えない
   rooms.forEach(L => { if (!L.some(e => e.full)) return; L.forEach(e => { const a = items[e.k]; if (!e.bare || a.lock || a.how || !/^(counter|sink|slop)$/.test(e.t) || (R[e.k] && R[e.k].rule === 'room-sk')) return;
     R[e.k] = { shown: 'other', rule: 'room-bare', confirm: true, reason: '同じ部屋のほかの洗面台・流しには鉢や水栓が描いてあるのに、この箱の中には何も描いていないため、ごみ箱・ベビーチェア・おむつ替え台など器具ではない物として表示' }; }); });
+  /* F2：部屋に比べる相手が無い時は、図面全体で比べる。図面のほかの洗面台・手洗い（3台以上）には全部鉢や水栓が描いてあって、中が空の台が1つだけ、しかもほかの台の 1.5 倍以上長い時。
+   * 「洗面」「便所」などの名前がある部屋では使わない（鉢の線が抜けただけの本物の洗面台がある。担当表44番・2026-12-31） */
+  { const E = [...rooms.values()].flat().filter(e => /^(counter|sink)$/.test(e.t) && !(R[e.k] && R[e.k].shown === 'other')), O = E.filter(e => !e.full), e = O[0], a = e && items[e.k], len = b => Math.max(Math.abs(b[2] - b[0]), Math.abs(b[3] - b[1]));
+    if (O.length === 1 && E.length >= 4 && e.bare && e.t === 'counter' && !a.lock && !a.how && E.every(x => x === e || len(a.b) >= 1.5 * len(items[x.k].b)) && !find(a.b).names.some(n => WET.test(n) || GALLEY.test(n) || COOK.test(n))) R[e.k] = { shown: 'other', rule: 'sheet-bare', confirm: true, reason: `図面のほかの洗面台・手洗い ${E.length - 1} 台には全部、鉢や水栓が描いてあるのに、この長い箱の中だけ何も描いていないため、棚・収納・流しなど、洗面台ではない物として表示` }; }
   return R;
 }
