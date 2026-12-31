@@ -33,11 +33,17 @@ export function headNames({ faces = [], texts = [], zones = [], off = {}, marks 
   return r;
 }
 
+/* 浴槽 b（箱）が、区画 P の浴槽か。真ん中が区画の中か、浴槽の所が丸ごと切り取られていて、箱のふちの3割以上が区画のふちに付いている（6cm 以内＝間に壁が無い）時（担当表46番。廊下の候補から分けたユニットバスが「トイレ」になっていた） */
+export function tubIn(b, P) { const x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]); if (pip((x0 + x1) / 2, (y0 + y1) / 2, P)) return true;
+  const d = (x, y) => { let m = 9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], c = P[i], dx = c[0] - a[0], dy = c[1] - a[1], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0; m = Math.min(m, Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy)); } return m; };
+  let n = 0, k = 0; for (const [ax, ay, bx, by] of [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]]) { const m = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 0.05)); for (let i = 0; i < m; i++) { k++; if (d(ax + (bx - ax) * (i + 0.5) / m, ay + (by - ay) * (i + 0.5) / m) <= 0.06) n++; } }
+  return n >= 0.3 * k; }
+
 /* fixtures：画面に出す種類（{ t, b }）。戻り：headNames と同じ形（guess だけ） */
 export function toiletNames({ faces = [], zones = [], fixtures = [], off = {}, marks = null, names = {} } = {}) {
   const out = isOut(off, marks), r = { faces: {}, zones: {} }, live = (faces || []).filter(f => f && f.poly && f.poly.length > 2 && f.area >= 0.3 && f.area <= 120 && !out(f.i)).sort((a, b) => a.area - b.area), F = new Map(live.map(f => [f.i, f]));
   const has = new Map(), tub = new Set(), at = b => { const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2; return live.find(f => pip(x, y, f.poly)); };
-  (fixtures || []).forEach(x => { if (!x || !x.b || !/^(toilet|urinal|bath)$/.test(x.t) || x.ask) return; const f = at(x.b); if (!f) return; if (x.t === 'bath') { tub.add(f.i); return; } const e = has.get(f.i) || { toilet: 0, urinal: 0 }; e[x.t]++; has.set(f.i, e); }); tub.forEach(i => { if (has.has(i) && !has.get(i).urinal) { const f = F.get(i); if (!names[f.i] && !names[String(f.i)] && !own(f) && !f.guess && f.area <= 8) r.faces[i] = { guess: '浴室・トイレ' }; } has.delete(i); });   // 浴槽と便器が同じ所にある（ホテルのユニットバス）
+  (fixtures || []).forEach(x => { if (!x || !x.b || !/^(toilet|urinal|bath)$/.test(x.t) || x.ask) return; const f = at(x.b) || (x.t === 'bath' ? live.find(f => tubIn(x.b, f.poly)) : null); if (!f) return; if (x.t === 'bath') { tub.add(f.i); return; } const e = has.get(f.i) || { toilet: 0, urinal: 0 }; e[x.t]++; has.set(f.i, e); }); tub.forEach(i => { if (has.has(i) && !has.get(i).urinal) { const f = F.get(i); if (!names[f.i] && !names[String(f.i)] && !own(f) && !f.guess && f.area <= 8) r.faces[i] = { guess: '浴室・トイレ' }; } has.delete(i); });   // 浴槽と便器が同じ所にある（ホテルのユニットバス）
   if (!has.size) return r;
   const nameOf = f => (names[f.i] || names[String(f.i)] || own(f) || f.guess || ''), kind = L => (L.some(i => has.get(i) && has.get(i).urinal) ? '男子トイレ' : 'トイレ'), done = new Set();
   (zones || []).forEach((z, k) => { const L = (z.faces || []).filter(i => F.has(i)); if (!L.some(i => has.has(i))) return;

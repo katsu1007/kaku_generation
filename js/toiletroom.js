@@ -84,10 +84,38 @@ export function closeDoors(segs, open = {}, box = null) {
   const arc = s => { const l = Math.hypot(s[2] - s[0], s[3] - s[1]); return D.some(d => l < d.L * 0.6 && !(l >= 0.05 && Math.abs((s[2] - s[0]) * (d.b[0] - d.a[0]) + (s[3] - s[1]) * (d.b[1] - d.a[1])) < l * d.L * 0.035) && [[d.a, d.L], [d.b, d.L], [d.a, d.L / 2], [d.b, d.L / 2]].some(([c, r]) => { const u = Math.hypot(s[0] - c[0], s[1] - c[1]), v = Math.hypot(s[2] - c[0], s[3] - c[1]); if (Math.abs(u - r) > 0.06 || Math.abs(v - r) > 0.06) return false; const m = [(s[0] + s[2]) / 2 - c[0], (s[1] + s[3]) / 2 - c[1]], q = Math.hypot(...m) || 1; return Math.abs(m[0] * (s[2] - s[0]) + m[1] * (s[3] - s[1])) < q * l * 0.12; })); };
   return segs.filter(s => !arc(s)).concat(D.map(d => { const ux = (d.b[0] - d.a[0]) / d.L, uy = (d.b[1] - d.a[1]) / d.L; return [d.a[0] - ux * 0.06, d.a[1] - uy * 0.06, d.b[0] + ux * 0.06, d.b[1] + uy * 0.06]; }));
 }
+/* 洗面所の中の、ガラスのトイレ（担当表46番・2026-12-31）。仕切りのガラス1枚と、ガラスの扉で囲んだトイレは、扉の両わき（動かないガラスの所）に線が無かったり、角に数cm のすき間があったりして、洗面所と1つの区画になっていた（ホテルAの4枚）。
+ * 便器 b のそばの長い線（仕切り。70cm〜2.6m）の片方の端から、直角に向こうの壁まで（80cm〜1.9m）の間に、扉などの線が半分近く（45%以上。すき間は1つ 40cm まで・線のずれは 14cm まで）並んでいる所を、閉まっている物として線を足す。
+ * 仕切りのもう片方の端は、15cm 以内の壁まで伸ばす。便器がその四角の中にある物だけ。戻り：足す線の組 [{ seals: [線, 線], area: だいたいの広さ }, …] */
+export function glassSeals(b, segs = []) {
+  const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], near = segs.filter(s => s && Math.max(s[0], s[2]) >= c[0] - 3 && Math.min(s[0], s[2]) <= c[0] + 3 && Math.max(s[1], s[3]) >= c[1] - 3 && Math.min(s[1], s[3]) <= c[1] + 3).map(s => { const l = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1e-9; return { s, l, ux: (s[2] - s[0]) / l, uy: (s[3] - s[1]) / l }; }), out = [], seen = new Set();
+  for (const o of near) { if (o.l < 0.7 || o.l > 2.6) continue;
+    for (const e of [0, 1]) { const E = e ? [o.s[2], o.s[3]] : [o.s[0], o.s[1]], ux = e ? -o.ux : o.ux, uy = e ? -o.uy : o.uy, sd = Math.sign((c[0] - E[0]) * -uy + (c[1] - E[1]) * ux) || 1, nx = -uy * sd, ny = ux * sd;   // u：仕切りの向き（端 E から中へ）、n：便器の側
+      const f = (x, y) => [(x - E[0]) * ux + (y - E[1]) * uy, (x - E[0]) * nx + (y - E[1]) * ny], [cu, cn] = f(...c); if (cu < 0.25 || cu > 2.6 || cn < 0.25 || cn > 1.6) continue;
+      const Q = near.map(q => ({ a: f(q.s[0], q.s[1]), b: f(q.s[2], q.s[3]), l: q.l })), par = Q.filter(q => q.l >= 0.6 && Math.abs(q.a[1] - q.b[1]) <= 0.03 * q.l), per = Q.filter(q => q.l >= 0.03 && Math.abs(q.a[0] - q.b[0]) <= 0.03 * q.l);
+      /* 仕切りの続き：すぐ横（10cm 以内）に並んでつながる線（ガラスの先の、造り付けの棚のふち） */
+      let len = o.l; const on = par.concat(Q.filter(q => q.l >= 0.2 && q.l < 0.6 && Math.abs(q.a[1] - q.b[1]) <= 0.03 * q.l)).filter(q => Math.abs(q.a[1] + q.b[1]) <= 0.2).map(q => [Math.min(q.a[0], q.b[0]), Math.max(q.a[0], q.b[0])]).sort((p, q) => p[0] - q[0]); on.forEach(r => { if (r[0] >= -0.05 && r[0] <= len + 0.05 && r[1] > len) len = r[1]; }); if (cu > len + 0.1 || len > 2.6) continue;
+      /* 向こうの壁：端からの直角の線が当たる、便器より先の一番近い長い線（便器の下も通っている物） */
+      const W = par.map(q => ({ n: (q.a[1] + q.b[1]) / 2, lo: Math.min(q.a[0], q.b[0]), hi: Math.max(q.a[0], q.b[0]) })).filter(q => q.n >= Math.max(0.8, cn + 0.1) && q.n <= 1.9 && q.lo <= 0.1 && q.hi >= cu).sort((p, q) => p.n - q.n)[0]; if (!W) continue; const T = W.n;
+      const R = per.filter(q => Math.abs((q.a[0] + q.b[0]) / 2) <= 0.14).map(q => [Math.max(0, Math.min(q.a[1], q.b[1])), Math.min(T, Math.max(q.a[1], q.b[1]))]).filter(r => r[1] - r[0] >= 0.1).sort((p, q) => p[0] - q[0]); if (!R.length) continue;   // 10cm 未満の線（引手の金具など）は、すき間をふさぐ線とは見ない
+      const M = []; R.forEach(r => { const t = M[M.length - 1]; if (t && r[0] <= t[1] + 0.02) t[1] = Math.max(t[1], r[1]); else M.push([...r]); });
+      const cov = M.reduce((t, r) => t + r[1] - r[0], 0), gaps = [M[0][0], ...M.slice(1).map((r, i) => r[0] - M[i][1]), T - M[M.length - 1][1]]; if (cov < 0.45 * T || gaps.some(g => g > 0.4) || Math.max(...gaps) < 0.03 || !R.some(r => r[1] - r[0] >= 0.45)) continue;
+      /* もう片方の端の先の壁 */
+      const z = per.filter(q => q.l >= 0.3).map(q => ({ u: (q.a[0] + q.b[0]) / 2, lo: Math.min(q.a[1], q.b[1]), hi: Math.max(q.a[1], q.b[1]) })).filter(q => q.u >= len - 0.03 && q.u <= len + 0.15 && q.lo <= 0.3 && q.hi >= 0.3).sort((p, q) => p.u - q.u)[0]; if (!z) continue;
+      const at = (u, n) => [E[0] + ux * u + nx * n, E[1] + uy * u + ny * n], P = at(0, T + 0.02), Z = at(z.u + 0.02, 0), F = at(len, 0), key = [...P, ...E].map(v => v.toFixed(2)).join(); if (seen.has(key)) continue; seen.add(key);
+      out.push({ seals: [[E[0], E[1], P[0], P[1]], [F[0], F[1], Z[0], Z[1]]], area: T * z.u }); } }
+  return out;
+}
 /* 部屋のふちのうち、斜めの短い線（扉の円弧など）に沿っている長さ。まっすぐ 25cm 以上続くふちの所は数えない（すぐ外の壁の中の、断熱材や下地の斜めの線） */
 const slant = (P, segs) => { let ax = 0, best = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > best) { best = l; ax = Math.atan2(q[1] - p[1], q[0] - p[0]); } }); const bb = boxOf(P), E = P.map((p, i) => [p, P[(i + 1) % P.length]]).filter(([p, q]) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), t = Math.abs(((Math.atan2(q[1] - p[1], q[0] - p[0]) - ax) * 180 / Math.PI % 90 + 90) % 90); return l < 0.25 || Math.min(t, 90 - t) > 5; }); let n = 0; if (!E.length) return 0;
   for (const s of segs) { const l = Math.hypot(s[2] - s[0], s[3] - s[1]), x = (s[0] + s[2]) / 2, y = (s[1] + s[3]) / 2; if (l < 0.004 || l > 0.4 || x < bb[0] - 0.03 || x > bb[2] + 0.03 || y < bb[1] - 0.03 || y > bb[3] + 0.03) continue; const t = Math.abs(((Math.atan2(s[3] - s[1], s[2] - s[0]) - ax) * 180 / Math.PI % 90 + 90) % 90); if (Math.min(t, 90 - t) < 10 || !E.some(e => edgeD(x, y, e) <= 0.03)) continue; n += l; } return n; };
 
+/* ガラスのトイレの扉：部屋のふち（15cm 以内）に沿った 50cm〜1m の線のうち、端を中心にした「線と同じ半径の円弧」（破線でもよい。合わせて 20cm 以上）がある物。無ければ null */
+function glassDoor(P, segs) { const bb = boxOf(P), near = segs.filter(s => s && Math.max(s[0], s[2]) >= bb[0] - 1.1 && Math.min(s[0], s[2]) <= bb[2] + 1.1 && Math.max(s[1], s[3]) >= bb[1] - 1.1 && Math.min(s[1], s[3]) <= bb[3] + 1.1).map(s => ({ s, l: Math.hypot(s[2] - s[0], s[3] - s[1]) })), arcs = near.filter(q => q.l >= 0.01 && q.l <= 0.3); let best = null;
+  for (const { s, l } of near) { if (l < 0.5 || l > 1 || edgeD(s[0], s[1], P) > 0.15 || edgeD(s[2], s[3], P) > 0.15 || edgeD((s[0] + s[2]) / 2, (s[1] + s[3]) / 2, P) > 0.15) continue;
+    for (const [hx, hy] of [[s[0], s[1]], [s[2], s[3]]]) { let n = 0; for (const { s: q, l: m } of arcs) { const u = [q[0] - hx, q[1] - hy], v = [q[2] - hx, q[3] - hy]; if (Math.abs(Math.hypot(...u) - l) > 0.035 || Math.abs(Math.hypot(...v) - l) > 0.035) continue; const w = [u[0] + v[0], u[1] + v[1]]; if (Math.abs(w[0] * (q[2] - q[0]) + w[1] * (q[3] - q[1])) < 0.25 * Math.hypot(...w) * m) n += m; }
+      if (n >= 0.2 && (!best || n > best.n)) best = { n, d: [[s[0], s[1]], [s[2], s[3]]] }; } }
+  return best && best.d; }
 export function splitToilets({ faces = [], fixtures = [], segs = [], walls = null, dims = null, texts = [], open = {}, off = {}, marks = {}, why = null } = {}) {
   const res = { faces, open, cut: {}, done: [] }, no = (x, r) => { if (why) why.push({ b: x.b, r }); };
   /* 寸法線：分かっている物と、長さとぴったり同じ数字（1cm 以内）がすぐ横（20cm 以内・中ほど）にある線（部屋の内のりの寸法。壁の線と 25cm ほどしか離れていないと、壁の2本線と見分けられず残っている） */
@@ -97,10 +125,14 @@ export function splitToilets({ faces = [], fixtures = [], segs = [], walls = nul
   const out = f => !!((off && off[f.i]) || (marks && marks[f.i] && marks[f.i].s === 'out'));
   let F = faces, op = null, nextI = Math.max(-1, ...faces.map(f => +f.i || 0)) + 1, nextNo = Math.max(0, ...faces.map(f => +f.no || 0)) + 1;
   for (const x of WC) { const c = mid(x);
-    const zb = [x.b[0] - 3, x.b[1] - 3, x.b[2] + 3, x.b[3] + 3], S1 = S.filter(s => Math.max(s[0], s[2]) >= zb[0] && Math.min(s[0], s[2]) <= zb[2] && Math.max(s[1], s[3]) >= zb[1] && Math.min(s[1], s[3]) <= zb[3]), S2 = closeDoors(S1, op || open, zb), R = roomOfToilet(x.b, { segs: S2, basins: FX.filter(y => BASIN.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.4).map(y => y.b), stands: FX.filter(y => y !== x && UNDER.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.8).map(y => y.b) }); if (!R) { no(x, 'open'); continue; }
+    const zb = [x.b[0] - 3, x.b[1] - 3, x.b[2] + 3, x.b[3] + 3], S1 = S.filter(s => Math.max(s[0], s[2]) >= zb[0] && Math.min(s[0], s[2]) <= zb[2] && Math.max(s[1], s[3]) >= zb[1] && Math.min(s[1], s[3]) <= zb[3]), S2 = closeDoors(S1, op || open, zb), around = { basins: FX.filter(y => BASIN.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.4).map(y => y.b), stands: FX.filter(y => y !== x && UNDER.has(y.t) && Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 2.8).map(y => y.b) }; let R = roomOfToilet(x.b, { segs: S2, ...around }), w = R && wallShare(R.poly, S1), door = null;
+    /* 洗面所・浴室の区画に入っている、ほかに便器も小便器も無い便器だけ、ガラスのトイレかを見る（大きい便所のブースには使わない） */
+    if (!R || w.share < 0.5) { const H = F.filter(f => f && f.poly && f.poly.length > 2 && pip(...c, f.poly)).sort((p, q) => p.area - q.area)[0], by = FX.filter(y => y !== x && (H ? pip(...mid(y), H.poly) : Math.hypot(mid(y)[0] - c[0], mid(y)[1] - c[1]) < 3));   // H が無い：トイレの所が、どの区画にもなっていない
+      if (!(H && (H.hand || out(H))) && by.some(y => BASIN.has(y.t) || y.t === 'bath') && !by.some(y => y.t === 'toilet' || y.t === 'urinal')) for (const g of glassSeals(x.b, S1)) { if (H && H.area - g.area < 1.5) continue; const R2 = roomOfToilet(x.b, { segs: S2.concat(g.seals), ...around, basins: [] }); if (!R2 || R2.area < 0.8 || R2.area > 3 || Math.abs(R2.area - g.area) > 0.25 * g.area) continue; const w2 = wallShare(R2.poly, S1); if (w2.share < 0.3) continue; R = R2; w = w2; door = glassDoor(R2.poly, S1) || true; break; } }
+    if (!R) { no(x, 'open'); continue; }
     if (WC.filter(y => pip(...mid(y), R.poly)).length > 2 || FX.some(y => y.t === 'kitchen' && pip(...mid(y), R.poly)) || (texts || []).some(t => t && scopeKind(t.t) && pip(+t.x, +t.y, R.poly))) { no(x, 'two'); continue; }
-    if (slant(R.poly, S2) > 0.35) { no(x, 'arc'); continue; }   // 扉と分かっていない円弧がふちになっている（扉の振れる所まで広がっている）
-    const w = wallShare(R.poly, S1); if (w.share < 0.5) { no(x, 'thin ' + r2(w.share)); continue; }
+    if (!door && slant(R.poly, S2) > 0.35) { no(x, 'arc'); continue; }   // 扉と分かっていない円弧がふちになっている（扉の振れる所まで広がっている）
+    if (w.share < 0.5 && !door) { no(x, 'thin ' + r2(w.share)); continue; }
     /* 部屋と重なっている区画 */
     const rb = boxOf(R.poly), cs = 0.02, G = { x0: rb[0], y0: rb[1], cs, W: Math.ceil((rb[2] - rb[0]) / cs) + 1, H: Math.ceil((rb[3] - rb[1]) / cs) + 1 }, on = new Uint8Array(G.W * G.H); paint(R.poly, G, k => { on[k] = 1; });
     const over = []; for (const f of F) { if (!f || !f.poly || f.poly.length < 3 || !(f.area > 0) || !hitBox(boxOf(f.poly), rb)) continue; let n = 0; paint(f.poly, G, k => { if (on[k]) n++; }); const a = n * cs * cs; if (a > 0.03) over.push({ f, in: a, rest: Math.max(0, pArea(f.poly) - a) }); }
@@ -110,7 +142,7 @@ export function splitToilets({ faces = [], fixtures = [], segs = [], walls = nul
     if (isRoom && own.rest > Math.max(0.15, own.f.area * 0.25)) { no(x, 'shape'); continue; }
     if (big.some(o => o.rest < 0.5)) { no(x, 'small'); continue; }
     if (big.length > 2) { no(x, 'many'); continue; }
-    const line = Math.max(0, ...big.map(o => w.bare.reduce((n, [u, v, l]) => n + (pip(u, v, o.f.poly) ? l : 0), 0))); if (line > 1) { no(x, 'line ' + r2(line)); continue; }
+    const line = Math.max(0, ...big.map(o => w.bare.reduce((n, [u, v, l]) => n + (pip(u, v, o.f.poly) ? l : 0), 0))); if (line > 1 && !door) { no(x, 'line ' + r2(line)); continue; }
     /* 切り取る：部屋と、まわりの壁の帯を抜き、残りの一番大きい所を元の部屋にする */
     let bad = null; const parts = [];
     const carve = (o, fb, c2) => { const K = { x0: fb[0] - c2 * 2, y0: fb[1] - c2 * 2, cs: c2, W: Math.ceil((fb[2] - fb[0]) / c2) + 4, H: Math.ceil((fb[3] - fb[1]) / c2) + 4 }, g = new Int32Array(K.W * K.H);
@@ -146,6 +178,11 @@ export function splitToilets({ faces = [], fixtures = [], segs = [], walls = nul
       res.cut[f.i] = { face: { ...f }, open: runs, into: isRoom ? [i, ...ex] : [i, T.i, ...ex] }; });
     /* 部屋の途中になった「扉の無い開口」は消す */
     if (op[String(T.i)]) { op[String(T.i)] = op[String(T.i)].filter(r => r.ty === 'd' || !r.a || !r.b || edgeD((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, R.poly) <= 0.06); if (!op[String(T.i)].length) delete op[String(T.i)]; }
+    /* ガラスの扉：トイレと、切り取った残りの両方に付ける */
+    if (door && door !== true) { const L = Math.hypot(door[1][0] - door[0][0], door[1][1] - door[0][1]), n = [-(door[1][1] - door[0][1]) / L, (door[1][0] - door[0][0]) / L], m = [(door[0][0] + door[1][0]) / 2, (door[0][1] + door[1][1]) / 2], q = pip(m[0] + n[0] * 0.1, m[1] + n[1] * 0.1, R.poly) ? -1 : 1, D = k => ({ ty: 'd', a: door[0].map(r3), b: door[1].map(r3), n: [r3(n[0] * q * k), r3(n[1] * q * k)], len: r2(L), src: 'glass' }), had = i => (op[String(i)] || []).some(r => r.ty === 'd' && r.a && r.b && Math.hypot((r.a[0] + r.b[0]) / 2 - m[0], (r.a[1] + r.b[1]) / 2 - m[1]) < 0.4);
+      if (!had(T.i)) op[String(T.i)] = [...(op[String(T.i)] || []), D(1)]; parts.map(p => swap.get(p.o.f)).forEach(z => { if (!had(z.i) && edgeD(m[0] + n[0] * q * 0.05, m[1] + n[1] * q * 0.05, z.poly) < 0.15) op[String(z.i)] = [...(op[String(z.i)] || []), D(-1)]; }); }
+    /* となりの切れ端に「トイレ」の字の名前だけが付いていた時（字は切り分けたトイレの中にある）は、名前を外す（担当表46番。洗面所の切れ端が「トイレ」のままで、部屋の名前が「洗面化粧台・トイレ」になっていた） */
+    if (nm) F.forEach(f => { if (f === own?.f || swap.has(f) || f.hand || f.name !== nm || FX.some(y => /^(toilet|urinal)$/.test(y.t) && pip(...mid(y), f.poly)) || !f.poly.some(q => edgeD(q[0], q[1], R.poly) <= 0.5) || (texts || []).some(t => t && nk(t.t) === nk(nm) && pip(+t.x, +t.y, f.poly))) return; swap.set(f, { ...f, name: '' }); });
     F = F.map(f => (swap.has(f) ? swap.get(f) : isRoom && f === own.f ? T : f)); if (!isRoom) F = F.concat([T]); F = F.concat(extra);
     res.done.push({ i: T.i, area: T.area, name: nm, room: !!isRoom, from: gone, rest: parts.map(p => swap.get(p.o.f).i), wall: r2(w.share), taken: big.map(o => r2(o.in)), was: own ? own.f.area : 0, ...(extra.length ? { extra: extra.map(z => z.i) } : {}) });
   }

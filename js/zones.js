@@ -9,6 +9,7 @@
  * 面積は格子からの概算で、区画の面積とは別物（見積には使わない）。 */
 
 import { joinTexts, classify, isRoomName, isLabelName, cleanRoomName } from './reader2/text.js';
+import { tubIn } from './headname.js';
 
 const NOTE_RE = /^(壁|床|天井|巾木)\s*[:：]|^CH\s*[=＝:：]/i;
 /* 画面に出す・部屋に付ける候補の名前：「CH=3012」「壁：クロス」のような注記だけの物は名前にしない（部屋らしさの手がかり roomjudge.js では、注記のある所として使う・2026-12-27） */
@@ -568,6 +569,8 @@ export function labelPt(P, near) {
  *   1. 候補と違う名前の区画（0.8㎡ 以上）。同じ名前でも、それぞれに名前の書いてある 3㎡ 以上の部屋（2つある「BEDROOM」。廊下・便所・階段は別）
  *   2. 名前の無い 3㎡ 以上の区画（廊下の候補に入っていた、寮の浴室や 35㎡ の部屋）。便所の候補（ブースと手洗いの所）・階段の候補・器具が半分以上を占める区画（浴槽の所）は分けない。
  *      廊下の候補では、器具の無い幅 2.5m 以下の区画も、廊下の続きと見て分けない
+ *   3. 便所の名前でない候補（洗面所・浴室・廊下・用具庫）の中の、便器が1つだけある 6㎡ までの区画（担当表46番）。洗面所の中のガラスのトイレ、廊下の候補に入っていたユニットバスなど。
+ *      小便器のある候補と、部屋の名前が無くて便器が2つ以上ある候補（名前の無い便所のブース）は分けない（CH2400・床：〜 のような注記は、部屋の名前ではない）。ただし浴槽のある候補からは分ける
  * 人が直した候補（fixed）は変えない。戻り：{ zones, parted: [分けた区画の番号] } */
 const HALL_RE = /廊下|通路|ホール|HALL|CORRIDOR|ロビー|前室/i, WC_RE = /便所|トイレ|化粧室|手洗|WC|TOILET|RESTROOM|LAVATORY/i, STAIR_RE = /階段|STAIR|EV|エレベ/i;
 export function partZones({ zones = [], faces = [], texts = [], segs = [], open = {}, off = {}, marks = null, fixtures = [] } = {}, id = null) {
@@ -585,21 +588,24 @@ export function partZones({ zones = [], faces = [], texts = [], segs = [], open 
     const L = (z.faces || []).filter(i => byI.has(i) && !out(i)).map(i => byI.get(i)); Z.push(z); if (z.fixed || L.length < 2) continue;
     /* 線の無い所でつながっている区画どうしを1組にする */
     const box = f => { const xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]); return [Math.min(...xs) - 0.35, Math.min(...ys) - 0.35, Math.max(...xs) + 0.35, Math.max(...ys) + 0.35]; }, B = L.map(box), g = L.map((_, k) => k), root = k => (g[k] === k ? k : (g[k] = root(g[k])));
-    const near = (i, j) => !(i === j || root(i) === root(j) || B[i][2] < B[j][0] || B[j][2] < B[i][0] || B[i][3] < B[j][1] || B[j][3] < B[i][1]), link = S => L.forEach((f, i) => L.forEach((h, j) => { if (near(i, j) && joined(f, [h], S, doorsOf(f))) g[root(i)] = root(j); }));
+    const near = (i, j) => !(i === j || root(i) === root(j) || B[i][2] < B[j][0] || B[j][2] < B[i][0] || B[i][3] < B[j][1] || B[j][3] < B[i][1]), link = S => L.forEach((f, i) => L.forEach((h, j) => { if (near(i, j) && joined(f, [h], S, [...doorsOf(f), ...doorsOf(h)])) g[root(i)] = root(j); }));
     link(segs);
     /* タイルの目地で切れているだけの所（外のテラスの端の1列）は、つながっている物とする（担当表45番） */
     if (L.some((_, k) => root(k) !== root(0))) { const J = tileJoints(segs, [Math.min(...B.map(b => b[0])), Math.min(...B.map(b => b[1])), Math.max(...B.map(b => b[2])), Math.max(...B.map(b => b[3]))]); if (J.size) link(segs.filter(s => !J.has(s))); }
     const by = new Map(); L.forEach((f, k) => { const r = root(k); if (!by.has(r)) by.set(r, []); by.get(r).push(f); }); if (by.size < 2) continue;
     const zn = zoneLabel(z), zk = nkey(zn), G = [...by.values()].map(F => ({ F, area: F.reduce((t, f) => t + f.area, 0), names: [...new Set(F.flatMap(nameOf))] }));
     const kin = G.filter(c => zn && c.names.some(n => same(n, zn))), main = (kin.length ? kin : G).reduce((p, q) => (q.area > p.area ? q : p)), fixedKind = HALL_RE.test(zn) || WC_RE.test(zk) || STAIR_RE.test(zk);
+    const Xz = L.flatMap(inside), nWC = Xz.filter(x => x.t === 'toilet').length, room = !!zn && isRoomName(zn) && !isLabelName(zn) && !NOTE_RE.test(zn);
+    const wcRoom = c => { const X = c.F.flatMap(inside); return !WC_RE.test(zk) && !STAIR_RE.test(zk) && c.area >= 0.8 && c.area <= 6 && X.filter(x => x.t === 'toilet').length === 1 && !Xz.some(x => x.t === 'urinal') && (room || nWC === 1 || Xz.some(x => x.t === 'bath' && !X.includes(x))); };
     const go = G.filter(c => { if (c === main) return false;
+      if (wcRoom(c)) return true;
       if (kin.includes(c)) return c.area >= 3 && !fixedKind;
       if (zn && c.names.length) return c.area >= 0.8;
       if (c.names.length || c.F.some(f => f.name) || c.area < 3 || WC_RE.test(zk) || STAIR_RE.test(zk)) return false;
       const X = c.F.flatMap(inside); return !(X.some(x => size(x) >= 0.5 * c.area) || HALL_RE.test(zn) && !X.length && c.F.every(narrow)); });
     if (!go.length) continue;
     const S = new Set(go.flatMap(c => c.F.map(f => f.i))), sum = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10, keep = z.faces.filter(i => !S.has(i)); Z[Z.length - 1] = { ...z, faces: keep, area: sum(keep) };
-    for (const c of go) { const I = c.F.map(f => f.i), f = c.F.reduce((p, q) => (q.area > p.area ? q : p)); parted.push(...I); const o = { ...(id ? { id: id(), fixed: false } : {}), name: c.names.slice(0, 2).join('・'), faces: I, area: sum(I), x: f.cx, y: f.cy }; (o.name ? Z : late).push(o); }
+    for (const c of go) { const I = c.F.map(f => f.i), f = c.F.reduce((p, q) => (q.area > p.area ? q : p)); parted.push(...I); const o = { ...(id ? { id: id(), fixed: false } : {}), name: c.names.slice(0, 2).join('・') || (wcRoom(c) && !c.F.some(f => (fixtures || []).some(x => x && x.b && x.t === 'bath' && tubIn(x.b, f.poly))) ? 'トイレ' : ''), faces: I, area: sum(I), x: f.cx, y: f.cy }; (o.name ? Z : late).push(o); }
   }
   /* 壁の向こうの小さい床（窓の内側の細い帯・入口のくぼみ）が離れた部屋の候補に入っているのを、線1本で接している部屋の候補へ移す（担当表45番）。
    * 名前の無い 3㎡ 未満の区画で、自分の候補の区画とはつながっても接してもいず、3倍以上広い1つの区画に、まわりの4割以上で接している物だけ */
