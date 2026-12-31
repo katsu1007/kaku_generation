@@ -585,7 +585,10 @@ export function partZones({ zones = [], faces = [], texts = [], segs = [], open 
     const L = (z.faces || []).filter(i => byI.has(i) && !out(i)).map(i => byI.get(i)); Z.push(z); if (z.fixed || L.length < 2) continue;
     /* 線の無い所でつながっている区画どうしを1組にする */
     const box = f => { const xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]); return [Math.min(...xs) - 0.35, Math.min(...ys) - 0.35, Math.max(...xs) + 0.35, Math.max(...ys) + 0.35]; }, B = L.map(box), g = L.map((_, k) => k), root = k => (g[k] === k ? k : (g[k] = root(g[k])));
-    L.forEach((f, i) => L.forEach((h, j) => { if (i === j || root(i) === root(j) || B[i][2] < B[j][0] || B[j][2] < B[i][0] || B[i][3] < B[j][1] || B[j][3] < B[i][1]) return; if (joined(f, [h], segs, doorsOf(f))) g[root(i)] = root(j); }));
+    const near = (i, j) => !(i === j || root(i) === root(j) || B[i][2] < B[j][0] || B[j][2] < B[i][0] || B[i][3] < B[j][1] || B[j][3] < B[i][1]), link = S => L.forEach((f, i) => L.forEach((h, j) => { if (near(i, j) && joined(f, [h], S, doorsOf(f))) g[root(i)] = root(j); }));
+    link(segs);
+    /* タイルの目地で切れているだけの所（外のテラスの端の1列）は、つながっている物とする（担当表45番） */
+    if (L.some((_, k) => root(k) !== root(0))) { const J = tileJoints(segs, [Math.min(...B.map(b => b[0])), Math.min(...B.map(b => b[1])), Math.max(...B.map(b => b[2])), Math.max(...B.map(b => b[3]))]); if (J.size) link(segs.filter(s => !J.has(s))); }
     const by = new Map(); L.forEach((f, k) => { const r = root(k); if (!by.has(r)) by.set(r, []); by.get(r).push(f); }); if (by.size < 2) continue;
     const zn = zoneLabel(z), zk = nkey(zn), G = [...by.values()].map(F => ({ F, area: F.reduce((t, f) => t + f.area, 0), names: [...new Set(F.flatMap(nameOf))] }));
     const kin = G.filter(c => zn && c.names.some(n => same(n, zn))), main = (kin.length ? kin : G).reduce((p, q) => (q.area > p.area ? q : p)), fixedKind = HALL_RE.test(zn) || WC_RE.test(zk) || STAIR_RE.test(zk);
@@ -598,7 +601,72 @@ export function partZones({ zones = [], faces = [], texts = [], segs = [], open 
     const S = new Set(go.flatMap(c => c.F.map(f => f.i))), sum = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10, keep = z.faces.filter(i => !S.has(i)); Z[Z.length - 1] = { ...z, faces: keep, area: sum(keep) };
     for (const c of go) { const I = c.F.map(f => f.i), f = c.F.reduce((p, q) => (q.area > p.area ? q : p)); parted.push(...I); const o = { ...(id ? { id: id(), fixed: false } : {}), name: c.names.slice(0, 2).join('・'), faces: I, area: sum(I), x: f.cx, y: f.cy }; (o.name ? Z : late).push(o); }
   }
-  return { zones: parted.length ? [...Z, ...late] : zones, parted };
+  /* 壁の向こうの小さい床（窓の内側の細い帯・入口のくぼみ）が離れた部屋の候補に入っているのを、線1本で接している部屋の候補へ移す（担当表45番）。
+   * 名前の無い 3㎡ 未満の区画で、自分の候補の区画とはつながっても接してもいず、3倍以上広い1つの区画に、まわりの4割以上で接している物だけ */
+  const Y = (parted.length ? [...Z, ...late] : zones || []).map(z => ({ z, I: z.faces || [] })), moved = [], tot = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10;
+  for (const y of Y) {
+    if (y.z.fixed) continue; const L = y.I.filter(i => byI.has(i) && !out(i)).map(i => byI.get(i)); if (L.length < 2) continue;
+    const top = L.reduce((p, q) => (q.area > p.area ? q : p)); if (!top.name && top.area < 3) continue;   // 切れ端どうしの候補は見ない
+    for (const f of L) {
+      if (f === top || f.name || f.area >= 3 || f.area < 0.3) continue; const c = touching(f, all.filter(g => g !== f && !out(g.i))), rest = L.filter(g => g !== f && y.I.includes(g.i)); if (rest.some(g => c.has(g.i))) continue;
+      const [g, len] = [...c].sort((p, q) => q[1] - p[1])[0] || []; if (g == null || len < 0.4 * c.per || byI.get(g).area < 3 * f.area || joined(f, rest, segs, doorsOf(f))) continue;
+      const to = Y.find(o => o !== y && !o.z.fixed && o.I.includes(g)); if (!to) continue;
+      y.I = y.I.filter(i => i !== f.i); to.I = to.I.includes(f.i) ? to.I : [...to.I, f.i]; moved.push(f.i);
+    }
+  }
+  return { zones: moved.length ? Y.map(({ z, I }) => (I === z.faces || !z.faces ? z : { ...z, faces: I, area: tot(I) })) : parted.length ? Y.map(y => y.z) : zones, parted, moved };
+}
+/* 区画 f のふちに、線1本（5cm まで）で接している区画と、その長さ。per：f のまわりの長さ */
+function touching(f, L) {
+  const M = new Map(), xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]), near = L.filter(g => { const X = g.poly.map(p => p[0]), Y = g.poly.map(p => p[1]); return Math.max(...X) >= Math.min(...xs) - 0.1 && Math.min(...X) <= Math.max(...xs) + 0.1 && Math.max(...Y) >= Math.min(...ys) - 0.1 && Math.min(...Y) <= Math.max(...ys) + 0.1; }); M.per = 0;
+  f.poly.forEach((a, k) => { const b = f.poly[(k + 1) % f.poly.length], n = Math.hypot(b[0] - a[0], b[1] - a[1]); M.per += n; if (n < 0.05) return; const nx = -(b[1] - a[1]) / n, ny = (b[0] - a[0]) / n;
+    for (let t = 0.05; t < n; t += 0.1) for (const s of [1, -1]) { const x = a[0] + (b[0] - a[0]) * t / n + nx * s * 0.05, y = a[1] + (b[1] - a[1]) * t / n + ny * s * 0.05; if (inPoly(x, y, f.poly)) continue; const g = near.find(g => inPoly(x, y, g.poly)); if (g) M.set(g.i, (M.get(g.i) || 0) + 0.1); } });
+  return M;
+}
+/* 範囲 B の中の、タイルの目地の線（縦・横の線だけ）。次が全部そろった線：
+ *   ・同じ長さだけ並ぶ平行な線が、同じ間（20cm〜1m・ちがい 12% まで）であと2本ある（両どなり、または片側に続けて2本）
+ *   ・直角の線が3本以上、同じ間で、1本のままこの線の両側へ間の半分以上突き抜けている（壁の線は、両側の部屋の目地がそこで止まるので当たらない）
+ * 戻り：目地の線の Set（segs の中の物そのもの） */
+export function tileJoints(segs = [], B = null) {
+  const R = new Set(), T = 0.004, V = [new Map(), new Map()];   // V[0]＝縦の線（位置＝x）、V[1]＝横の線（位置＝y）
+  for (const s of segs || []) { if (!s) continue; const dx = Math.abs(s[2] - s[0]), dy = Math.abs(s[3] - s[1]), k = dx <= T && dy >= 0.3 ? 0 : dy <= T && dx >= 0.3 ? 1 : -1; if (k < 0) continue; const at = (s[k] + s[k + 2]) / 2, a = Math.min(s[1 - k], s[3 - k]), b = Math.max(s[1 - k], s[3 - k]);
+    if (B && (at < B[k] || at > B[k + 2] || b < B[1 - k] || a > B[3 - k])) continue; const q = Math.round(at / 0.01); if (!V[k].has(q)) V[k].set(q, { at, R: [], S: [] }); const o = V[k].get(q); o.R.push([a, b]); o.S.push(s); }
+  const L = V.map(M => [...M.values()].map(o => { const r = []; o.R.sort((p, q) => p[0] - q[0]).forEach(([a, b]) => { const t = r[r.length - 1]; if (t && a <= t[1] + 0.15) t[1] = Math.max(t[1], b); else r.push([a, b]); }); return { ...o, r }; }).sort((p, q) => p.at - q.at));   // 家具で途切れた目地は 15cm までつなぐ
+  if (L[0].length < 3 || L[1].length < 3) return R;
+  const has = (o, a, b) => o.r.some(q => Math.min(q[1], b) - Math.max(q[0], a) >= 0.8 * (b - a)), eq = (p, q) => Math.abs(p - q) <= 0.12 * Math.max(p, q);
+  for (const k of [0, 1]) for (const o of L[k]) for (const s of o.S) {   // 調べる線は、つなぐ前の物（その先の浴槽の線とつながると、長さが合わなくなる）
+    const a = Math.min(s[1 - k], s[3 - k]), b = Math.max(s[1 - k], s[3 - k]);
+    if (b - a < 0.6 || o.S.some(t => t !== s && Math.min(b, Math.max(t[1 - k], t[3 - k])) - Math.max(a, Math.min(t[1 - k], t[3 - k])) > 0.5)) continue;   // 目地の上に、もう1本線を重ねてある所（方眼の上に描いた壁など）は使わない
+    const P = L[k].filter(q => q !== o && Math.abs(q.at - o.at) <= 2.1 && has(q, a, b)).map(q => q.at - o.at), up = P.filter(d => d >= 0.2 && d <= 1), dn = P.filter(d => d <= -0.2 && d >= -1).map(d => -d);
+    const step = up.find(d => dn.some(e => eq(d, e)) || P.some(e => e > d && eq(e - d, d))) || dn.find(d => P.some(e => -e > d && eq(-e - d, d))); if (!step) continue;
+    const C = L[1 - k].filter(q => q.at > a && q.at < b && q.R.some(r => r[0] <= o.at - step / 2 && r[1] >= o.at + step / 2)).map(q => q.at);
+    if (C.some((c, i) => i && C[i + 1] != null && c - C[i - 1] >= 0.2 && C[i + 1] - c <= 1 && eq(c - C[i - 1], C[i + 1] - c))) R.add(s);
+  }
+  return R;
+}
+/* 造り付けの浴槽（湯口のある温泉。js/fixextra.js の built）と、その洗い場を1つの候補にする（担当表45番）。
+ * 壁の向こうの室内の浴室と1つの候補になっていたり、名前の書いてある洗い場（「屋外温泉」）と別の候補になっていた。
+ *   浴槽の区画：浴槽が半分以上入っていて、区画の半分以上が浴槽の物
+ *   洗い場：浴槽のふちから 22cm まで（ふちの石の幅。壁は 26cm 以上あった）の所に、辺の 1/4 以上並んでいる、候補に入っている区画
+ * どれかが浴室・温泉の名前の候補の物なら、その候補へ。無ければ名前の無い候補にする。人が直した候補は変えない。戻り：{ zones, tubs: [組にした区画の番号の並び] } */
+const TUB_RE = /温泉|露天|浴|風呂|BATH/i, RIM = 0.22;
+export function tubZones({ zones = [], faces = [], fixtures = [], off = {} } = {}, id = null) {
+  const F = (faces || []).filter(f => f && f.poly && f.poly.length >= 3), byI = new Map(F.map(f => [f.i, f])), live = f => !(off && off[f.i]), tubs = []; let Z = zones || [];
+  const at = (x, y) => F.find(f => inPoly(x, y, f.poly)), sum = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10;
+  for (const x of fixtures || []) {
+    if (!x || !x.b || !x.built || x.off) continue; const b = [Math.min(x.b[0], x.b[2]), Math.min(x.b[1], x.b[3]), Math.max(x.b[0], x.b[2]), Math.max(x.b[1], x.b[3])], w = b[2] - b[0], h = b[3] - b[1], N = 20, own = new Map(), side = new Map();
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const f = at(b[0] + w * (i + 0.5) / N, b[1] + h * (j + 0.5) / N); if (f) own.set(f, (own.get(f) || 0) + 1 / N / N); }
+    for (const [ox, oy, ux, uy, l] of [[b[0], b[1], -1, 0, h], [b[2], b[1], 1, 0, h], [b[0], b[1], 0, -1, w], [b[0], b[3], 0, 1, w]]) { const H = new Map(), M = 40; for (let i = 0; i < M; i++) { const t = l * (i + 0.5) / M; for (let d = 0.01; d <= RIM; d += 0.01) { const f = at(ox + ux * d + (ux ? 0 : t), oy + uy * d + (ux ? t : 0)); if (f) { H.set(f, (H.get(f) || 0) + 1 / M); break; } } } H.forEach((v, f) => side.set(f, Math.max(side.get(f) || 0, v))); }
+    const zoneOf = i => Z.find(z => (z.faces || []).includes(i)), tub = [...own].filter(([f, v]) => v >= 0.5 && v * w * h >= 0.5 * f.area && live(f)).map(e => e[0]), wash = [...side].filter(([f, v]) => v >= 0.25 && !tub.includes(f) && live(f) && zoneOf(f.i)).map(e => e[0]);
+    const G = [...tub, ...wash].map(f => f.i), from = [...new Set(G.map(zoneOf).filter(Boolean))]; if (!tub.length || !from.length || from.some(z => z.fixed)) continue;
+    const rest = z => z.faces.filter(i => !G.includes(i) && byI.has(i) && live(byI.get(i))), named = G.map(i => byI.get(i)).filter(f => TUB_RE.test(nkey(f.name))).map(f => zoneOf(f.i)).find(z => z && TUB_RE.test(nkey(zoneLabel(z))));
+    const home = named || from.find(z => !rest(z).length) || null; if (home && from.length === 1 && G.every(i => home.faces.includes(i)) && (named || !rest(home).length)) continue;   // もう1つの候補になっている
+    const take = [...G, ...from.filter(z => z !== home && !rest(z).length).flatMap(z => z.faces)], S = new Set(take);
+    Z = Z.map(z => { if (z === home) { const I = [...new Set([...z.faces, ...take])]; return { ...z, faces: I, area: sum(I.filter(i => byI.has(i) && live(byI.get(i)))) }; } if (!from.includes(z)) return z; const I = z.faces.filter(i => !S.has(i)); return I.length ? { ...z, faces: I, area: sum(I) } : null; }).filter(Boolean);
+    if (!home) { const f = G.map(i => byI.get(i)).reduce((p, q) => (q.area > p.area ? q : p)); Z = [...Z, { ...(id ? { id: id(), fixed: false } : {}), name: '', faces: take, area: sum(take), x: f.cx, y: f.cy }]; }
+    tubs.push(G);
+  }
+  return { zones: Z, tubs };
 }
 /* 区画 f のふちが、L の区画と、線の無い所（40cm 以上）でつながっているか。doors：扉の線（閉まっている物として見る） */
 function joined(f, L, segs, doors = []) {

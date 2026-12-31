@@ -290,11 +290,13 @@ export function ringDist(x, y, rings) { let d = Infinity; for (const P of rings 
 /* 壁の内側まで広げた床を使ってよい広さの上限。前の数え方（old）の 1.3倍＋0.5㎡ まで。それより広い時は、壁の切れ目から外へ漏れたと見て使わない。
  * ただし、前の数え方が少なすぎる時がある（2026-12-27。机の島の下が丸ごと抜けて、事務室が 88㎡ なのに 65㎡ になっていた・便器の小部屋の分が抜けていた）ので、次の分は認める
  *   ・区画の外枠の中の広さ（中にある、ほかの区画の分は引く）
- *   ・区画の外で見つかって、広げた床に入った衛生器具（便器・洗面台など）の分 */
+ *   ・区画の外で見つかって、広げた床に入った衛生器具（便器・洗面台など）の分
+ *   ・造り付けの浴槽（built）は、ふちの石と中の人の絵で区画が抜けているので、抜けている所だけ（担当表45番。浴槽 3.7㎡＋洗い場なのに 4.2㎡ になっていた） */
 export function shellLimit({ old, rings = [], faces = [], all = [], fixtures = [] } = {}) {
   const G = faces.filter(f => f && f.poly && f.poly.length >= 3), S = new Set(G);
   const net = G.reduce((t, f) => t + Math.abs(sArea(f.poly)) - all.filter(q => q && !S.has(q) && q.poly && q.poly.length >= 3 && q.area < f.area * 0.9 && pip(q.cx, q.cy, f.poly)).reduce((u, q) => u + Math.abs(sArea(q.poly)), 0), 0);
   const inS = (x, y) => rings.reduce((n, P) => n + (P && P.length >= 3 && pip(x, y, P) ? 1 : 0), 0) % 2 === 1;
-  const fx = fixtures.filter(x => x && x.b && x.t !== 'other').reduce((t, x) => { const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2; return inS(cx, cy) && !G.some(f => pip(cx, cy, f.poly)) ? t + Math.abs((x.b[2] - x.b[0]) * (x.b[3] - x.b[1])) : t; }, 0);
+  const fx = fixtures.filter(x => x && x.b && x.t !== 'other').reduce((t, x) => { const cx = (x.b[0] + x.b[2]) / 2, cy = (x.b[1] + x.b[3]) / 2, w = x.b[2] - x.b[0], h = x.b[3] - x.b[1], A = Math.abs(w * h); if (!inS(cx, cy)) return t; if (!G.some(f => pip(cx, cy, f.poly))) return t + A;
+    if (!x.built) return t; let n = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { const u = x.b[0] + w * (i + 0.5) / 20, v = x.b[1] + h * (j + 0.5) / 20; if (inS(u, v) && !G.some(f => pip(u, v, f.poly))) n++; } return t + A * n / 400; }, 0);
   return Math.max(old, net) * 1.3 + 0.5 + fx;
 }
