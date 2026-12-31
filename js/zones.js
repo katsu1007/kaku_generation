@@ -601,7 +601,27 @@ export function partZones({ zones = [], faces = [], texts = [], segs = [], open 
     const S = new Set(go.flatMap(c => c.F.map(f => f.i))), sum = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10, keep = z.faces.filter(i => !S.has(i)); Z[Z.length - 1] = { ...z, faces: keep, area: sum(keep) };
     for (const c of go) { const I = c.F.map(f => f.i), f = c.F.reduce((p, q) => (q.area > p.area ? q : p)); parted.push(...I); const o = { ...(id ? { id: id(), fixed: false } : {}), name: c.names.slice(0, 2).join('・'), faces: I, area: sum(I), x: f.cx, y: f.cy }; (o.name ? Z : late).push(o); }
   }
-  return { zones: parted.length ? [...Z, ...late] : zones, parted };
+  /* 壁の向こうの小さい床（窓の内側の細い帯・入口のくぼみ）が離れた部屋の候補に入っているのを、線1本で接している部屋の候補へ移す（担当表45番）。
+   * 名前の無い 3㎡ 未満の区画で、自分の候補の区画とはつながっても接してもいず、3倍以上広い1つの区画に、まわりの4割以上で接している物だけ */
+  const Y = (parted.length ? [...Z, ...late] : zones || []).map(z => ({ z, I: z.faces || [] })), moved = [], tot = I => Math.round(I.reduce((t, i) => t + (byI.has(i) ? byI.get(i).area : 0), 0) * 10) / 10;
+  for (const y of Y) {
+    if (y.z.fixed) continue; const L = y.I.filter(i => byI.has(i) && !out(i)).map(i => byI.get(i)); if (L.length < 2) continue;
+    const top = L.reduce((p, q) => (q.area > p.area ? q : p)); if (!top.name && top.area < 3) continue;   // 切れ端どうしの候補は見ない
+    for (const f of L) {
+      if (f === top || f.name || f.area >= 3 || f.area < 0.3) continue; const c = touching(f, all.filter(g => g !== f && !out(g.i))), rest = L.filter(g => g !== f && y.I.includes(g.i)); if (rest.some(g => c.has(g.i))) continue;
+      const [g, len] = [...c].sort((p, q) => q[1] - p[1])[0] || []; if (g == null || len < 0.4 * c.per || byI.get(g).area < 3 * f.area || joined(f, rest, segs, doorsOf(f))) continue;
+      const to = Y.find(o => o !== y && !o.z.fixed && o.I.includes(g)); if (!to) continue;
+      y.I = y.I.filter(i => i !== f.i); to.I = to.I.includes(f.i) ? to.I : [...to.I, f.i]; moved.push(f.i);
+    }
+  }
+  return { zones: moved.length ? Y.map(({ z, I }) => (I === z.faces || !z.faces ? z : { ...z, faces: I, area: tot(I) })) : parted.length ? Y.map(y => y.z) : zones, parted, moved };
+}
+/* 区画 f のふちに、線1本（5cm まで）で接している区画と、その長さ。per：f のまわりの長さ */
+function touching(f, L) {
+  const M = new Map(), xs = f.poly.map(p => p[0]), ys = f.poly.map(p => p[1]), near = L.filter(g => { const X = g.poly.map(p => p[0]), Y = g.poly.map(p => p[1]); return Math.max(...X) >= Math.min(...xs) - 0.1 && Math.min(...X) <= Math.max(...xs) + 0.1 && Math.max(...Y) >= Math.min(...ys) - 0.1 && Math.min(...Y) <= Math.max(...ys) + 0.1; }); M.per = 0;
+  f.poly.forEach((a, k) => { const b = f.poly[(k + 1) % f.poly.length], n = Math.hypot(b[0] - a[0], b[1] - a[1]); M.per += n; if (n < 0.05) return; const nx = -(b[1] - a[1]) / n, ny = (b[0] - a[0]) / n;
+    for (let t = 0.05; t < n; t += 0.1) for (const s of [1, -1]) { const x = a[0] + (b[0] - a[0]) * t / n + nx * s * 0.05, y = a[1] + (b[1] - a[1]) * t / n + ny * s * 0.05; if (inPoly(x, y, f.poly)) continue; const g = near.find(g => inPoly(x, y, g.poly)); if (g) M.set(g.i, (M.get(g.i) || 0) + 0.1); } });
+  return M;
 }
 /* 範囲 B の中の、タイルの目地の線（縦・横の線だけ）。次が全部そろった線：
  *   ・同じ長さだけ並ぶ平行な線が、同じ間（20cm〜1m・ちがい 12% まで）であと2本ある（両どなり、または片側に続けて2本）

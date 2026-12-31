@@ -30,6 +30,15 @@ test('候補：目地で切れているだけの床は分けない。同じ所�
   assert.deepEqual(key(partZones({ zones, faces: f2, segs: [...box(0, 0, 3.1, 6), [0.6, 0, 0.6, 6], [0.7, 0, 0.7, 6]] }).zones), ['1', '2']);
 });
 
+/* 外のテラス（1）・窓の壁の内側の細い床（2）・線1本で続くリビング（3） */
+test('候補：窓の内側の細い床は、外のテラスではなく、線1本で接しているリビングの候補へ', () => {
+  const faces = [R(1, 0, 0, 3, 6), R(2, 3.2, 1, 3.5, 5), R(3, 3.5, 0, 8, 6, 'リビング')], segs = [...box(0, 0, 3, 6), [3.2, 0, 3.2, 6], [3.5, 0, 3.5, 6]], Z = [{ id: 'a', name: '', faces: [1, 2], area: 19.2 }, { id: 'b', name: 'リビング', faces: [3], area: 27 }];
+  const r = partZones({ zones: Z, faces, segs }); assert.deepEqual(key(r.zones), ['1', '2+3']); assert.deepEqual(r.moved, [2]); assert.deepEqual(r.zones.map(z => z.area), [18, 28.2]);
+  assert.deepEqual(key(partZones({ zones: [{ ...Z[0], fixed: true }, Z[1]], faces, segs }).zones), ['1+2', '3']);   // 人が直した候補は変えない
+  assert.deepEqual(key(partZones({ zones: Z, faces: [faces[0], { ...faces[1], name: '物入' }, faces[2]], segs }).zones).includes('2+3'), false);   // 名前のある区画は動かさない
+  assert.deepEqual(key(partZones({ zones: Z, faces: [faces[0], faces[1], R(3, 3.7, 0, 8, 6, 'リビング')], segs }).zones), ['1+2', '3']);   // 壁をはさんでいる時も
+});
+
 /* 左：外の温泉（浴槽 2.3×1.6 と、ふちの石 15cm をはさんだ洗い場）、右：厚さ 30cm の壁の向こうの室内の浴室 */
 const tub = { t: 'bath', b: [0, 0, 2.3, 1.6], built: true }, F = [R(1, 0, 0, 2.3, 1.6), R(2, 0, 1.75, 1.6, 3.2), R(3, 2.6, 0, 4.4, 2.2, '浴室')];
 test('温泉：室内の浴室と1つの候補になっていた、外の浴槽と洗い場を分ける', () => {
