@@ -136,3 +136,11 @@ test('並んだ器具と器具の間（小便器の間 35cm）は壁ではない
   const inU = B => B.filter(q => q.a != null && id.has(q.a) && id.has(q.b)).length;
   assert.equal(inU(wallBands(segs, u, { fixtures: u, small: 0 })), 0); assert.ok(inU(wallBands(segs, u, { small: 0 })) > 0, '器具の箱を渡さなければ、今まで通り');
 });
+
+test('上限：造り付けの浴槽で区画が抜けている所の分は認める（担当表45番）', () => {
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], f = { i: 1, area: 2, poly: sq(0.5, 0.4, 2.1, 1.65), cx: 1.3, cy: 1 }, ring = [sq(0, 0, 2.4, 2.9)], tub = { t: 'bath', b: [0, 0, 2.4, 1.6] };
+  const base = shellLimit({ old: 2, rings: ring, faces: [f], all: [f], fixtures: [] });
+  assert.equal(shellLimit({ old: 2, rings: ring, faces: [f], all: [f], fixtures: [tub] }), base);   // ふつうの浴槽は、今まで通り
+  const got = shellLimit({ old: 2, rings: ring, faces: [f], all: [f], fixtures: [{ ...tub, built: true }] }) - base; assert.ok(got > 1.7 && got < 2.2, String(got));   // 浴槽 3.84㎡ のうち、区画に入っていない約 1.9㎡
+  assert.equal(shellLimit({ old: 2, rings: [sq(5, 5, 6, 6)], faces: [f], all: [f], fixtures: [{ ...tub, built: true }] }), base);   // 広げた床に入っていない浴槽は足さない
+});
