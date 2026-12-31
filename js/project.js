@@ -58,7 +58,7 @@ import { applyEdgeFix, revertEdgeFix } from './facerepair.js';
 import { createShapeIndex } from './fixshape.js';
 import { planPropagation, outlinePoints, outlineSized, outlineDistance, signatureOf, signatureDistance, PROP_DIST_MAX } from './fixpropagate.js';
 import { judgeRooms, ROOM_JUDGE } from './roomjudge.js';
-import { computeZones, splitFacesByLine, detectTableAreas, nameLate, moveZone, nameNear, zoneLabel, fixLabels, tidyZones, partZones } from './zones.js';
+import { computeZones, splitFacesByLine, detectTableAreas, nameLate, moveZone, nameNear, zoneLabel, fixLabels, tidyZones, partZones, tubZones } from './zones.js';
 import { supplementFaces, polygonizeFaces } from './polygonize.js';
 import { extractDxfDims, checkDimensions, dimCheckFor } from './dxf-dims.js';
 import { estimateSymScale, symScaleFor, scaleCheck, scaleTargetFor, userCoef, scaleGeomBy } from './symscale.js';
@@ -2926,7 +2926,9 @@ function stepRooms(ctx) {
           /* 最後に、名前・番号の札を形の中へ入れ、同じ区画が2つ以上の候補に入っている所を1つにする（js/zones.js） */
           { const LF = fixLabels(D.plan.faces); if (LF !== D.plan.faces) D.plan = { ...D.plan, faces: LF }; if ((D.zones || []).length) D.zones = tidyZones(D.zones, D.plan.faces);
             /* 名前の違う部屋・壁の向こうの部屋が1つの候補に入っているのを分ける（担当表44番） */
-            if ((D.zones || []).length) D.zones = tidyZones(partZones({ zones: D.zones, faces: D.plan.faces, texts: tx, segs: D.plan.segs || [], open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || null, fixtures: SX }, () => uid('z')).zones, D.plan.faces); }
+            if ((D.zones || []).length) { const PZ = partZones({ zones: D.zones, faces: D.plan.faces, texts: tx, segs: D.plan.segs || [], open: D.open || {}, off: D.faceOff || {}, marks: (D.analysis && D.analysis.marks) || null, fixtures: SX }, () => uid('z')).zones;
+              /* 造り付けの浴槽と洗い場を1つの候補にする（担当表45番） */
+              D.zones = tidyZones(tubZones({ zones: PZ, faces: D.plan.faces, fixtures: SX, off: D.faceOff || {} }, () => uid('z')).zones, D.plan.faces); } }
           res.plan = D.plan;
         } catch (e2) { console.warn('区画の仕上げに失敗', e2); } }
         /* 疎な小記号の候補化（js/sparsecand.js、Manus吸収・第1弾）：現況図のように
