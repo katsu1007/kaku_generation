@@ -1,7 +1,7 @@
 /* 壁で囲まれたトイレを廊下から切り分ける決まり（js/toiletroom.js）のテスト。線と区画だけで決まりを確かめる（図面の正解・読み取りの点数ではない） */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitToilets, rezoneToilets, roomOfToilet, glassSeals } from '../js/toiletroom.js';
+import { splitToilets, rezoneToilets, roomOfToilet, glassSeals, panelLen, walledToilets } from '../js/toiletroom.js';
 const sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]], box = (a, b, c, d) => [[a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]];
 /* 1.5×1.6m のトイレ（x 0〜1.5・y 0〜1.6）。右の 0.45m は手洗いの台（手前の線 x=1.05・y 0.9〜1.6。その下は壁）。まわりは 12cm の壁（線2本）。上が廊下（y 1.72〜3） */
 const T = 0.12, inner = [[0, 0, 1.05, 0], [1.05, 0, 1.05, 1.6], [1.05, 0.9, 1.5, 0.9], [1.5, 0.9, 1.5, 1.6], [0, 1.6, 1.5, 1.6], [0, 0, 0, 1.6]], outer = [[-T, -T, 1.05 + T, -T], [1.05 + T, -T, 1.05 + T, 0.9 - T], [1.05 + T, 0.9 - T, 1.5 + T, 0.9 - T], [1.5 + T, 0.9 - T, 1.5 + T, 1.72], [-T, 1.72, 1.5 + T, 1.72], [-T, -T, -T, 1.72]];
@@ -84,4 +84,27 @@ test('切り分けたトイレの字の名前だけが、となりの切れ端�
   const rest = { i: 4, no: 2, name: 'トイレ', area: 1.5, poly: sq(1.5, 1.25, 3, 2.25) }, main = { ...gFace, area: 7.9, poly: [[0, 0], [3, 0], [3, 1.25], [1.5, 1.25], [1.5, 2.25], [3, 2.25], [3, 3.2], [0, 3.2]] }, wcT = { t: 'トイレ', x: 2, y: 0.9 };
   const go = texts => { const r = splitToilets({ faces: [main, rest], fixtures: [gWc, gSink], segs: gSegs, texts }); assert.equal(r.done.length, 1); return [r.faces.find(f => f.i === r.done[0].i).name, r.faces.find(f => f.i === 4).name]; };
   assert.deepEqual(go([wcT]), ['トイレ', '']); assert.deepEqual(go([wcT, { t: 'トイレ', x: 2, y: 2 }]), ['トイレ', 'トイレ']);
+});
+
+/* トイレブース（パネル）と、壁で囲まれた1人用のトイレの見分け（担当表47番）。1×1.5m のトイレ（区画 0）と、前の床（区画 1）。t：まわりの厚み */
+const around = t => [[0, 0, 1, 0], [1, 0, 1, 1.5], [1, 1.5, 0, 1.5], [0, 1.5, 0, 0], [-t, -t, 1 + t, -t], [1 + t, -t, 1 + t, 1.5 + t], [1 + t, 1.5 + t, -t, 1.5 + t], [-t, 1.5 + t, -t, -t]];
+const bF = { i: 0, no: 1, name: '', area: 1.5, poly: sq(0, 0, 1, 1.5) }, bHost = (name = '', t = 0.1) => ({ i: 1, no: 2, name, area: 9, poly: sq(-1, 1.5 + t, 2, 4.5) }), bWc = { t: 'toilet', b: [0.3, 0, 0.7, 0.7] };
+const kind = (t, o = {}) => { const h = o.host || bHost('', t); return walledToilets({ faces: [o.face || bF, h, ...(o.more || [])], fixtures: [bWc, ...(o.fx || [])], segs: [...around(t), ...(o.segs || [])], zones: o.zones || [], hosts: { 0: h } }).has(0) ? '部屋' : 'ブース'; };
+test('壁で囲まれた1人用のトイレは、トイレブースに数えない。薄い板のブースは数える（担当表47番）', () => {
+  near(panelLen(bF.poly, around(0.04)), 5, 0.1); assert.equal(panelLen(bF.poly, around(0.1)), 0);
+  assert.equal(panelLen(bF.poly, [...around(0.1), ...around(0.025).slice(4)]), 0, '仕上げの線が重なった壁は、板ではない');
+  assert.equal(kind(0.1), '部屋'); assert.equal(kind(0.04), 'ブース'); assert.equal(kind(0.025), 'ブース');
+  /* 壁の中ほどに付いた、開いた扉の板（厚み 4cm・70cm）があっても部屋 */
+  assert.equal(kind(0.1, { segs: [[-0.04, 0.2, -0.04, 0.9]] }), '部屋');
+  /* 切り分けたガラスのトイレ・ユニットバスは、薄い線で囲まれていても部屋 */
+  assert.equal(kind(0.04, { face: { ...bF, wcRoom: true } }), '部屋'); assert.equal(kind(0.04, { fx: [{ t: 'bath', b: [0.05, 0.75, 0.95, 1.45] }] }), '部屋');
+});
+test('大きい便所の中の大便器は、壁で囲まれていても、今まで通りブースに数える（担当表47番）', () => {
+  const z = (name, faces) => ({ zones: [{ id: 'a', name, faces }] });
+  assert.equal(kind(0.1, { fx: [{ t: 'urinal', b: [1, 2, 1.4, 2.4] }] }), 'ブース', 'ドアの外に小便器'); assert.equal(kind(0.1, { host: bHost('女子便所') }), 'ブース', 'ドアの外が便所');
+  assert.equal(kind(0.1, z('男子便所', [0, 1])), 'ブース', '男子便所の中'); assert.equal(kind(0.1, { ...z('便所', [0, 2]), more: [{ i: 2, no: 3, name: '', area: 1.5, poly: sq(1.1, 0, 2.1, 1.5) }], fx: [{ t: 'toilet', b: [1.4, 0, 1.8, 0.7] }] }), 'ブース', '同じ便所に便器が2つ');
+  /* 前の部屋が付いた「トイレ1」は、板が無ければ部屋、少しでもあればブース */
+  assert.equal(kind(0.1, z('トイレ1', [0, 1])), '部屋'); assert.equal(kind(0.04, z('トイレ1', [0, 1])), 'ブース');
+  /* 「トイレ」だけの候補は部屋。ほかの部屋のトイレがとなりにあっても同じ */
+  assert.equal(kind(0.1, z('トイレ', [0])), '部屋'); assert.equal(kind(0.1, { ...z('トイレ', [0]), more: [{ i: 2, no: 3, name: 'トイレ', area: 1.5, poly: sq(1.1, 0, 2.1, 1.5) }], fx: [{ t: 'toilet', b: [1.4, 0, 1.8, 0.7] }] }), '部屋');
 });

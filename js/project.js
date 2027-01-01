@@ -67,7 +67,7 @@ import { roomTypes } from './fixroom.js';
 import { findTroughs, findLabelled, findTubs, curvesOf, countKey } from './fixextra.js';
 import { findByForm } from './fixform.js';
 import { mergeBowls, bowlNote } from './bowltable.js';
-import { splitToilets, rezoneToilets } from './toiletroom.js';
+import { splitToilets, rezoneToilets, walledToilets } from './toiletroom.js';
 import { ringRooms, ringZones } from './ringroom.js';
 import { fixFloor } from './fixfloor.js';
 import { rimOf, USES, DEF_LM, needCount, pitchFor, luxOf, wirePlan, cableQty, pip, polyD, boothHosts } from './lighting.js';
@@ -870,11 +870,14 @@ export function countedFixtures(d) {
     return { t: (rec && rec.d === 'adopt' && rec.t) || shownFixType(TF, x, k), b: x.b || null, off: !use[k], ...(x.built ? { built: true } : {}) }; });
 }
 
-/* トイレブースの区画の番号（2.5㎡以下で便器が1つ・ドアのある区画）。「器具を明細に入れる」と、階ごとの内訳が使う。壁やガラスで囲まれたトイレの部屋（wcRoom。js/toiletroom.js が切り分けた物）は、パネルのブースではないので数えない（担当表46番） */
-export function boothFacesOf(d) {
-  const F = ((d && d.plan && d.plan.faces) || []).filter(f => f.poly && f.area >= .6), room = new Set(F.filter(f => f.wcRoom).map(f => String(f.i)));
-  try { return Object.keys(boothHosts(F, countedFixtures(d).filter(x => x && !x.off), d.doors || [])).filter(i => !room.has(i)).map(Number); }
-  catch (e) { console.warn('ブースを数えられませんでした', e); return []; }
+/* トイレブースの区画の番号（2.5㎡以下で便器が1つ・ドアのある区画）。「器具を明細に入れる」と、階ごとの内訳が使う。
+ * 壁やガラスで囲まれた1人用のトイレの部屋（js/toiletroom.js の walledToilets。住宅・店・ホテルのトイレ、ユニットバス）は、パネルのブースではないので数えない（担当表46番・47番） */
+export const boothFacesOf = d => boothSplit(d).booth;
+/* { booth: ブースの区画の番号, room: 壁で囲まれた1人用のトイレの区画の番号 } */
+export function boothSplit(d) {
+  try { const F = ((d && d.plan && d.plan.faces) || []).filter(f => f.poly && f.area >= .6), fx = countedFixtures(d).filter(x => x && !x.off), hosts = boothHosts(F, fx, d.doors || []), room = walledToilets({ faces: F, fixtures: fx, segs: (d.plan && d.plan.segs) || [], zones: d.zones || [], hosts }), K = Object.keys(hosts).map(Number);
+    return { booth: K.filter(i => !room.has(i)), room: K.filter(i => room.has(i)) }; }
+  catch (e) { console.warn('ブースを数えられませんでした', e); return { booth: [], room: [] }; }
 }
 
 /* 図面の器具の種類ごとの数（fixLinesDialog と同じ数え方）。数量の出どころ表示
@@ -1443,14 +1446,15 @@ function fixLinesDialog(p, after) {
   const bowlOf = t => bowlNote(fx.filter((x, k) => use[k] && effT(x, k) === t));   // ボウルが2つ以上の洗面台（1台にまとめて数えた物）
   const items = masterItems();
   /* 紙巻器・トイレブース（前のKAKUの「器具の数を明細に入れる」にあった行。移す時に抜けていた・かつ「トイレ用パーテーションの選択無くなった？」）：
-     紙巻器は便器1台に1個、ブースは図面のブースの区画（2.5㎡以下で便器が1つ・ドアのある区画）の数 */
+     紙巻器は便器1台に1個、ブースは図面のブースの区画（boothSplit）の数 */
   const XN = { paper: '紙巻器', booth: 'トイレブース', tub: '造り付けの浴槽（温泉など）' }, XI = { paper: ['fx-paper', 'w-fxAcc'], booth: ['fx-boothM', 'w-booth'], tub: ['s-b-tub', 's-l-tub-on'] }, XW = { paper: ['紙巻', 'トイレ小物'], booth: ['ブース'], tub: ['造り付けの浴槽', 'ユニットバス'] };   // tub：湯口のある浴槽。ユニットバスの値段で入れない
   const XNOTE = {};
-  if (c.toilet) { c.paper = c.toilet; XNOTE.paper = `便器1台に1個として ${c.toilet} 個`;
-    const nb = boothFacesOf(p.drawing).length;
-    c.booth = nb; XNOTE.booth = nb ? `ブースの区画から ${nb} 室` : '図面からブースが見つかりませんでした（数を入れてください）'; }
-  if (c.tub) XNOTE.tub = `図面で ${c.tub} 台`;
   const XHELP = { tub: '湯口（お湯の出る所）のある浴槽です。ユニットバスではないので、単価は見積もりを取って入れてください。湯口と洗い場の水栓は、別の行で足してください。' };
+  if (c.toilet) { c.paper = c.toilet; XNOTE.paper = `便器1台に1個として ${c.toilet} 個`;
+    const BS = boothSplit(p.drawing), nb = BS.booth.length, nr = BS.room.length;
+    c.booth = nb; XNOTE.booth = nb ? `ブースの区画から ${nb} 室` : nr ? '図面にブースはありません' : '図面からブースが見つかりませんでした（数を入れてください）';
+    if (nr) XHELP.booth = `壁で囲まれた1人用のトイレ ${nr} 室は、ブースに数えていません。パネルのブースにする時は、数を直してください。`; }
+  if (c.tub) XNOTE.tub = `図面で ${c.tub} 台`;
   const NM = t => XN[t] || FIX_NAMES[t], IT = t => XI[t] || FIX_ITEMS[t];
   const types = Object.keys(c).filter(t => IT(t));
   /* もう一度入れる時は、前に選んだ品目・数・単価から始める（前は標準の品目と単価に戻っていた） */
