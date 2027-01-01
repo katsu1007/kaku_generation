@@ -50,3 +50,33 @@ test('前のKAKUで「開口を引かない」にしていた案件は、移し�
   const [p] = convertOld([{ id: 3, openAuto: false, rooms: [{ name: '図面', plan: true, area: 13, peri: 14.4, ch: 2.4, openA: 1.7, openL: [['d', 0.85, 1.7]] }] }]);
   assert.equal(roomGeom(p.rooms[0]).wall, 34.56);
 });
+
+/* 図面の線を分けて置く（担当表6番・2026-12-25） */
+import { splitRec, joinRec, sigOf } from '../js/store.js';
+test('案件を分けて戻すと、元と同じ形になる。元の案件は変えない', () => {
+  const p = { id: 'p1', name: 'x', rooms: [{ id: 'r' }], drawing: { fileName: 'a.jww', fixG: 'M0 0L1 1', plan: { segs: [[0, 0, 1, 0, 'L'], [1, 0, 1, 1.25, 'L']], faces: [{ i: 1 }] } } };
+  const before = JSON.stringify(p);
+  const { rec, parts } = splitRec(p);
+  assert.equal(JSON.stringify(p), before);
+  assert.equal(rec.drawing.plan.segs, null);
+  assert.equal(rec.drawing.fixG, null);
+  assert.deepEqual(rec.drawing.plan.faces, [{ i: 1 }]);
+  assert.deepEqual(rec.__split, ['drawing.plan.segs', 'drawing.fixG']);
+  const got = Object.fromEntries(parts.map(x => [x.f.join('.'), x.v]));
+  assert.deepEqual(joinRec(rec, got), p);
+  /* 項目の並びも元と同じ */
+  assert.equal(JSON.stringify(joinRec(rec, got)), before);
+});
+test('図面の無い案件・分けていない記録はそのまま', () => {
+  const p = { id: 'p2', rooms: [] };
+  const { rec, parts } = splitRec(p);
+  assert.equal(parts.length, 0); assert.equal(rec.__split, undefined);
+  assert.deepEqual(joinRec(p, {}), p);
+});
+test('中身の印：同じ中身は同じ印、少しでも違えば違う印', () => {
+  const a = [[0, 0, 1.2345678, 2]], b = [[0, 0, 1.2345678, 2]], c = [[0, 0, 1.2345679, 2]];
+  assert.equal(sigOf(a), sigOf(b));
+  assert.notEqual(sigOf(a), sigOf(c));
+  assert.notEqual(sigOf([[1, 2], [3]]), sigOf([[1], [2, 3]]));
+  assert.notEqual(sigOf('M0 0'), sigOf('M0 1'));
+});
