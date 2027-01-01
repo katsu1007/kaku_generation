@@ -79,7 +79,7 @@ import { countElectrical, ELEC_KIND_LABEL } from './eleccount.js';
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 /* PDF の線を読んで、縮尺で実寸にした DXF の File にする。線がほとんど無い（スキャン）時は null。縮尺は図面の「1/100」などから、無ければ聞く */
 async function pdfAsDxf(file) {
-  let v = await pdfVectors(file);
+  let v = await pdfVectors(file), page = 1;
   /* 何ページもある PDF は、どのページを読むか聞く（1ページ目が表紙・表題の事がある） */
   if (v.pages > 1) {
     const pg = await new Promise(res => {
@@ -92,6 +92,7 @@ async function pdfAsDxf(file) {
     if (pg === 'cancel') return 'cancel';
     if (!pg) return null;
     if (pg !== 1) v = await pdfVectors(file, pg);
+    page = pg;
   }
   if (!isVectorPdf(v)) return null;
   let N = pdfScale(v.texts);
@@ -122,6 +123,8 @@ async function pdfAsDxf(file) {
   out.pdfView = { pen: penOf(v), pat: [...pat, ...(tex ? v.segs.map((s, i) => i).filter(i => tex.has(v.segs[i][4]) && !pat.has(i)) : [])].slice(0, 30000).map(i => v.segs[i].slice(0, 4).map(x => Math.round(x * k * 1000) / 1000)) };
   /* 凡例の色の見本と、同じ色の所（js/legend.js） */
   try { const L = legendColors(v, N); if (L.length) out.pdfView.legend = L; } catch (e) { console.warn('凡例の色を読めませんでした', e); }
+  /* 元の図面の絵（画面に出すだけ）。s＝絵の1ピクセルの m、hm＝用紙の高さの m。作れなくても読み取りは続ける */
+  try { const im = await pdfPageImage(file, page); if (im) out.pdfView.img = { src: im.src, w: im.w, h: im.h, s: im.pw * k / im.w, hm: im.ph * k }; } catch (e) { console.warn('元の図面の絵を作れませんでした', e); }
   return out;
 }
 const DWG_ACCEPT = IOS ? '' : '.jww,.jwc,.dxf,.pdf,application/pdf,image/*';
@@ -134,7 +137,7 @@ import { namesFromBoxes } from './finread.js';
 import { headNames, toiletNames } from './headname.js';
 import { openRoomFin, currentFin, SLOTS, slotItems, applySlot, inAnySlot, addRoomsToItem, removeRoomsFromLine } from './roomfin.js';
 import { openSketch } from './sketchui.js';
-import { pdfVectors, pdfScale, dimScale, vectorsToDxf, texturesOf, isVectorPdf, penOf, PDF_SCALES } from './pdfvec.js';
+import { pdfVectors, pdfScale, dimScale, vectorsToDxf, texturesOf, isVectorPdf, penOf, PDF_SCALES, pdfPageImage } from './pdfvec.js';
 import { patternLines } from './pdfpattern.js';
 import { legendColors } from './legend.js';
 import { legendRow, legendMarks, legendLines, bindLegend } from './legendui.js';
@@ -1960,10 +1963,10 @@ function stepRooms(ctx) {
     const lw = view ? view.lw : 0.02, ln = (q, c, w, dash) => `<line x1="${q[0]}" y1="${-q[1]}" x2="${q[2]}" y2="${-q[3]}" stroke="${c}" stroke-width="${w}" vector-effect="non-scaling-stroke" ${dash ? 'stroke-dasharray="6 4"' : ''} stroke-linecap="round"/>`;
     let h = '';
     if (mode === 'lineoff') {
-      (d.plan.offSegs || []).forEach(q => { h += ln(q, '#9aa0a6', 1.5, true); });
+      h += '<g class="pv-lines">'; (d.plan.offSegs || []).forEach(q => { h += ln(q, '#9aa0a6', 1.5, true); }); h += '</g>';
       /* 読み取りが使わなかった線（薄い青の点線）。選んだ種類は青で */
       const LK = lineKinds(d.plan), IG = LK.ign, useK = new Set((d.lineOff && d.lineOff.use) || []), ik = loIgn >= 0 && IG[loIgn] ? IG[loIgn][4] : -1;
-      IG.forEach((q, i) => { if (i !== loIgn) h += ln(q, q[4] === ik ? '#1a73e8' : useK.has(LK.gk[q[4]]) ? '#188038' : '#8ab4f8', q[4] === ik ? 2.5 : 1.2, true); });
+      h += '<g class="pv-lines">'; IG.forEach((q, i) => { if (i !== loIgn) h += ln(q, q[4] === ik ? '#1a73e8' : useK.has(LK.gk[q[4]]) ? '#188038' : '#8ab4f8', q[4] === ik ? 2.5 : 1.2, true); }); h += '</g>';   // 元の図面を出している時は隠す（css）
       if (ik >= 0) h += ln(IG[loIgn], '#1a73e8', 5);
       const LO = d.lineOff || {}, K = new Set(LO.keys || []);
       if (K.size && LK.gk && LK.sg) d.plan.segs.forEach((q, i) => { if (K.has(LK.gk[LK.sg[i]])) h += ln(q, '#d93025', 2.5, true); });

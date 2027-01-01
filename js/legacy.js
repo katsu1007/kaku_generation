@@ -147,6 +147,10 @@ export async function readWithFixtures(file, opt = {}) {
           return JSON.stringify({o,pat:P.pat.map(s=>{const a=KAKU_rerot([s[0],s[1]],M),b=KAKU_rerot([s[2],s[3]],M);return [q(a[0]),q(a[1]),q(b[0]),q(b[1])]})})})()`)); delete E.__kxPV;
         out.plan.pen = out.plan.segs.map(s => M2.o[s.join()] ?? M2.o[[s[2], s[3], s[0], s[1]].join()] ?? 1).join('');
         if (M2.pat.length) out.plan.patSegs = M2.pat;
+        /* 元の図面の絵：読み取りが図の向きを直した時も同じように回す。絵のピクセル (u,v) → 画面 (x,-y) の行列 */
+        const IM = file.pdfView.img;
+        if (IM) { const T = JSON.parse(E.eval(`JSON.stringify([[0,0],[1,0],[0,1]].map(p=>KAKU_rerot(p,rgM())))`)), e = T[0][0], f = T[0][1], a = T[1][0] - e, b = T[1][1] - f, c = T[2][0] - e, d = T[2][1] - f, S = IM.s;
+          out.plan.pdfImg = { src: IM.src, w: IM.w, h: IM.h, m: [a * S, -b * S, -c * S, d * S, c * IM.hm + e, -(d * IM.hm + f)] }; }
         /* 凡例の色の見本と同じ色の所：図の向きを直した時は、位置も同じように直す */
         if (file.pdfView.legend) { E.__kxLG = file.pdfView.legend.map(e => e.marks.map(m => m.q)); const Q = JSON.parse(E.eval('(()=>{const M=rgM(),q=v=>Math.round(v*1000)/1000;return JSON.stringify(window.__kxLG.map(e=>e.map(m=>m.map(p=>KAKU_rerot(p,M).map(q)))))})()')); delete E.__kxLG; out.plan.legend = file.pdfView.legend.map((e, i) => ({ ...e, marks: e.marks.map((m, j) => ({ ...m, q: Q[i][j] })) })); }
       } catch (e2) { console.warn('PDF の線の濃さをもらえませんでした', e2); } }
