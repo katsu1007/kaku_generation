@@ -15,6 +15,7 @@ import { uncoverRooms, wallShare } from './swallow.js';
 import { liveOpen } from './openkeys.js';
 import { scopeKind } from './outscope.js';
 import { isRoomName } from './reader2/text.js';
+import { tubIn } from './headname.js';
 
 const BASIN = new Set(['counter', 'sink']), UNDER = new Set(['toilet', 'urinal', 'slop']), STAND = new Set(['counter', 'sink', 'slop', 'kitchen', 'trough']);
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
@@ -206,4 +207,26 @@ export function rezoneToilets(zones = [], done = [], faces = [], texts = [], new
     if (take) { const L = d.rest.length ? take.faces.filter(i => d.rest.includes(i)) : take.faces, stay = take.faces.filter(i => !L.includes(i)); take.faces = [...stay, d.i]; take.area = sum(take.faces); if (L.length) Z.push(mk((F.get(L[0]) || {}).name || '', L)); }
     else Z.push(mk(d.name || 'トイレ', [d.i])); }
   return Z;
+}
+
+/* 区画のふちのうち、薄い板（すぐ外の線から 1.5〜6.5cm の所に2本目の線があり、その先 20cm までに線が無い＝便所のブースのパネル）に沿っている長さ（m）。壁（間が 6.5cm より広い2本線）と、仕上げの線が重なった壁、ガラス1枚の線は数えない */
+export function panelLen(P, segs = []) {
+  const bb = boxOf(P), near = (segs || []).filter(s => s && Math.max(s[0], s[2]) >= bb[0] - 0.3 && Math.min(s[0], s[2]) <= bb[2] + 0.3 && Math.max(s[1], s[3]) >= bb[1] - 0.3 && Math.min(s[1], s[3]) <= bb[3] + 0.3 && Math.hypot(s[2] - s[0], s[3] - s[1]) >= 0.15); let sum = 0;
+  P.forEach((a, i) => { const c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.03) return; const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, N = pip((a[0] + c[0]) / 2 - uy * 0.02, (a[1] + c[1]) / 2 + ux * 0.02, P) ? [uy, -ux] : [-uy, ux], n = Math.max(1, Math.round(L / 0.05));
+    for (let e = 0; e < n; e++) { const t = (e + 0.5) * L / n, x = a[0] + ux * t, y = a[1] + uy * t, H = []; for (const s of near) { const dx = s[2] - s[0], dy = s[3] - s[1], q = N[0] * dy - N[1] * dx; if (Math.abs(q) < Math.hypot(dx, dy) * 0.98) continue; const h = ((s[0] - x) * dy - (s[1] - y) * dx) / q, u = ((s[0] - x) * N[1] - (s[1] - y) * N[0]) / q; if (h >= -0.045 && h <= 0.27 && u >= -0.002 && u <= 1.002) H.push(h); }
+      if (!H.length) continue; const h0 = Math.min(...H), G = H.map(h => h - h0); if (h0 <= 0.06 && Math.max(...G.filter(h => h <= 0.065)) >= 0.015 && !G.some(h => h > 0.065 && h <= 0.2)) sum += L / n; } });
+  return sum;
+}
+/* トイレのブース（js/lighting.js の boothHosts：2.5㎡ 以下で便器が1つの区画）のうち、パネルのブースではなく、壁で囲まれた1人用のトイレの部屋（担当表47番・2027-01-01。住宅・店・ホテルのトイレまで「トイレブース」の行に数えていた）。
+ * hosts：{ ブースの区画の番号: ドアの外の区画 }。次のどれか：
+ *   ・もう部屋として切り分けてある（wcRoom）・浴槽がその区画にある（ユニットバス）
+ *   ・大きい便所の中ではなく（同じ候補・ドアの外の部屋に、ほかの便器も小便器も無い。ドアの外が便所でもない。「男子便所」のような候補に前の部屋が付いた物でもない）、まわりに薄い板がほとんど無い（1.2m 未満。同じ候補にほかの区画がある時は、前の部屋の付いた便所かもしれないので 20cm 未満）
+ * どちらか決められない物（壁で囲んだ、便所の中の大便器の部屋など）は、今まで通りブースのまま。戻り：区画の番号の Set */
+export function walledToilets({ faces = [], fixtures = [], segs = [], zones = [], hosts = {} } = {}) {
+  const F = new Map((faces || []).filter(f => f && f.poly && f.poly.length > 2).map(f => [String(f.i), f])), FX = (fixtures || []).filter(x => x && x.b), mid = x => [(x.b[0] + x.b[2]) / 2, (x.b[1] + x.b[3]) / 2], zoneOf = i => (zones || []).find(z => z && (z.faces || []).some(k => String(k) === String(i))), out = new Set();
+  const wcs = f => (f ? FX.filter(x => (x.t === 'toilet' || x.t === 'urinal') && pip(...mid(x), f.poly)).length : 0), MANY = /男|女|幼児|園児/, wcName = f => !!f && (WC_NAME.test(nk(f.name)) || MANY.test(nk((zoneOf(f.i) || {}).name)));
+  for (const [i, host] of Object.entries(hosts || {})) { const f = F.get(String(i)); if (!f) continue; if (f.wcRoom || FX.some(x => (x.t === 'bath' || x.t === 'tub') && tubIn(x.b, f.poly))) { out.add(f.i); continue; }
+    const z = zoneOf(i), rest = ((z && z.faces) || []).map(k => F.get(String(k))).filter(g => g && g !== f); if (rest.some(wcs) || (host && (wcs(host) || (!rest.includes(host) && wcName(host)))) || (rest.length && MANY.test(nk(z.name)))) continue;
+    if (panelLen(f.poly, segs) < (rest.length ? 0.2 : 1.2)) out.add(f.i); }
+  return out;
 }
