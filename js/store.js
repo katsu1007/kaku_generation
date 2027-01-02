@@ -125,7 +125,7 @@ const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); 
  * そこで、この2つは別の入れ物（blobs）に置き、中身が変わった時だけ書く。案件の記録には、何を分けたか（__split）と中身の印（__sig）だけ残す。
  * 読む時は元の形に戻して返すので、画面・同期・バックアップ・アプリの控えから見た案件の形は今までと同じ。
  * 分けていない記録（前の版で書いた物・バックアップから戻した物）は、そのまま読める。メモリで動いている時（IndexedDB が無い）は分けない */
-export const SPLIT_FIELDS = [['drawing', 'plan', 'segs'], ['drawing', 'fixG']];
+export const SPLIT_FIELDS = [['drawing', 'plan', 'segs'], ['drawing', 'fixG'], ['drawing', 'plan', 'pdfImg']];   // pdfImg：元の図面の絵（2027-01-01）
 const fkey = f => f.join('.');
 const bkey = (id, f) => id + '\u0000' + fkey(f);
 /* 中身の印：線は数を全部まぜた値（小数も1ビットまで見る）、文字は長さと全部の文字。同じ中身なら同じ印 */

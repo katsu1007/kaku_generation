@@ -54,6 +54,7 @@ const gridOn = () => { try { return localStorage.getItem('kaku-grid') === '1'; }
 const txtOn = () => { try { return localStorage.getItem('kaku-dtext') !== '0'; } catch (e) { return true; } };   // 図面の文字（最初は出す）
 const symOn = () => { try { return localStorage.getItem('kakugen-sym') !== '0'; } catch (e) { return true; } };   // シンボルの色（最初は出す）
 const rjOn = () => { try { return localStorage.getItem('kakugen-rjudge') !== '0'; } catch (e) { return true; } };   // 部屋の見分けの色（最初は出す）
+const origOn = () => { try { return localStorage.getItem('kakugen-orig') !== '0'; } catch (e) { return true; } };   // 元の図面の絵だけを出す（PDF。最初は出す）
 const znOn = () => { try { return localStorage.getItem('kakugen-zones') !== '0'; } catch (e) { return true; } };   // ゾーン分けの色（最初は出す）
 
 /* シンボルの色の印：判定の色で塗り＋枠＋名前。選んだ物（on）は枠を太くして目立たせる。
@@ -61,15 +62,19 @@ const znOn = () => { try { return localStorage.getItem('kakugen-zones') !== '0';
 /* シンボルの色の印：シンボルの線そのものを判定の色でなぞる＋名前（かつ「シンボルに沿って色を付けて」・2026-12-11）。
  * L はシンボルの四角に入る図面の線。線が見つからない時だけ、ぴったりの細い四角にする。太さは画面で同じ。
  * 選んだ物（on）は太く、確認の流れの印（s.rv）：未確認の類似・要確認はやや太く、採用は ✓、却下は灰色＋斜線 */
+const SYM_MAX_LINES = 60;
+/* 元の図面の上に出す区画のふちの色（隣どうしが見分けやすいよう、はっきりした色を順に） */
+const FACE_RIM = ['#1a73e8', '#e8710a', '#188038', '#a142f4', '#d93025', '#12a4af', '#b06000', '#e52592'];
 function symMark(s, lw, L) {
   const [x0, y0, x1, y1] = s.b, pad = 0.01, NS = 'vector-effect="non-scaling-stroke"';
   const W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = -(y0 + y1) / 2;
   const fs = Math.max(0.09, Math.min(0.2, Math.min(W, H) * 0.42));
   const rej = s.rv === 'reject', c = rej ? '#9aa7b8' : s.color, on = !rej && s.on;
   const swd = on ? 3.5 : s.rv === 'wait' ? 3 : 2.2;
-  const body = L && L.length
+  /* 四角の中の図面の線を色で塗る。線が多い時（床の模様・斜線・細かい器具の絵まで入る）は、塗るとかたまりに見えるので、四角の枠だけにする（かつ「線がブワーッてなってる」2027-01-01） */
+  const body = L && L.length && L.length <= SYM_MAX_LINES
     ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? 'var(--pick)' : c}" stroke-width="${swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
-    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--pick)' : c}" stroke-width="${swd}" ${NS}/>`;
+    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--pick)' : c}" stroke-width="${L && L.length ? Math.min(swd, 2) : swd}" ${NS}/>`;
   const cross = rej ? `<line x1="${x0}" y1="${-y0}" x2="${x1}" y2="${-y1}" stroke="#9aa7b8" stroke-width="1.5" ${NS}/>` : '';
   const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, Math.min(0.25, lw * 14))}" fill="#43b581" font-weight="700">✓</text>` : '';
   return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
@@ -110,9 +115,12 @@ export function planView(box, plan, opt = {}) {
   const pathOf = S => S.map(s => `M${s[0]} ${-s[1]}L${s[2]} ${-s[3]}`).join('');
   const fs = Math.max(W, H) / 60;
   const gid = 'pvAll' + Math.random().toString(36).slice(2, 8);
-  box.innerHTML = `<div class="pv-wrap"><svg class="pv" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><g id="${gid}">
+  box.innerHTML = `<div class="pv-wrap"><svg class="pv${plan.pdfImg && origOn() ? ' pv-orig' : ''}" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><g id="${gid}">
       ${opt.bg ? `<image class="pv-bg" href="${opt.bg.src}" x="0" y="0" width="${opt.bg.w * opt.bg.s}" height="${opt.bg.h * opt.bg.s}" preserveAspectRatio="none" opacity=".35" pointer-events="none" ${bgOn() ? '' : 'display="none"'}/>` : ''}
+      ${plan.pdfImg ? `<image class="pv-img" href="${plan.pdfImg.src}" width="${plan.pdfImg.w}" height="${plan.pdfImg.h}" transform="matrix(${plan.pdfImg.m.join(' ')})" preserveAspectRatio="none" pointer-events="none"/>` : ''}
       <g class="faces"></g>
+      <g class="pv-facelines" pointer-events="none"></g>
+      <g class="pv-lines" pointer-events="none">
       <path d="${pathOf(plan.dsegs || [])}" fill="none" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/>
       ${plan.pen && plan.pen.length === plan.segs.length
     /* PDF の図面：床の模様・薄い線・細い線は薄く、太い線は太く（全部同じ濃さだと、壁が模様に埋もれて見えない・2026-12-27） */
@@ -121,6 +129,7 @@ export function planView(box, plan, opt = {}) {
       ${(plan.gsegs || []).length ? `<path class="pv-grid" d="${pathOf(plan.gsegs)}" fill="none" stroke="#e5534b" stroke-width="${lw}" stroke-dasharray="${lw * 14} ${lw * 3} ${lw * 2} ${lw * 3}" opacity=".75" pointer-events="none" ${gridOn() ? '' : 'display="none"'}/>` : ''}
       ${opt.fixG ? `<path d="${opt.fixG}" transform="scale(0.001,0.001)" fill="none" stroke="var(--text)" stroke-width="1" vector-effect="non-scaling-stroke" opacity=".8" pointer-events="none"/>` : ''}
       ${opt.fixGd ? `<path d="${opt.fixGd}" transform="scale(0.001,0.001)" fill="none" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 3" pointer-events="none"/>` : ''}
+      </g>
       <g class="fixes" pointer-events="none"></g>
       <g class="syms" pointer-events="none" ${symOn() ? '' : 'display="none"'}></g>
       <g class="zones" pointer-events="none" ${znOn() ? '' : 'display="none"'}></g>
@@ -131,7 +140,7 @@ export function planView(box, plan, opt = {}) {
       <g class="pv-mask" pointer-events="none"></g></g></svg>
     <div class="pv-note" hidden>拡大すると、区画の番号が出ます</div>
     <div class="pv-loupe" hidden><svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><use href="#${gid}"/><g class="lp-mark"></g></svg></div>
-    <div class="pv-tools">${opt.extraTools || ''}${opt.bg ? `<button class="iconbtn pv-gridbtn ${bgOn() ? 'on' : ''}" data-z="bg" aria-pressed="${bgOn()}" title="下に敷いた図を出す・隠す">図</button>` : ''}${(plan.gsegs || []).length ? `<button class="iconbtn pv-gridbtn ${gridOn() ? 'on' : ''}" data-z="grid" aria-pressed="${gridOn()}" title="通り芯を出す・隠す">芯</button>` : ''}${opt.dtexts ? `<button class="iconbtn pv-gridbtn ${txtOn() ? 'on' : ''}" data-z="txt" aria-pressed="${txtOn()}" title="図面の文字を出す・隠す">字</button>` : ''}${opt.symbols ? `<button class="iconbtn pv-gridbtn ${symOn() ? 'on' : ''}" data-z="sym" aria-pressed="${symOn()}" title="シンボルの色を出す・隠す">符</button>` : ''}${opt.roomJudge ? `<button class="iconbtn pv-gridbtn ${rjOn() ? 'on' : ''}" data-z="rj" aria-pressed="${rjOn()}" title="部屋の見分けの色を出す・隠す">室</button>` : ''}${opt.zones ? `<button class="iconbtn pv-gridbtn ${znOn() ? 'on' : ''}" data-z="zone" aria-pressed="${znOn()}" title="ゾーン分けの色を出す・隠す">ゾ</button>` : ''}<button class="iconbtn" data-z="in" aria-label="拡大">＋</button><button class="iconbtn" data-z="out" aria-label="縮小">－</button><button class="iconbtn" data-z="fit" aria-label="全体を表示">⤢</button></div></div>`;
+    <div class="pv-tools">${opt.extraTools || ''}${plan.pdfImg ? `<button class="iconbtn pv-gridbtn ${origOn() ? 'on' : ''}" data-z="orig" aria-pressed="${origOn()}" title="元の図面だけを出す・線の表示に戻す">元</button>` : ''}${opt.bg ? `<button class="iconbtn pv-gridbtn ${bgOn() ? 'on' : ''}" data-z="bg" aria-pressed="${bgOn()}" title="下に敷いた図を出す・隠す">図</button>` : ''}${(plan.gsegs || []).length ? `<button class="iconbtn pv-gridbtn ${gridOn() ? 'on' : ''}" data-z="grid" aria-pressed="${gridOn()}" title="通り芯を出す・隠す">芯</button>` : ''}${opt.dtexts ? `<button class="iconbtn pv-gridbtn ${txtOn() ? 'on' : ''}" data-z="txt" aria-pressed="${txtOn()}" title="図面の文字を出す・隠す">字</button>` : ''}${opt.symbols ? `<button class="iconbtn pv-gridbtn ${symOn() ? 'on' : ''}" data-z="sym" aria-pressed="${symOn()}" title="シンボルの色を出す・隠す">符</button>` : ''}${opt.roomJudge ? `<button class="iconbtn pv-gridbtn ${rjOn() ? 'on' : ''}" data-z="rj" aria-pressed="${rjOn()}" title="部屋の見分けの色を出す・隠す">室</button>` : ''}${opt.zones ? `<button class="iconbtn pv-gridbtn ${znOn() ? 'on' : ''}" data-z="zone" aria-pressed="${znOn()}" title="ゾーン分けの色を出す・隠す">ゾ</button>` : ''}<button class="iconbtn" data-z="in" aria-label="拡大">＋</button><button class="iconbtn" data-z="out" aria-label="縮小">－</button><button class="iconbtn" data-z="fit" aria-label="全体を表示">⤢</button></div></div>`;
   const svg = box.querySelector('svg');
   /* 区画の番号の字：区画の大きさに合わせた大きさにして、画面で小さすぎて読めない字（7px 未満）は出さない。
    * 区画が何百もある図面で、字が重なって図が見えなくなるため。拡大すると、その大きさで読める区画から順に出る */
@@ -204,6 +213,11 @@ export function planView(box, plan, opt = {}) {
       return `<polygon data-i="${f.i}" points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${s ? 'var(--pick)' : 'transparent'}" fill-opacity="${s ? 0.45 : 0}" stroke="${s ? 'var(--pick)' : 'none'}" stroke-width="${lw * 2.5}" style="cursor:pointer"/>`;
     }).join('');
     ensureFaceNos(plan.faces);   // 番号の無い区画（前の版で読んだ図面）に番号を付ける
+    /* 元の図面の絵を出している時は、図面の線を描かないので、区画の分かれ目が分かるように区画ごとに色のふちと薄い塗りを付ける（かつ「図面出してくれて区画がちゃんと分かれてて、器具も拾ってるって分かれば良い」2027-01-01） */
+    if (plan.pdfImg) { const FL = svg.querySelector('.pv-facelines'); if (FL) FL.innerHTML = [...plan.faces].sort((a, b) => b.area - a.area).map((f, k) => {
+      if (!f.poly || f.poly.length < 3) return ''; const m = mk(f); if (m && (m.s === 'out' || m.hide)) return '';
+      const c = FACE_RIM[(f.no || k) % FACE_RIM.length];
+      return `<polygon points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${c}" fill-opacity=".13" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`; }).join(''); }
     svg.querySelector('.labels').innerHTML = plan.faces.map(f => {
       const o = owner.get(f.i), s = sel.has(f.i);
       if (o != null && !s && roomOf.has(f.i)) return '';   // 部屋にした区画は、部屋の名前を1つだけ出す（下の roomLabels）
@@ -388,6 +402,8 @@ export function planView(box, plan, opt = {}) {
     if (z.dataset.z === 'grid') { const on = !gridOn(); try { localStorage.setItem('kaku-grid', on ? '1' : '0'); } catch (e2) { /* 覚えられなくても表示は切り替える */ }
       const g = svg.querySelector('.pv-grid'); if (g) { if (on) g.removeAttribute('display'); else g.setAttribute('display', 'none'); }
       z.classList.toggle('on', on); z.setAttribute('aria-pressed', on); return; }
+    if (z.dataset.z === 'orig') { const on = !origOn(); try { localStorage.setItem('kakugen-orig', on ? '1' : '0'); } catch (e2) { /* 覚えられなくても切り替える */ }
+      svg.classList.toggle('pv-orig', on); z.classList.toggle('on', on); z.setAttribute('aria-pressed', on); return; }
     if (z.dataset.z === 'bg') { const on = !bgOn(); try { localStorage.setItem('kaku-bg', on ? '1' : '0'); } catch (e2) { /* 表示だけ切り替える */ }
       const g = svg.querySelector('.pv-bg'); if (g) { if (on) g.removeAttribute('display'); else g.setAttribute('display', 'none'); }
       z.classList.toggle('on', on); z.setAttribute('aria-pressed', on); return; }
