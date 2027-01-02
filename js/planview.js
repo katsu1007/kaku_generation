@@ -65,6 +65,8 @@ const znOn = () => { try { return localStorage.getItem('kakugen-zones') !== '0';
 const SYM_MAX_LINES = 60;
 /* 元の図面の上に出す区画のふちの色（隣どうしが見分けやすいよう、はっきりした色を順に） */
 const FACE_RIM = ['#1a73e8', '#e8710a', '#188038', '#a142f4', '#d93025', '#12a4af', '#b06000', '#e52592'];
+/* 選んだシンボルの色：類似の橙・選ぶ色（--pick）と見分けが付くよう、どちらにも無い色にする（かつ「類似・不明を押しても、どこの話か図で分からない」2027-01-02） */
+const SYM_SEL = '#e5158c';
 function symMark(s, lw, L) {
   const [x0, y0, x1, y1] = s.b, pad = 0.01, NS = 'vector-effect="non-scaling-stroke"';
   const W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = -(y0 + y1) / 2;
@@ -72,12 +74,15 @@ function symMark(s, lw, L) {
   const rej = s.rv === 'reject', c = rej ? '#9aa7b8' : s.color, on = !rej && s.on;
   const swd = on ? 3.5 : s.rv === 'wait' ? 3 : 2.2;
   /* 四角の中の図面の線を色で塗る。線が多い時（床の模様・斜線・細かい器具の絵まで入る）は、塗るとかたまりに見えるので、四角の枠だけにする（かつ「線がブワーッてなってる」2027-01-01） */
-  const body = L && L.length && L.length <= SYM_MAX_LINES
-    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? 'var(--pick)' : c}" stroke-width="${swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
-    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--pick)' : c}" stroke-width="${L && L.length ? Math.min(swd, 2) : swd}" ${NS}/>`;
+  /* 選んだ物は、線が多くても中の線をなぞって形が分かるようにし、まわりに点線の枠も付ける */
+  const lines = L && L.length && (on || L.length <= SYM_MAX_LINES);
+  const body = lines
+    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? SYM_SEL : c}" stroke-width="${on ? 2.2 : swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
+      + (on ? `<rect x="${x0 - pad * 6}" y="${-y1 - pad * 6}" width="${W + pad * 12}" height="${H + pad * 12}" fill="none" stroke="${SYM_SEL}" stroke-width="3" stroke-dasharray="7 4" ${NS}/>` : '')
+    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${on ? SYM_SEL : c}" fill-opacity="${on ? '.3' : '.12'}" stroke="${on ? SYM_SEL : c}" stroke-width="${on ? 3.5 : L && L.length ? Math.min(swd, 2) : swd}" ${NS}/>`;
   const cross = rej ? `<line x1="${x0}" y1="${-y0}" x2="${x1}" y2="${-y1}" stroke="#9aa7b8" stroke-width="1.5" ${NS}/>` : '';
   const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, Math.min(0.25, lw * 14))}" fill="#43b581" font-weight="700">✓</text>` : '';
-  return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
+  return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${on ? SYM_SEL : c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
 }
 /* 四角に入る図面の線を早く探すための升目（1m） */
 function segGrid(segs) {
@@ -173,7 +178,8 @@ export function planView(box, plan, opt = {}) {
     const fsel = opt.fixSel ? opt.fixSel() : -1;
     svg.querySelector('.fixes').innerHTML = (opt.fixtures ? opt.fixtures() : []).map((x, k) => x.t === 'other' && k !== fsel ? '' : fixBox(x, lw, k === fsel)).join('');
     if (!symSegs) symSegs = segGrid(plan.segs || []);
-    svg.querySelector('.syms').innerHTML = (opt.symbols ? opt.symbols() : []).map(s => symMark(s, lw, symSegs(s.b))).join('');
+    const SY = opt.symbols ? opt.symbols() : [], anyOn = SY.some(s => s.on && s.rv !== 'reject');
+    svg.querySelector('.syms').innerHTML = (anyOn ? `<g opacity=".3">${SY.filter(s => !s.on).map(s => symMark(s, lw, symSegs(s.b))).join('')}</g>` + SY.filter(s => s.on).map(s => symMark(s, lw, symSegs(s.b))).join('') : SY.map(s => symMark(s, lw, symSegs(s.b))).join(''));   // 選んだ時は、ほかの印を薄くして、選んだ物を上に
     const rjg = svg.querySelector('.rjudge');
     if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => { const rim = rimPath([e.poly]), line = `stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${lw * (e.sw || 2)}" ${e.dash ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : ''}`;
       return `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" ${rim ? '' : line}/>${rim ? `<path d="${rim}" fill="none" ${line}/>` : ''}`; }).join('');
@@ -214,10 +220,18 @@ export function planView(box, plan, opt = {}) {
     }).join('');
     ensureFaceNos(plan.faces);   // 番号の無い区画（前の版で読んだ図面）に番号を付ける
     /* 元の図面の絵を出している時は、図面の線を描かないので、区画の分かれ目が分かるように区画ごとに色のふちと薄い塗りを付ける（かつ「図面出してくれて区画がちゃんと分かれてて、器具も拾ってるって分かれば良い」2027-01-01） */
-    if (plan.pdfImg) { const FL = svg.querySelector('.pv-facelines'); if (FL) FL.innerHTML = [...plan.faces].sort((a, b) => b.area - a.area).map((f, k) => {
-      if (!f.poly || f.poly.length < 3) return ''; const m = mk(f); if (m && (m.s === 'out' || m.hide)) return '';
-      const c = FACE_RIM[(f.no || k) % FACE_RIM.length];
-      return `<polygon points="${f.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${c}" fill-opacity=".13" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`; }).join(''); }
+    /* 同じ部屋の候補（opt.faceGroups：区画の番号の配列の配列）に入った区画は、同じ色で塗り、外まわりだけにふちを付ける（浴槽と洗い場のように、候補では1つなのに区画ごとに色が違うと、割れて見える・かつ 2027-01-02）。
+     * 外まわりだけのふち：太い線を引いて、候補の区画の内側を隠す（内側の半分と、区画どうしの境の線が消える） */
+    if (plan.pdfImg) { const FL = svg.querySelector('.pv-facelines'); if (FL) {
+      const show = plan.faces.filter(f => { if (!f.poly || f.poly.length < 3) return false; const m = mk(f); return !(m && (m.s === 'out' || m.hide)); }), byId = new Map(show.map(f => [f.i, f])), used = new Set(), G = [];
+      (opt.faceGroups ? opt.faceGroups() : []).forEach(ids => { const L = (ids || []).map(i => byId.get(i)).filter(f => f && !used.has(f.i)); if (L.length) { L.forEach(f => used.add(f.i)); G.push(L); } });
+      show.filter(f => !used.has(f.i)).forEach(f => G.push([f]));
+      G.sort((a, b) => b.reduce((n, f) => n + f.area, 0) - a.reduce((n, f) => n + f.area, 0));
+      const pts = f => f.poly.map(p => p[0] + ',' + -p[1]).join(' '), B = base;
+      FL.innerHTML = G.map((L, k) => { const c = FACE_RIM[k % FACE_RIM.length], id = `${gid}r${k}`;
+        return `<mask id="${id}" maskUnits="userSpaceOnUse" x="${B[0]}" y="${B[1]}" width="${B[2]}" height="${B[3]}"><rect x="${B[0]}" y="${B[1]}" width="${B[2]}" height="${B[3]}" fill="#fff"/>${L.map(f => `<polygon points="${pts(f)}" fill="#000"/>`).join('')}</mask>`
+          + L.map(f => `<polygon points="${pts(f)}" fill="${c}" fill-opacity=".13"/>`).join('')
+          + `<g mask="url(#${id})">${L.map(f => `<polygon points="${pts(f)}" fill="none" stroke="${c}" stroke-width="5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`).join('')}</g>`; }).join(''); } }
     svg.querySelector('.labels').innerHTML = plan.faces.map(f => {
       const o = owner.get(f.i), s = sel.has(f.i);
       if (o != null && !s && roomOf.has(f.i)) return '';   // 部屋にした区画は、部屋の名前を1つだけ出す（下の roomLabels）

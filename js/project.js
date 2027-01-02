@@ -2369,6 +2369,7 @@ function stepRooms(ctx) {
         selected: () => (supSel.size ? new Set([...sel, ...supSel]) : sel), owner,
         /* 補足区画もタップで選べる（むぎ sw.57。部屋の見分けの対象と同じ範囲：試しの読み取りに差し替え中は出さない） */
         extraFaces: p.drawing.reader === 'v2' ? [] : (p.drawing.polyFaces || []).map(f => ({ i: f.i, poly: f.poly, area: f.area, cx: f.cx, cy: f.cy })),
+        faceGroups: () => ((p.drawing && p.drawing.zones) || []).map(z => z.faces || []),   // 元の図面の上で、同じ部屋の候補の区画を同じ色にする
         unpicked: () => (mode === 'room' ? (f => { const d = p.drawing; return (d.faceJoin || {})[f.i] == null && !(d.faceOff || {})[f.i]; }) : null), fixtures: fxDisplayList, symbols: () => { const R = p.drawing.review; const q = reviewQueueOf(p); const waitFx = new Set(), waitFurn = new Set();
           if (q) q.rows.forEach(rw => (rw.type === 'item' ? [rw.item] : rw.items).forEach(it => { if (it.kind === 'fx') waitFx.add(it.key); else if (it.kind === 'furn') waitFurn.add(it.key); }));
           return symList(p.drawing).map(s => { const rec = s.furn ? furnDecision(R, s.k - 10000) : fxDecision(R, s.k);
