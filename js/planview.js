@@ -65,6 +65,8 @@ const znOn = () => { try { return localStorage.getItem('kakugen-zones') !== '0';
 const SYM_MAX_LINES = 60;
 /* 元の図面の上に出す区画のふちの色（隣どうしが見分けやすいよう、はっきりした色を順に） */
 const FACE_RIM = ['#1a73e8', '#e8710a', '#188038', '#a142f4', '#d93025', '#12a4af', '#b06000', '#e52592'];
+/* 選んだシンボルの色：類似の橙・選ぶ色（--pick）と見分けが付くよう、どちらにも無い色にする（かつ「類似・不明を押しても、どこの話か図で分からない」2027-01-02） */
+const SYM_SEL = '#e5158c';
 function symMark(s, lw, L) {
   const [x0, y0, x1, y1] = s.b, pad = 0.01, NS = 'vector-effect="non-scaling-stroke"';
   const W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = -(y0 + y1) / 2;
@@ -72,12 +74,15 @@ function symMark(s, lw, L) {
   const rej = s.rv === 'reject', c = rej ? '#9aa7b8' : s.color, on = !rej && s.on;
   const swd = on ? 3.5 : s.rv === 'wait' ? 3 : 2.2;
   /* 四角の中の図面の線を色で塗る。線が多い時（床の模様・斜線・細かい器具の絵まで入る）は、塗るとかたまりに見えるので、四角の枠だけにする（かつ「線がブワーッてなってる」2027-01-01） */
-  const body = L && L.length && L.length <= SYM_MAX_LINES
-    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? 'var(--pick)' : c}" stroke-width="${swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
-    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${c}" fill-opacity="${on ? '.35' : '.12'}" stroke="${on ? 'var(--pick)' : c}" stroke-width="${L && L.length ? Math.min(swd, 2) : swd}" ${NS}/>`;
+  /* 選んだ物は、線が多くても中の線をなぞって形が分かるようにし、まわりに点線の枠も付ける */
+  const lines = L && L.length && (on || L.length <= SYM_MAX_LINES);
+  const body = lines
+    ? `<path d="${L.map(q => `M${q[0]} ${-q[1]}L${q[2]} ${-q[3]}`).join('')}" fill="none" stroke="${on ? SYM_SEL : c}" stroke-width="${on ? 2.2 : swd}" ${NS} stroke-linecap="round" stroke-linejoin="round"/>`
+      + (on ? `<rect x="${x0 - pad * 6}" y="${-y1 - pad * 6}" width="${W + pad * 12}" height="${H + pad * 12}" fill="none" stroke="${SYM_SEL}" stroke-width="3" stroke-dasharray="7 4" ${NS}/>` : '')
+    : `<rect x="${x0 - pad}" y="${-y1 - pad}" width="${W + pad * 2}" height="${H + pad * 2}" fill="${on ? SYM_SEL : c}" fill-opacity="${on ? '.3' : '.12'}" stroke="${on ? SYM_SEL : c}" stroke-width="${on ? 3.5 : L && L.length ? Math.min(swd, 2) : swd}" ${NS}/>`;
   const cross = rej ? `<line x1="${x0}" y1="${-y0}" x2="${x1}" y2="${-y1}" stroke="#9aa7b8" stroke-width="1.5" ${NS}/>` : '';
   const chk = s.rv === 'adopt' ? `<text x="${x1 + pad}" y="${-y1 - pad}" font-size="${Math.max(0.12, Math.min(0.25, lw * 14))}" fill="#43b581" font-weight="700">✓</text>` : '';
-  return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
+  return `<g>${body}${cross}<text x="${cx}" y="${cy}" font-size="${fs}" text-anchor="middle" dominant-baseline="central" fill="${on ? SYM_SEL : c}" font-weight="700" stroke="var(--bg)" stroke-width="${fs * 0.18}" paint-order="stroke">${rej ? '却下' : (s.label || '')}</text>${chk}</g>`;
 }
 /* 四角に入る図面の線を早く探すための升目（1m） */
 function segGrid(segs) {
@@ -173,7 +178,8 @@ export function planView(box, plan, opt = {}) {
     const fsel = opt.fixSel ? opt.fixSel() : -1;
     svg.querySelector('.fixes').innerHTML = (opt.fixtures ? opt.fixtures() : []).map((x, k) => x.t === 'other' && k !== fsel ? '' : fixBox(x, lw, k === fsel)).join('');
     if (!symSegs) symSegs = segGrid(plan.segs || []);
-    svg.querySelector('.syms').innerHTML = (opt.symbols ? opt.symbols() : []).map(s => symMark(s, lw, symSegs(s.b))).join('');
+    const SY = opt.symbols ? opt.symbols() : [], anyOn = SY.some(s => s.on && s.rv !== 'reject');
+    svg.querySelector('.syms').innerHTML = (anyOn ? `<g opacity=".3">${SY.filter(s => !s.on).map(s => symMark(s, lw, symSegs(s.b))).join('')}</g>` + SY.filter(s => s.on).map(s => symMark(s, lw, symSegs(s.b))).join('') : SY.map(s => symMark(s, lw, symSegs(s.b))).join(''));   // 選んだ時は、ほかの印を薄くして、選んだ物を上に
     const rjg = svg.querySelector('.rjudge');
     if (rjg) rjg.innerHTML = (opt.roomJudge ? opt.roomJudge() : []).map(e => { const rim = rimPath([e.poly]), line = `stroke="${e.color}" stroke-opacity="${e.so != null ? e.so : 0.9}" stroke-width="${lw * (e.sw || 2)}" ${e.dash ? `stroke-dasharray="${lw * 6} ${lw * 4}"` : ''}`;
       return `<polygon points="${e.poly.map(p => p[0] + ',' + -p[1]).join(' ')}" fill="${e.color}" fill-opacity="${e.op || 0}" ${rim ? '' : line}/>${rim ? `<path d="${rim}" fill="none" ${line}/>` : ''}`; }).join('');
