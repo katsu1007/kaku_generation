@@ -706,3 +706,9 @@ button { border-radius: 0; }
 .lgd-m:has(small) { grid-column: 1 / -1; } .lgd-m b { color: var(--bad); } .lgd-m.off, .lgd-m.off b { color: var(--muted); } .lgd-m small { display: block; font-size: 12.5px; }
 .lgd-sum { font-size: 14px; } .in.lgd-h { display: inline-block; width: 5em; min-height: 40px; padding: 4px 6px; }
 .lgd-w { display: flex; gap: 8px; align-items: center; min-height: 40px; font-size: 14px; cursor: pointer; }
+
+/* 元の図面の絵（PDF）だけを出す時：図面の線・図面の文字は隠し、区画のふちを出す。絵は白い紙なので、区画の字に白いふちを付けて読めるようにする */
+.pv:not(.pv-orig) .pv-img, .pv:not(.pv-orig) .pv-facelines { display: none; }
+.pv-orig .pv-lines, .pv-orig .dtexts, .pv-orig .pv-bg { display: none; }
+.pv-orig .labels text { paint-order: stroke; stroke: #fff; stroke-width: .22em; stroke-linejoin: round; }
+.pv-orig .labels text[fill="var(--muted)"], .pv-orig .labels text[fill="var(--faint)"] { fill: #3c4043; }

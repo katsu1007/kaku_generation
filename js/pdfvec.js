@@ -108,6 +108,22 @@ const boxOf = P => [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1]))
 /* 半透明の塗りは、白い紙に重ねた色で見る */
 const onPaper = (h, a) => (a >= .995 ? h.toLowerCase() : '#' + [1, 3, 5].map(i => Math.round(255 - a * (255 - parseInt(h.slice(i, i + 2), 16))).toString(16).padStart(2, '0')).join(''));
 
+/* 1ページをそのまま絵にする（画面に元の図面を出すため。読み取りには使わない）。
+ * 線の読み取り（pdfVectors）と同じ用紙のポイントで重なるように、ページの回転が無く、原点が 0 の時だけ作る（それ以外は null）。
+ * 長い辺 3200px まで（iPhone の絵の大きさの上限より十分小さい） */
+export async function pdfPageImage(file, page = 1) {
+  const { lib, base } = await pdfLib();
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'cmaps/', cMapPacked: true }).promise;
+  const pg = await doc.getPage(Math.min(Math.max(1, page), doc.numPages));
+  if ((pg.rotate || 0) % 360 || (pg.view && (pg.view[0] || pg.view[1]))) return null;
+  const v1 = pg.getViewport({ scale: 1 }), sc = Math.min(4, 3200 / Math.max(v1.width, v1.height)), vp = pg.getViewport({ scale: sc });
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  await pg.render({ canvasContext: cx, viewport: vp }).promise;
+  const src = cv.toDataURL('image/jpeg', 0.72); cv.width = cv.height = 0;
+  return { src, w: Math.round(vp.width), h: Math.round(vp.height), pw: v1.width, ph: v1.height };
+}
+
 /* 1ページの線と文字（用紙のポイント・y は上向き） */
 export async function pdfVectors(file, page = 1, opt = {}) {
   const { lib, base } = await pdfLib();
